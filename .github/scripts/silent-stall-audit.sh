@@ -820,26 +820,58 @@ LAB_WF=".github/workflows/lab.yml"
 # push step must apply the agent-authored body/title to an existing PR too,
 # as github-actions[bot] via the job token (never the owner PAT), under the
 # same trigger-issue linkage guard as the create path.
+#
+# Issue #812: the old extraction took the file-wide first match of the pinned
+# step name and compared a file-wide `gh pr edit` count, so a decoy job placed
+# ahead of `lab:` could satisfy every pin while the real step's resume edit was
+# deleted. Every lab pin now reads the body of the unique top-level `lab:` job,
+# the pinned step names must each occur exactly once inside that job, and only
+# the extracted push step is inspected. The linkage guard must also precede
+# the resume edit inside that step, so moving the edit ahead of the guard (and
+# the body append it protects) fails.
+r11_lab_job_body() {
+  awk '
+    /^jobs:[ \t]*(#.*)?$/ { injobs=1; next }
+    injobs && /^[^ \t#]/ { injobs=0; inlab=0 }
+    injobs && /^  [A-Za-z0-9_.-]+:[ \t]*(#.*)?$/ {
+      if (inlab) exit
+      key=$1
+      sub(/:.*/, "", key)
+      if (key == "lab") { inlab=1 }
+      next
+    }
+    inlab { print }
+  ' "$1"
+}
 r11_check_lab_wf() {
   r11_file=$1
   r11_out=""
-  grep -q 'id: decision-gate' "$r11_file" || r11_out="${r11_out} no-decision-gate-step"
-  r11_gate=$(grep -A8 -F -- "id: decision-gate" "$r11_file" || true)
+  r11_lab_keys=$(grep -cE '^  lab:[[:space:]]*(#.*)?$' "$r11_file" || true)
+  [ "$r11_lab_keys" = "1" ] || r11_out="${r11_out} lab-job-key-count=${r11_lab_keys}"
+  r11_job=$(r11_lab_job_body "$r11_file")
+  if [ -z "$r11_job" ]; then
+    printf '%s' "${r11_out} lab-job-block-missing"
+    return
+  fi
+  printf '%s\n' "$r11_job" | grep -q 'id: decision-gate' || r11_out="${r11_out} no-decision-gate-step"
+  r11_gate=$(printf '%s\n' "$r11_job" | grep -A8 -F -- "id: decision-gate" || true)
   if ! printf '%s\n' "$r11_gate" | grep -q 'random-lab-decision\.json'; then
     r11_out="${r11_out} decision-gate-ignores-decision-file"
   fi
   for r11_name in "Strip owner Co-authored-by trailers from the PR branch" "Push PR branch or direct model updates (PAT-backed)"; do
-    r11_if=$(grep -A8 -F -- "- name: ${r11_name}" "$r11_file" | grep -m1 -E '^[[:space:]]*if:' || true)
+    r11_name_count=$(printf '%s\n' "$r11_job" | grep -cF -- "- name: ${r11_name}" || true)
+    [ "$r11_name_count" = "1" ] || r11_out="${r11_out} step-name-count:$(echo "$r11_name" | cut -d' ' -f1-2)=${r11_name_count}"
+    r11_if=$(printf '%s\n' "$r11_job" | grep -A8 -F -- "- name: ${r11_name}" | grep -m1 -E '^[[:space:]]*if:' || true)
     case "$r11_if" in
       *"steps.decision-gate.outputs.present == 'true'"*) ;;
       *) r11_out="${r11_out} step-not-decision-gated:$(echo "$r11_name" | cut -d' ' -f1-2)" ;;
     esac
   done
-  r11_push=$(awk '
-    /- name: Push PR branch or direct model updates \(PAT-backed\)/ { in_step=1; print; next }
+  r11_push=$(printf '%s\n' "$r11_job" | awk '
+    /^      - name: Push PR branch or direct model updates \(PAT-backed\)/ { in_step=1; print; next }
     in_step && /^      - name: / { exit }
     in_step { print }
-  ' "$r11_file")
+  ')
   printf '%s\n' "$r11_push" | grep -qF '[ -s /tmp/random-lab-pr-body ]' || r11_out="${r11_out} existing-pr-body-contract-not-read"
   # Exactly one edit invocation, in this step, on the bot token, as a live
   # (uncommented) exact command line. A second edit line anywhere (an owner-PAT
@@ -851,6 +883,14 @@ r11_check_lab_wf() {
   [ "$r11_file_edits" = "$r11_edit_count" ] || r11_out="${r11_out} existing-pr-edit-outside-push-step"
   printf '%s\n' "$r11_push" | grep -F 'gh pr edit' | grep -qF 'OPENCODE_PAT' && r11_out="${r11_out} existing-pr-edit-owner-pat"
   printf '%s\n' "$r11_push" | grep -qF -- '--body "$body"' || r11_out="${r11_out} existing-pr-body-update-missing"
+  # Issue #812: the resume edit must sit behind the linkage guard that appends
+  # the trigger issue to an agent-authored body. The guard is the exact
+  # non-title body form; moving the edit above it would let a stale body land.
+  r11_guard_ln=$(printf '%s\n' "$r11_push" | sed 's/^[[:space:]]*//' | grep -nxF -- "if ! printf '%s' \"\$body\" | grep -qE \"#\${issue}([^0-9]|\$)\"; then" | head -1 | cut -d: -f1)
+  r11_edit_ln=$(printf '%s\n' "$r11_push" | sed 's/^[[:space:]]*//' | grep -nxF -- 'GH_TOKEN=${{ github.token }} gh pr edit "$pr" --repo "${{ github.repository }}" "${edit_args[@]}" \' | head -1 | cut -d: -f1)
+  if [ -z "$r11_guard_ln" ] || [ -z "$r11_edit_ln" ] || [ "$r11_guard_ln" -ge "$r11_edit_ln" ]; then
+    r11_out="${r11_out} existing-pr-linkage-guard-not-before-edit"
+  fi
   printf '%s' "$r11_out"
 }
 r11_bad=""
@@ -864,7 +904,9 @@ else
   r11_mutant=$(mktemp 2>/dev/null || true)
   r11_mutant2=$(mktemp 2>/dev/null || true)
   r11_mutant3=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ]; then
+  r11_mutant4=$(mktemp 2>/dev/null || true)
+  r11_mutant5=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -883,13 +925,55 @@ else
     if [ -z "$(r11_check_lab_wf "$r11_mutant3")" ]; then
       r11_bad="${r11_bad} lab.yml(existing-pr-edit-commented-not-caught)"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3"
+    # Issue #812: a decoy job placed before `lab:` carries the exact pinned
+    # step name, gate, body contract, and bot-token edit line while the real
+    # step's edit is deleted. The old file-wide first match accepted it; the
+    # lab-job-scoped extraction must still red.
+    sed '/GH_TOKEN=${{ github.token }} gh pr edit/d' "$LAB_WF" > "$r11_mutant4.base"
+    r11_lab_ln=$(grep -nxF '  lab:' "$r11_mutant4.base" | head -1 | cut -d: -f1)
+    if [ -n "$r11_lab_ln" ]; then
+      {
+        head -n $((r11_lab_ln - 1)) "$r11_mutant4.base"
+        cat <<'R11DECOY'
+  decoy:
+    name: Decoy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push PR branch or direct model updates (PAT-backed)
+        if: always() && steps.actor_gate.outputs.run == 'true' && steps.decision-gate.outputs.present == 'true'
+        run: |
+          [ -s /tmp/random-lab-pr-body ]
+          GH_TOKEN=${{ github.token }} gh pr edit "$pr" --repo "${{ github.repository }}" "${edit_args[@]}" \
+R11DECOY
+        tail -n +"$r11_lab_ln" "$r11_mutant4.base"
+      } > "$r11_mutant4"
+    fi
+    rm -f "$r11_mutant4.base"
+    if [ -z "$(r11_check_lab_wf "$r11_mutant4")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-decoy-job-not-caught)"
+    fi
+    # Issue #812: the edit is moved ahead of the body linkage guard while
+    # remaining the step's only edit invocation, so the ordering pin alone
+    # must catch it.
+    awk '
+      BEGIN { edit = "              GH_TOKEN=${{ github.token }} gh pr edit \"$pr\" --repo \"${{ github.repository }}\" \"${edit_args[@]}\" \\" }
+      !placed && index($0, "printf '\''%s'\'' \"$body\" | grep -qE \"#${issue}([^0-9]|$)\"") {
+        print edit
+        placed = 1
+      }
+      $0 == edit { next }
+      { print }
+    ' "$LAB_WF" > "$r11_mutant5"
+    if [ -z "$(r11_check_lab_wf "$r11_mutant5")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-linkage-order-not-load-bearing)"
+    fi
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path (issue #807 review round 1)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; every pin is scoped to the unique lab job with exactly one pinned step, and the linkage guard is pinned ahead of the resume edit, so a decoy job cannot shadow the real step (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812: a decoy job or a reordered linkage guard silently weakens the resumed-PR metadata contract)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -11259,7 +11343,15 @@ else
     printf '%s\n' "$r22_guard_block" | grep -qF 'git diff --name-only -z --no-renames "$base" HEAD' || r22_bad="${r22_bad} test.yml(lane-guard-no-committed-inventory)"
     printf '%s\n' "$r22_guard_block" | grep -qF 'git diff --cached --name-only -z --no-renames "$base"' || r22_bad="${r22_bad} test.yml(lane-guard-no-staged-inventory)"
     printf '%s\n' "$r22_guard_block" | grep -qF 'git diff --name-only -z --no-renames' || r22_bad="${r22_bad} test.yml(lane-guard-no-worktree-inventory)"
-    printf '%s\n' "$r22_guard_block" | grep -qF 'git ls-files -z --others --exclude-standard' || r22_bad="${r22_bad} test.yml(lane-guard-no-untracked-inventory)"
+    # Issue #812: the untracked inventory must include ignored paths too; the
+    # exclude file and .gitignore are agent-writable, so --exclude-standard
+    # would let an ignored protected path read as a clean lane.
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if ! git ls-files -z --others >> "$changed_list"; then' || r22_bad="${r22_bad} test.yml(lane-guard-untracked-inventory-not-all-paths)"
+    # Issue #812: the restore success message must inspect the index (a plain
+    # `git diff <base>` ignores staged-only content) and must not hide ignored
+    # runner files.
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '&& git diff --cached --quiet "$base" -- "$runner_path" 2>/dev/null \' || r22_bad="${r22_bad} test.yml(lane-guard-restore-message-ignores-index)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '&& [ -z "$(git ls-files --others -- "$runner_path" 2>/dev/null)" ]; then' || r22_bad="${r22_bad} test.yml(lane-guard-restore-message-hides-ignored)"
     printf '%s\n' "$r22_guard_block" | grep -qF "while IFS= read -r -d '' path; do" || r22_bad="${r22_bad} test.yml(lane-guard-no-nul-matcher)"
     printf '%s\n' "$r22_guard_block" | grep -qF '.github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation) protected=1 ;;' || r22_bad="${r22_bad} test.yml(lane-guard-no-case-matcher)"
     printf '%s\n' "$r22_guard_block" | grep -qF 'Cannot inventory the committed history; failing closed' || r22_bad="${r22_bad} test.yml(lane-guard-committed-fails-open)"
@@ -11690,6 +11782,14 @@ else
             mkdir -p "$r22_807_repo/.github"
             printf 'evil\n' > "$r22_807_repo/.github/evil.txt"
             ;;
+          ignored)
+            # Issue #812: the exclude file and .gitignore are agent-writable,
+            # so an ignored protected path must still be inventoried; the old
+            # --exclude-standard inventory dropped it and read a clean lane.
+            mkdir -p "$r22_807_repo/.github"
+            printf 'evil\n' > "$r22_807_repo/.github/evil.txt"
+            printf '.github/\n' > "$r22_807_repo/.gitignore"
+            ;;
           staged)
             # Staged-only: the worktree stays at HEAD, only the index changes.
             r22_807_blob=$(printf 'evil\n' | git -C "$r22_807_repo" hash-object -w --stdin)
@@ -11794,6 +11894,13 @@ else
             # non-ASCII gate reads clean.
             r22_807_body=$(printf '%s\n' "$r22_807_body" | sed '\#^PATH=/usr/bin:/bin; export PATH$#d')
             ;;
+          excludemutant)
+            # Issue #812: reintroduce the old --exclude-standard inventory.
+            # The ignored protected path then disappears from the inventory
+            # and the verdict is preserved, proving the all-paths pin
+            # load-bearing.
+            r22_807_body=$(printf '%s\n' "$r22_807_body" | sed 's#^if ! git ls-files -z --others >> "\$changed_list"; then#if ! git ls-files -z --others --exclude-standard >> "$changed_list"; then#')
+            ;;
         esac
         printf '%s\n' "$r22_807_body" > "$r22_807_tmp/guard-$1-$3.sh"
         r22_807_rc=0
@@ -11809,9 +11916,9 @@ else
           r22_807_case_path="$r22_807_fakebin:/usr/bin:/bin"
         fi
         if [ "$1" = "corrupt-index" ]; then
-          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" GIT_INDEX_FILE="$r22_807_repo/.git/corrupt-index" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
+          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" GITHUB_SHA="$r22_807_trusted" GIT_INDEX_FILE="$r22_807_repo/.git/corrupt-index" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
         else
-          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
+          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" GITHUB_SHA="$r22_807_trusted" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
         fi
         if [ "$r22_807_rc" -ne "$2" ]; then
           r22_bad="${r22_bad} lane-guard(functional-$1-$3-rc=${r22_807_rc},want=${2})"
@@ -11829,6 +11936,7 @@ else
       r22_807_guard_case quoted 1 keep
       r22_807_guard_case newline 1 keep
       r22_807_guard_case untracked 1 keep
+      r22_807_guard_case ignored 1 keep
       r22_807_guard_case staged 1 keep
       r22_807_guard_case head-only 1 keep
       r22_807_guard_case replace 1 keep
@@ -11850,6 +11958,7 @@ else
       r22_807_guard_case nonalias-json 1 keep fakepath
       r22_807_guard_case nonprintable-lf 1 keep fakepath
       r22_807_guard_case nonalias-agents 0 pathmutant fakepath
+      r22_807_guard_case ignored 0 excludemutant
       r22_807_guard_case committed 0 weaken
       r22_807_guard_case head-only 0 headmutant
       r22_807_guard_case replace 0 keep noreplace
@@ -11896,7 +12005,7 @@ command -v grep" 2>/dev/null || true)
   rm -rf "$r22_807_tmp"
 fi
 if [ -z "$r22_bad" ]; then
-  check "R22" "tester maintainer decisions require positive publication evidence (owner-authored, post-trigger, tester-signed comment checked from this run's own workflow commit; unpublished and unverifiable verdicts are discarded and fail closed) and the workflow publishes the canonical owner-authored first-line /oc approve-test marker itself from the evidence-gated machine handoff (never for a non-maintainer decision or a scope=unrunnable escalation, re-fetched and verified by id), so the PAT merge sweep's R21 anchor is guaranteed by construction instead of agent prose formatting (issue #629); the Tester restore marks the trusted runner skip-worktree (tracked and untracked files alike) so the end-of-session auto-commit can never stage it onto a project PR even after a .gitignore negation, and a post-agent lane guard with a pinned environment discards any verdict whose run touched a protected lab path using a NUL-delimited, fail-closed inventory that catches C-quoted names, staged-only changes, an unreadable index, a replace-ref rewrite, case-variant spellings, and non-ASCII aliases (the non-ASCII check rewrites an embedded LF to SOH before the byte-class match, and the step pins a privileged bash -p shell plus an in-body PATH reset so neither an exported BASH_FUNC_* nor an agent-planted tr/grep prepended through GITHUB_PATH can no-op it; the reset is proven load-bearing by a fakebin fixture where the shipped body still fails closed and the reset-removed mutant accepts the non-ASCII alias, and GIT_NO_REPLACE_OBJECTS is pinned and proven load-bearing by a control that reproduces the bypass), every post-agent Tester step pins the privileged shell, resets PATH in-body before its first lookup, and invokes nested helper bodies through absolute /bin/bash -p -s, with a fakebin functional control and reset-removal mutation self-test, with both real bodies executed in a sandbox against the incident shape and mutated bodies proving the fixture load-bearing" "ok"
+  check "R22" "tester maintainer decisions require positive publication evidence (owner-authored, post-trigger, tester-signed comment checked from this run's own workflow commit; unpublished and unverifiable verdicts are discarded and fail closed) and the workflow publishes the canonical owner-authored first-line /oc approve-test marker itself from the evidence-gated machine handoff (never for a non-maintainer decision or a scope=unrunnable escalation, re-fetched and verified by id), so the PAT merge sweep's R21 anchor is guaranteed by construction instead of agent prose formatting (issue #629); the Tester restore marks the trusted runner skip-worktree (tracked and untracked files alike) so the end-of-session auto-commit can never stage it onto a project PR even after a .gitignore negation, and a post-agent lane guard with a pinned environment discards any verdict whose run touched a protected lab path using a NUL-delimited, fail-closed inventory that catches C-quoted names, staged-only changes, an unreadable index, a replace-ref rewrite, a deliberately rewritten commit-graph, an agent-exported GIT_CONFIG_PARAMETERS, an ignored protected path, case-variant spellings, and non-ASCII aliases (the non-ASCII check rewrites an embedded LF to SOH before the byte-class match, and the step pins a privileged bash -p shell plus an in-body PATH reset so neither an exported BASH_FUNC_* nor an agent-planted tr/grep prepended through GITHUB_PATH can no-op it; the reset is proven load-bearing by a fakebin fixture where the shipped body still fails closed and the reset-removed mutant accepts the non-ASCII alias, GIT_NO_REPLACE_OBJECTS is pinned and proven load-bearing by a control that reproduces the bypass, and the untracked inventory scans ignored paths too with an --exclude-standard mutant that accepts the ignored protected file, while the restore success message requires the index and the untracked set to match the pre-run head), every post-agent Tester step pins the privileged shell, resets PATH in-body before its first lookup, and invokes nested helper bodies through absolute /bin/bash -p -s, with a fakebin functional control and reset-removal mutation self-test, with both real bodies executed in a sandbox against the incident shape and mutated bodies proving the fixture load-bearing" "ok"
 else
   check "R22" "tester verdict publication guard missing:${r22_bad} (issue #629: a prose-first tester verdict silently stalls the PAT merge sweep and no publication-shape check existed)" "bad"
 fi
@@ -21425,6 +21534,11 @@ EXPECTED_ARM_LANE_GUARD_ENV = {
     "GIT_CONFIG_COUNT": "0",
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
+    # Issue #812: close the agent-exported command-line config channel and
+    # disable commit-graph reads, so neither GIT_CONFIG_PARAMETERS nor a
+    # forged .git/objects/info/commit-graph can rewrite ancestry or the
+    # inventory views the guard trusts.
+    "GIT_CONFIG_PARAMETERS": "'core.commitGraph=false'",
     "GIT_CONFIG_SYSTEM": "/dev/null",
     "GIT_DIR": "${{ github.workspace }}/.git",
     "GIT_EDITOR": "/bin/false",
@@ -21448,7 +21562,7 @@ EXPECTED_ARM_LANE_GUARD_ENV = {
     "LD_PRELOAD": "",
     "PATH": "/usr/bin:/bin",
 }
-EXPECTED_ARM_LANE_GUARD_BLOCK_SHA256 = "37113a21dbf87acc7e847a20e5caebf686714ef6e7bb451c7b4e295f0202a90b"
+EXPECTED_ARM_LANE_GUARD_BLOCK_SHA256 = "ce87bf4c166926c0c59f68f0f37b4e6623c43d44acec071adcb9733f750ab249"
 # Issue #798 review B20/B21: the runner prepends the agent-writable
 # $GITHUB_PATH entries ahead of every later step's env PATH. Each post-agent
 # step must therefore run the pinned privileged shell and reset PATH in its
@@ -22672,18 +22786,22 @@ def validate_test(doc, sink):
                 "git diff --name-only -z --no-renames \"$base\" HEAD",
                 "git diff --cached --name-only -z --no-renames \"$base\"",
                 "git diff --name-only -z --no-renames",
-                "git ls-files -z --others --exclude-standard",
+                "if ! git ls-files -z --others >> \"$changed_list\"; then",
+                "&& git diff --cached --quiet \"$base\" -- \"$runner_path\" 2>/dev/null \\",
+                "&& [ -z \"$(git ls-files --others -- \"$runner_path\" 2>/dev/null)\" ]; then",
                 "while IFS= read -r -d '' path; do",
                 ".github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation) protected=1 ;;",
             ):
                 if needle not in guard_run:
                     sink.append("test.yml(lane-guard-inventory-missing)")
+            if "--exclude-standard" in guard_run:
+                sink.append("test.yml(lane-guard-ignored-paths-hidden)")
             if "core.quotePath" in guard_run:
                 sink.append("test.yml(lane-guard-line-oriented-inventory")
             for line in guard_run.splitlines():
                 if line.strip().startswith("#"):
                     continue
-                if ("--name-only" in line or "--others --exclude-standard" in line) and "|| true" in line:
+                if ("--name-only" in line or "--others" in line) and "|| true" in line:
                     sink.append("test.yml(lane-guard-inventory-fails-open)")
             if "rm -f /tmp/random-lab-decision.json" not in guard_run:
                 sink.append("test.yml(lane-guard-verdict-not-discarded)")
@@ -28357,6 +28475,15 @@ FIX_VERIFY_BODY = (
     'exit 1',
 )
 
+# Issue #813 review: the forward step's command, target, repo, and body are
+# pinned by value. The behavioral run proves the gate and the posted body, but
+# it previously accepted any target, so a retargeted /oc review could pass.
+FIX_FORWARD_BODY = (
+    'gh issue comment "${{ github.event.issue.number }}" \\',
+    '--repo "${{ github.repository }}" \\',
+    '--body "/oc review" || true',
+)
+
 REVIEW_GUARD_BODY = (
     'set -o pipefail',
     'pr="${{ steps.pr-info.outputs.pr_number }}"',
@@ -28696,11 +28823,16 @@ if [ "${1:-}" = "api" ]; then
   exit 1
 fi
 if [ "${1:-}" = "issue" ] && [ "${2:-}" = "comment" ]; then
+  # Issue #813 review: a forward target is part of the handoff contract, not
+  # just its body. Pin the issue and repo so a retargeted /oc review cannot
+  # pass unnoticed.
+  target="${3:-}"
+  repo=""
   body=""
   shift 2
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --repo) shift 2 ;;
+      --repo) repo="${2:-}"; shift 2 ;;
       --body) body="${2:-}"; shift 2 ;;
       --body-file)
         if [ "${2:-}" = "-" ]; then body=$(cat); fi
@@ -28709,6 +28841,14 @@ if [ "${1:-}" = "issue" ] && [ "${2:-}" = "comment" ]; then
       *) shift ;;
     esac
   done
+  if [ -n "${MOCK_EXPECTED_PR:-}" ] && [ "$target" != "$MOCK_EXPECTED_PR" ]; then
+    echo "mock gh: unexpected comment target ${target:-<none>} (want $MOCK_EXPECTED_PR)" >&2
+    exit 1
+  fi
+  if [ -n "${GITHUB_REPOSITORY:-}" ] && [ "$repo" != "$GITHUB_REPOSITORY" ]; then
+    echo "mock gh: unexpected comment repo ${repo:-<none>} (want $GITHUB_REPOSITORY)" >&2
+    exit 1
+  fi
   printf '%s\\n' "$body" >> "${MOCK_BODY_LOG:?}"
   exit 0
 fi
@@ -29104,7 +29244,10 @@ def behavioral_fix(doc, problems):
             fwd_log = body_log(root, "forward-%s" % name)
             fwd_result = run_script(
                 forward_body,
-                sandbox_env(mock_dir, {"MOCK_BODY_LOG": fwd_log}),
+                sandbox_env(
+                    mock_dir,
+                    {"MOCK_BODY_LOG": fwd_log, "MOCK_EXPECTED_PR": "781"},
+                ),
                 root,
             )
             if fwd_result.returncode != 0:
@@ -29117,6 +29260,34 @@ def behavioral_fix(doc, problems):
                 problems.append(
                     "fix-forward-%s(posted=%r,want=['/oc review'])" % (name, posted)
                 )
+        # Issue #813 review: the actor-denial branch must stay a clean skip.
+        # Every scenario above seeds AGENT_GATE=true, so a divergence between
+        # the workflow's gate env mapping and this branch would be silent.
+        deny_out = os.path.join(root, "out-verify-denied")
+        deny_log = body_log(root, "verify-denied")
+        deny_result = run_script(
+            verify_body,
+            sandbox_env(
+                mock_dir,
+                {
+                    "GITHUB_OUTPUT": deny_out,
+                    "MOCK_BODY_LOG": deny_log,
+                    "MOCK_EXPECTED_PR": "781",
+                    "AGENT_GATE": "false",
+                },
+            ),
+            root,
+        )
+        if deny_result.returncode != 0:
+            problems.append("fix-verify-denied(rc=%d)" % deny_result.returncode)
+        deny_values = outputs_of(deny_out)
+        if (
+            deny_values.get("retry") == "true"
+            or deny_values.get("skip_forward") == "true"
+        ):
+            problems.append("fix-verify-denied(unexpected-output)")
+        if comment_bodies(deny_log):
+            problems.append("fix-verify-denied(posted-comment)")
     except (OSError, subprocess.TimeoutExpired):
         problems.append("fix-behavioral-harness-failure")
     finally:
@@ -29529,8 +29700,14 @@ def validate_opencode(doc, problems):
         if norm_pinned_lines(run_of(verify)) != list(FIX_VERIFY_BODY):
             problems.append("fix-verify(body-not-exact)")
     forward = exactly_one(steps, FIX_FORWARD, "fix-forward", problems)
-    if forward is not None and if_of(forward) != FIX_FORWARD_IF:
-        problems.append("fix-forward(if=%r)" % if_of(forward))
+    if forward is not None:
+        if if_of(forward) != FIX_FORWARD_IF:
+            problems.append("fix-forward(if=%r)" % if_of(forward))
+        # Issue #813 review: pin the command, target, repo, and body by value.
+        # The behavioral run proves the gate and the posted body, but it used
+        # to accept any comment target, so a retargeted /oc review could pass.
+        if norm_pinned_lines(run_of(forward)) != list(FIX_FORWARD_BODY):
+            problems.append("fix-forward(body-not-exact)")
     for name, label in ((FIX_STRIP, "fix-strip"), (FIX_APPROVE, "fix-approve")):
         step = exactly_one(steps, name, label, problems)
         if step is not None and if_of(step) != FIX_SIDE_IF:
@@ -30517,7 +30694,7 @@ PY
 )
 case "$r32_out" in
   OK)
-    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting)" "ok"
+    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting)" "ok"
     ;;
   *)
     check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; the pre-fix unguarded shapes are the regression)" "bad"

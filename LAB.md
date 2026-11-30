@@ -1405,10 +1405,17 @@ stages its prompt and actor gate from this run's own workflow commit
 (`$GITHUB_SHA`) into `RUNNER_TEMP`, unconditionally replaces the vendored
 runner (and the per-OS findings poster) with the workflow-commit copy, and sets
 `OPENCODE_DISABLE_PROJECT_CONFIG: "true"` so a PR-head `AGENTS.md` or
-`opencode.json` is never loaded; restored artifacts are hidden from the
-clean-tree gates via `.git/info/exclude`, and a missing workflow-commit copy
-fails the step RED. Every other comment-triggered agent arm (the Maintainer
-inline arm, lab, opencode.yml's modes, curator, auditor, ideate, recover)
+`opencode.json` is never loaded; restored tracked artifacts are marked
+`skip-worktree`, and restored untracked artifacts are marked intent-to-add and
+then `skip-worktree`, so the end-of-session auto-commit cannot stage them,
+with `.git/info/exclude` as a second layer; the Tester arm adds a post-agent
+lane guard that discards any verdict whose run touched a protected path (its
+inventory includes ignored files, and its restore success message requires the
+worktree, the index, and the untracked set to match the pre-run head), and the
+per-OS arms restore the vendored runner and findings poster the same way; a
+missing workflow-commit copy fails the step RED. Every other comment-triggered
+agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
+auditor, ideate, recover)
 carries the same opt-out plus the supported `OPENCODE_PERMISSION` grant,
 because `opencode github run` checks out the PR head for `pull_request`,
 `pull_request_review_comment`, and PR-thread `issue_comment` wake-ups even
