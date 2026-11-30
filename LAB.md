@@ -1410,8 +1410,13 @@ runner (and the per-OS findings poster) with the workflow-commit copy, and sets
 then `skip-worktree`, so the end-of-session auto-commit cannot stage them,
 with `.git/info/exclude` as a second layer; the Tester arm adds a post-agent
 lane guard that discards any verdict whose run touched a protected path (its
-inventory includes ignored files, and its restore success message requires the
-worktree, the index, and the untracked set to match the pre-run head), and the
+committed, staged, and worktree inventory is separate from the untracked one,
+only a genuinely untracked restored runner file whose raw bytes match the
+workflow commit may be skipped, and its restore success message clears
+skip-worktree and assume-unchanged in separate invocations and rejects any
+lingering skip-worktree, assume-unchanged, or intent-to-add flag before
+requiring the worktree, the index, and the untracked set to match the pre-run
+head), and the
 per-OS arms restore the vendored runner and findings poster the same way; a
 missing workflow-commit copy fails the step RED. Every other comment-triggered
 agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
