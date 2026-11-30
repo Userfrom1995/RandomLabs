@@ -271,6 +271,12 @@ jobs:
           GIT_CONFIG_COUNT: "0"
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
+          # Issue #812: pin the command-line config channel to one inert value
+          # and disable commit-graph reads, so neither an agent-exported
+          # GIT_CONFIG_PARAMETERS nor a deliberately rewritten
+          # .git/objects/info/commit-graph can alter the ancestry and inventory
+          # views this guard trusts.
+          GIT_CONFIG_PARAMETERS: "'core.commitGraph=false'"
           GIT_CONFIG_SYSTEM: /dev/null
           GIT_DIR: ${{ github.workspace }}/.git
           GIT_EDITOR: /bin/false
@@ -355,13 +361,32 @@ jobs:
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
-          if ! git ls-files -z --others --exclude-standard >> "$changed_list"; then
+          # Issue #812: inventory every untracked path, not just the
+          # non-ignored set. The exclude file and .gitignore live in the
+          # agent-writable workspace, so an ignored protected path could
+          # otherwise be dropped from the inventory and read as a clean lane.
+          if ! git ls-files -z --others >> "$changed_list"; then
             echo "::error::Cannot inventory untracked paths; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
           protected=0
           while IFS= read -r -d '' path; do
+            # Issue #812: the pre-agent restore places the trusted runner in
+            # the workspace and hides it from staging with .git/info/exclude
+            # and skip-worktree. The all-paths inventory below now sees those
+            # untracked runner files, so skip only a file whose bytes match
+            # this run's workflow-commit copy; any other path under the runner
+            # directory (an agent addition or edit) stays protected.
+            case "$path" in
+              .github/actions/opencode-run|.github/actions/opencode-run/*)
+                if [ -n "${GITHUB_SHA:-}" ] \
+                  && git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null \
+                  && [ "$(git hash-object -- "$path" 2>/dev/null)" = "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
+                  continue
+                fi
+                ;;
+            esac
             # Issue #798 review B18: APFS and NTFS checkouts fold case, so a
             # case-variant spelling such as `Agents.md` or `.GitHub/...`
             # aliases the canonical protected entry and replaces its content
@@ -402,7 +427,13 @@ jobs:
               git update-index --force-remove -- "$path" 2>/dev/null || true
             fi
           done
-          if git diff --quiet "$base" -- "$runner_path" 2>/dev/null && [ -z "$(git ls-files --others --exclude-standard -- "$runner_path" 2>/dev/null)" ]; then
+          # Issue #812: git diff without --cached ignores the index, so a
+          # staged runner blob could survive the restore while this message
+          # claimed success. Require the worktree, the index, and the untracked
+          # set (ignored files included) to all match the pre-run head.
+          if git diff --quiet "$base" -- "$runner_path" 2>/dev/null \
+            && git diff --cached --quiet "$base" -- "$runner_path" 2>/dev/null \
+            && [ -z "$(git ls-files --others -- "$runner_path" 2>/dev/null)" ]; then
             echo "Restored ${runner_path} from the pre-run head ${base}."
           else
             echo "::error::${runner_path} is still dirty after restore; manual repair required (issue #807)."
