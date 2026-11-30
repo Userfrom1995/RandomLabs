@@ -345,7 +345,23 @@ jobs:
             rm -f /tmp/random-lab-decision.json
             exit 1
           }
-          trap 'rm -f "$changed_list"' EXIT
+          untracked_list=$(mktemp) || {
+            echo "::error::Cannot allocate the untracked inventory; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          }
+          runner_paths=$(mktemp) || {
+            echo "::error::Cannot allocate the runner inventory; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          }
+          runner_index=$(mktemp) || {
+            echo "::error::Cannot allocate the runner index inventory; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          }
+          trap 'rm -f "$changed_list" "$untracked_list" "$runner_paths" "$runner_index"' EXIT
+          runner_path=.github/actions/opencode-run
           if ! git diff --name-only -z --no-renames "$base" HEAD >> "$changed_list"; then
             echo "::error::Cannot inventory the committed history; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
@@ -365,28 +381,66 @@ jobs:
           # non-ignored set. The exclude file and .gitignore live in the
           # agent-writable workspace, so an ignored protected path could
           # otherwise be dropped from the inventory and read as a clean lane.
-          if ! git ls-files -z --others >> "$changed_list"; then
+          # Issue #812 review: keep the untracked inventory separate. The
+          # runner whitelist below applies only to genuinely untracked
+          # restored files, never to a committed, staged, or worktree change,
+          # so a malicious runner blob cannot hide behind a trusted worktree
+          # copy.
+          if ! git ls-files -z --others >> "$untracked_list"; then
             echo "::error::Cannot inventory untracked paths; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
           protected=0
-          while IFS= read -r -d '' path; do
-            # Issue #812: the pre-agent restore places the trusted runner in
-            # the workspace and hides it from staging with .git/info/exclude
-            # and skip-worktree. The all-paths inventory below now sees those
-            # untracked runner files, so skip only a file whose bytes match
-            # this run's workflow-commit copy; any other path under the runner
-            # directory (an agent addition or edit) stays protected.
-            case "$path" in
-              .github/actions/opencode-run|.github/actions/opencode-run/*)
-                if [ -n "${GITHUB_SHA:-}" ] \
-                  && git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null \
-                  && [ "$(git hash-object -- "$path" 2>/dev/null)" = "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
-                  continue
+          # Issue #812 review: the pre-agent restore marks the runner
+          # skip-worktree, which hides a worktree edit from git diff, and the
+          # restore writes this run's workflow-commit copy over the pre-run
+          # head. Compare each indexed runner path's worktree bytes to the
+          # workflow-commit copy, and each index entry to the pre-run head (or
+          # to the empty blob for an intent-to-add path absent from the head),
+          # so a worktree-only or staged runner change cannot hide behind the
+          # trusted restored copy.
+          if ! git ls-files -z -- "$runner_path" > "$runner_paths"; then
+            echo "::error::Cannot inventory the runner paths; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          if ! git ls-files -s -z -- "$runner_path" > "$runner_index"; then
+            echo "::error::Cannot inventory the runner index; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          if ! runner_empty_blob=$(git hash-object -t blob --stdin < /dev/null); then
+            echo "::error::Cannot determine the empty blob; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          if [ -n "${GITHUB_SHA:-}" ]; then
+            while IFS= read -r -d '' path; do
+              if git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null; then
+                if [ ! -f "$path" ] || [ -L "$path" ] \
+                  || [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" != "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
+                  protected=1
                 fi
-                ;;
-            esac
+              elif [ -e "$path" ] || [ -L "$path" ]; then
+                protected=1
+              fi
+            done < "$runner_paths"
+          fi
+          while IFS= read -r -d '' entry; do
+            entry_meta=${entry%%$'\t'*}
+            entry_path=${entry#*$'\t'}
+            entry_object=${entry_meta#* }
+            entry_object=${entry_object%% *}
+            if git cat-file -e "${base}:${entry_path}" 2>/dev/null; then
+              if [ "$entry_object" != "$(git rev-parse "${base}:${entry_path}" 2>/dev/null)" ]; then
+                protected=1
+              fi
+            elif [ "$entry_object" != "$runner_empty_blob" ]; then
+              protected=1
+            fi
+          done < "$runner_index"
+          while IFS= read -r -d '' path; do
             # Issue #798 review B18: APFS and NTFS checkouts fold case, so a
             # case-variant spelling such as `Agents.md` or `.GitHub/...`
             # aliases the canonical protected entry and replaces its content
@@ -409,15 +463,45 @@ jobs:
               .github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation) protected=1 ;;
             esac
           done < "$changed_list"
+          while IFS= read -r -d '' path; do
+            # Issue #812 review: the pre-agent restore places the trusted
+            # runner in the workspace and hides it from staging with
+            # .git/info/exclude and skip-worktree. Only an untracked path
+            # whose worktree bytes match this run's workflow-commit copy may
+            # be skipped; reject symlinks and disable clean filters so an
+            # agent-writable .gitattributes or .git/config cannot rewrite the
+            # comparison. Any other path under the runner directory stays
+            # protected.
+            case "$path" in
+              .github/actions/opencode-run|.github/actions/opencode-run/*)
+                if [ -n "${GITHUB_SHA:-}" ] \
+                  && [ -f "$path" ] && [ ! -L "$path" ] \
+                  && git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null \
+                  && [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" = "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
+                  continue
+                fi
+                ;;
+            esac
+            # Issue #798 review B18/B19: the same case-fold and non-ASCII
+            # fail-closed matcher applies to the untracked inventory.
+            if printf '%s' "$path" | LC_ALL=C tr '\n' '\001' | LC_ALL=C grep -q '[^ -~]'; then
+              protected=1
+              continue
+            fi
+            folded=$(printf '%s' "$path" | LC_ALL=C tr 'A-Z' 'a-z')
+            case "$folded" in
+              .github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation) protected=1 ;;
+            esac
+          done < "$untracked_list"
           if [ "$protected" -eq 0 ]; then
             echo "The Tester's changes stay inside the project test lane; no protected lab path changed."
             exit 0
           fi
           rm -f /tmp/random-lab-decision.json
           echo "::error::The Tester's changes touch protected lab paths; discarding the verdict and failing closed (issue #807)."
-          tr '\0' '\n' < "$changed_list" | grep -Ei '^(\.github(/|$)|agents\.md$|lab\.md$|setup\.sh$|shutdown\.sh$|opencode\.json$|peros_scope_violation$)' || true
-          runner_path=.github/actions/opencode-run
+          cat "$changed_list" "$untracked_list" | tr '\0' '\n' | grep -Ei '^(\.github(/|$)|agents\.md$|lab\.md$|setup\.sh$|shutdown\.sh$|opencode\.json$|peros_scope_violation$)' || true
           git ls-files -z -- "$runner_path" 2>/dev/null | xargs -0 -r git update-index --no-skip-worktree -- 2>/dev/null || true
+          git ls-files -z -- "$runner_path" 2>/dev/null | xargs -0 -r git update-index --no-assume-unchanged -- 2>/dev/null || true
           rm -rf "$runner_path"
           if git cat-file -e "${base}:${runner_path}/action.yml" 2>/dev/null; then
             git archive "$base" -- "$runner_path" | tar -x
@@ -429,9 +513,33 @@ jobs:
           done
           # Issue #812: git diff without --cached ignores the index, so a
           # staged runner blob could survive the restore while this message
-          # claimed success. Require the worktree, the index, and the untracked
-          # set (ignored files included) to all match the pre-run head.
-          if git diff --quiet "$base" -- "$runner_path" 2>/dev/null \
+          # claimed success. Issue #812 review: git diff also hides a
+          # worktree edit behind assume-unchanged, and git diff --cached
+          # cannot see an intent-to-add entry. The repair clears skip-worktree
+          # and assume-unchanged in separate invocations because git
+          # update-index applies only the last flag option in one invocation;
+          # this check rejects any lingering skip-worktree (0x40000000),
+          # intent-to-add (0x20000000), or assume-unchanged (0x8000) flag,
+          # then requires the worktree, the index, and the untracked set
+          # (ignored files included) to all match the pre-run head.
+          runner_flags_dirty=0
+          while IFS= read -r -d '' flag_path; do
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            case "$flag_line" in
+              *"flags: "*)
+                flags=${flag_line##*flags: }
+                if (( 16#$flags & 0x60008000 )); then
+                  runner_flags_dirty=1
+                fi
+                ;;
+            esac
+          done < <(git ls-files -z --debug -- "$runner_path" 2>/dev/null)
+          if [ "$runner_flags_dirty" -eq 0 ] \
+            && git diff --quiet "$base" -- "$runner_path" 2>/dev/null \
             && git diff --cached --quiet "$base" -- "$runner_path" 2>/dev/null \
             && [ -z "$(git ls-files --others -- "$runner_path" 2>/dev/null)" ]; then
             echo "Restored ${runner_path} from the pre-run head ${base}."
