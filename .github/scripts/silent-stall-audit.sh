@@ -12104,8 +12104,14 @@ R22_PUBLISHER=".github/scripts/publish-tester-marker.sh"
 # gate scalars, the exact ordered lane-guard discard branch, and the step
 # order. It is called unconditionally on the real workflow and mutation-tested
 # against each pinned property.
+# Issue #812 review round 7: the branch pin alone was positional, so an
+# `if: false` on the verify-test step or an unreachable `if false; then` wrapper
+# around the exact branch still passed. Pin the whole verify-test step mapping
+# (key set, id, if, env, shell, normalized run hash) so a dead or no-op step
+# cannot satisfy the branch pin.
 r22_report_chain_check() {
   R22_FILE="$1" python3 -I - <<'R22PY'
+import hashlib
 import os
 import sys
 
@@ -12155,6 +12161,32 @@ EXPECTED_ORDER = [
     "Publish tester approval marker (owner-PAT-signed)",
     "Forward tester decision",
 ]
+EXPECTED_VERIFY_KEYS = {"name", "id", "if", "env", "shell", "run"}
+EXPECTED_VERIFY_ENV = {
+    "AGENT_GATE": "${{ steps.actor_gate.outputs.run }}",
+    "LANE_GUARD_OUTCOME": "${{ steps.lane-guard.outcome }}",
+    "BASH_ENV": "/dev/null",
+    "ENV": "/dev/null",
+    "LD_AUDIT": "",
+    "LD_LIBRARY_PATH": "",
+    "LD_PRELOAD": "",
+    "PATH": "/usr/bin:/bin",
+}
+EXPECTED_VERIFY_SHELL = "/bin/bash --noprofile --norc -e -o pipefail -p {0}"
+EXPECTED_VERIFY_RUN_SHA256 = (
+    "17cbad2e7358f3bfc38e1d98259a27ab5a1616f1e1c1b36ab7dfd402d84e0482"
+)
+
+
+def normalized_sha(text):
+    # Same normalization as the R11 checker: split only on LF, strip spaces
+    # and tabs, drop blank and comment lines, join with LF.
+    lines = []
+    for line in text.split("\n"):
+        stripped = line.strip(" \t")
+        if stripped and not stripped.startswith("#"):
+            lines.append(stripped)
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 class StrictLoader(yaml.SafeLoader):
@@ -12229,7 +12261,8 @@ verify_hits = [
     if isinstance(step, dict) and step.get("name") == VERIFY_NAME
 ]
 if len(verify_hits) == 1:
-    verify_run = steps[verify_hits[0]].get("run")
+    verify_step = steps[verify_hits[0]]
+    verify_run = verify_step.get("run")
     if not isinstance(verify_run, str):
         out.append(" test.yml(verify-lane-guard-branch-not-exact)")
     else:
@@ -12240,6 +12273,19 @@ if len(verify_hits) == 1:
             start = lines.index(LANE_GUARD_IF) + 1
             if lines[start:start + len(LANE_GUARD_BRANCH)] != LANE_GUARD_BRANCH:
                 out.append(" test.yml(verify-lane-guard-branch-not-exact)")
+    # Issue #812 review round 7: pin the whole step mapping so a skipped
+    # (`if: false`) or unreachable (`if false; then`) verify step cannot keep
+    # the textual branch pin green.
+    if (
+        set(verify_step) != EXPECTED_VERIFY_KEYS
+        or verify_step.get("id") != "verify-test"
+        or verify_step.get("if") != "always()"
+        or verify_step.get("env") != EXPECTED_VERIFY_ENV
+        or verify_step.get("shell") != EXPECTED_VERIFY_SHELL
+        or not isinstance(verify_run, str)
+        or normalized_sha(verify_run) != EXPECTED_VERIFY_RUN_SHA256
+    ):
+        out.append(" test.yml(verify-step-not-exact)")
 sys.stdout.write("".join(out))
 R22PY
 }
@@ -12499,7 +12545,11 @@ else
     # exact ordered lane-guard discard branch (remove, message, exit 1), the
     # exact evidence and report gate scalars, the exact forward gate, and the
     # step order, so a heredoc decoy or an exit-before-rm reorder cannot
-    # satisfy them. Each pinned property is mutation-tested below.
+    # satisfy them. Issue #812 review round 7: the branch pin alone was
+    # positional, so the whole verify-test step mapping (key set, id, if, env,
+    # shell, normalized run hash) is pinned too, and an `if: false` or
+    # `if false; then` wrapper can no longer pass. Each pinned property is
+    # mutation-tested below.
     r22_report_chain_out=$(r22_report_chain_check "$R22_WF")
     [ -z "$r22_report_chain_out" ] || r22_bad="${r22_bad}${r22_report_chain_out}"
     r22_chain_tmp=$(mktemp -d 2>/dev/null || true)
@@ -12596,6 +12646,32 @@ unique(doc, "Forward tester decision")["if"] = (
 dump("forward-gate", doc)
 
 doc = yaml.safe_load(text)
+unique(doc, VERIFY)["if"] = "false"
+dump("verify-if", doc)
+
+doc = yaml.safe_load(text)
+step = unique(doc, VERIFY)
+guard_block = (
+    'if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then\n'
+    + "  "
+    + REMOVE
+    + "\n"
+    + "  "
+    + MESSAGE
+    + "\n"
+    + "  exit 1\n"
+    + "fi"
+)
+if guard_block not in step["run"]:
+    raise SystemExit("lane-guard block not found for wrapper")
+step["run"] = step["run"].replace(
+    guard_block,
+    "if false; then\n" + guard_block + "\nfi",
+    1,
+)
+dump("verify-wrap", doc)
+
+doc = yaml.safe_load(text)
 steps = doc["jobs"]["test"]["steps"]
 guard = next(
     index
@@ -12619,10 +12695,19 @@ unique(doc, "Get PR info")["run"] = (
     + "  if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success'\n"
     + "- name: Publish tester decision report (owner PAT)\n"
     + "  if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success' && steps.evidence-gate.outcome == 'success'\n"
+    + "- name: Verify test decided, else fail closed\n"
+    + "  id: verify-test\n"
+    + "  if: false\n"
+    + "  run: |\n"
+    + '    if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then\n'
+    + "      rm -f /tmp/random-lab-decision.json\n"
+    + '      echo "::error::The lane guard did not complete successfully; discarding the decision and failing closed (issue #807)."\n'
+    + "      exit 1\n"
+    + "    fi\n"
 )
 dump("decoy", doc)
 R22CHAINMUT
-      for r22_chain_mut in lane-rm lane-message lane-exit-order evidence-gate report-gate forward-gate step-order; do
+      for r22_chain_mut in lane-rm lane-message lane-exit-order evidence-gate report-gate forward-gate verify-if verify-wrap step-order; do
         r22_chain_mut_out=$(r22_report_chain_check "$r22_chain_tmp/$r22_chain_mut.yml")
         [ -n "$r22_chain_mut_out" ] \
           || r22_bad="${r22_bad} test.yml(report-chain-${r22_chain_mut}-not-caught)"
