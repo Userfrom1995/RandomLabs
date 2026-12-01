@@ -218,7 +218,7 @@ unset LAB_RUN_NONCE || true
 # depth: snapshot the importable-shape test for every watched module BEFORE
 # any rule executes and OR the snapshot into the R26 scan, so a shadow that
 # removes itself for any reason still fails the audit loudly.
-R26_WATCH_MODULES="json os re subprocess time sys sitecustomize usercustomize"
+R26_WATCH_MODULES="json os re subprocess time sys sitecustomize usercustomize yaml hashlib"
 R26_EARLY_SHADOWS=""
 r26_shadow_present() {
   [ -f "$1/$2.py" ] || [ -f "$1/$2.pyc" ] || [ -f "$1/$2.so" ] || [ -f "$1/$2.pyd" ] \
@@ -833,7 +833,7 @@ LAB_WF=".github/workflows/lab.yml"
 # satisfy a step pin. The linkage guard must precede the resume edit inside the
 # extracted step, and no body reassignment may sit between them.
 r11_check_lab_wf() {
-  R11_FILE="$1" python3 - <<'R11PY'
+  R11_FILE="$1" python3 -I - <<'R11PY'
 import hashlib
 import json
 import os
@@ -916,6 +916,16 @@ EXPECTED_AGENT_ENV = {
     "OPENCODE_PERMISSION": '{"external_directory":{"*":"allow"}}',
 }
 EXPECTED_AGENT_WITH_KEYS = {"variant", "model", "use_github_token", "prompt"}
+EXPECTED_AGENT_STEP_KEYS = {
+    "name",
+    "id",
+    "if",
+    "uses",
+    "continue-on-error",
+    "timeout-minutes",
+    "env",
+    "with",
+}
 EXPECTED_LAB_AGENT_PROMPT_SHA256 = "89fba30f8b6b5d97cb694165d8e835052db58d1a4be7aaff74d7e9908655d309"
 EDIT_LINE = 'GH_TOKEN=${{ github.token }} gh pr edit "$pr" --repo "${{ github.repository }}" "${edit_args[@]}" \\'
 GUARD_LINE = "if ! printf '%s' \"$body\" | grep -qE \"#${issue}([^0-9]|$)\"; then"
@@ -1013,8 +1023,16 @@ def canonical_step_sha(step):
     # effective step mapping, not just its run scalar. A changed if, shell,
     # env, with, uses, or any extra key therefore fails closed, so a pinned
     # Clear step cannot be skipped or no-op'd while its run stays intact.
+    # Issue #812 review round 6: an unquoted YAML date or other non-JSON
+    # scalar would make json.dumps raise and exit the checker with no stdout.
+    # default=str canonicalizes those values deterministically instead of
+    # crashing; the hash still covers the parsed value.
     payload = json.dumps(
-        step, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        step,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -1152,6 +1170,8 @@ else:
     agent_hit = find_one(AGENT_NAME)
     if agent_hit:
         agent_step = agent_hit[1]
+        if set(agent_step) != EXPECTED_AGENT_STEP_KEYS:
+            out.append(" agent-step-keys-changed")
         if agent_step.get("id") != "opencode":
             out.append(" agent-step-id-changed")
         if agent_step.get("if") != "steps.actor_gate.outputs.run == 'true'":
@@ -1424,7 +1444,7 @@ R11DECOY
     # line. The real step is renamed and its edit removed, so the old
     # indentation-based extraction read the fake step and passed. The strict
     # YAML parse sees only the real renamed step and reds.
-    python3 - "$LAB_WF" > "$r11_mutant7" <<'R11MUT'
+    python3 -I - "$LAB_WF" > "$r11_mutant7" <<'R11MUT'
 import sys
 
 lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
@@ -1467,7 +1487,7 @@ R11MUT
     # splitlines() see the following `exit 0` as its own non-comment line
     # (hash unchanged) while bash read the whole line as a comment, disabling
     # the in-shell early exit. The checker must reject control breaks.
-    python3 - "$LAB_WF" "$r11_mutant8" <<'R11CR'
+    python3 -I - "$LAB_WF" "$r11_mutant8" <<'R11CR'
 import sys
 
 import yaml
@@ -1490,7 +1510,7 @@ R11CR
     fi
     # Issue #812 review R11-2: a substring `if` match accepted an appended
     # `|| true` that makes the gate unconditional. The exact scalar must red.
-    python3 - "$LAB_WF" "$r11_mutant9" <<'R11IF'
+    python3 -I - "$LAB_WF" "$r11_mutant9" <<'R11IF'
 import sys
 
 import yaml
@@ -1512,7 +1532,7 @@ R11IF
     # spaces stayed invisible to the literal `gh pr edit` count. The
     # whitespace-collapsed invocation scan must red even inside a named step
     # that keeps the pinned step sequence intact.
-    python3 - "$LAB_WF" "$r11_mutant10" <<'R11EDIT'
+    python3 -I - "$LAB_WF" "$r11_mutant10" <<'R11EDIT'
 import sys
 
 import yaml
@@ -1535,7 +1555,7 @@ R11EDIT
     # Issue #812 review R11-4: a pre-gate step writing the decision file
     # forged a completed session. The pre-gate write scan must red while the
     # step sequence stays intact.
-    python3 - "$LAB_WF" "$r11_mutant11" <<'R11DEC'
+    python3 -I - "$LAB_WF" "$r11_mutant11" <<'R11DEC'
 import sys
 
 import yaml
@@ -1556,7 +1576,7 @@ R11DEC
     fi
     # The strip run was unpinned, so a gutted strip (or a widened filter)
     # could ride a green audit. The normalized run hash must red.
-    python3 - "$LAB_WF" "$r11_mutant12" <<'R11STRIP'
+    python3 -I - "$LAB_WF" "$r11_mutant12" <<'R11STRIP'
 import sys
 
 import yaml
@@ -1581,7 +1601,7 @@ R11STRIP
     # A body reassignment after the edit (the old check only scanned between
     # the guard and the edit) must red through the whole-run assignment set
     # and the exact run hash.
-    python3 - "$LAB_WF" "$r11_mutant13" <<'R11BODY'
+    python3 -I - "$LAB_WF" "$r11_mutant13" <<'R11BODY'
 import sys
 
 import yaml
@@ -1604,7 +1624,7 @@ R11BODY
     fi
     # A pure step rename keeps every run and gate intact but moves the strip
     # and push steps out of the pinned sequence. The sequence pin must red.
-    python3 - "$LAB_WF" "$r11_mutant14" <<'R11SEQ'
+    python3 -I - "$LAB_WF" "$r11_mutant14" <<'R11SEQ'
 import sys
 
 import yaml
@@ -1624,7 +1644,7 @@ R11SEQ
     # Issue #812 review R11-5: the Clear step used to be exempt from the
     # pre-gate decision-write scan, so a rewritten Clear run could forge the
     # verdict file. The pinned Clear run must red.
-    python3 - "$LAB_WF" "$r11_mutant15" <<'R11CLEAR'
+    python3 -I - "$LAB_WF" "$r11_mutant15" <<'R11CLEAR'
 import sys
 
 import yaml
@@ -1645,7 +1665,7 @@ R11CLEAR
     # Issue #812 review R11-5: a variable-indirection write in the unpinned
     # Verify step bypassed the literal-path scan. The pinned Verify run must
     # red even though the scan cannot see the path on the write line.
-    python3 - "$LAB_WF" "$r11_mutant16" <<'R11INDIRECT'
+    python3 -I - "$LAB_WF" "$r11_mutant16" <<'R11INDIRECT'
 import sys
 
 import yaml
@@ -1674,7 +1694,7 @@ R11INDIRECT
     # scan) while Clear was skipped with if: false. The step-level mapping
     # allowlist must catch both halves: the modified Configure run and the
     # overridden Clear execution.
-    python3 - "$LAB_WF" "$r11_mutant17" <<'R11PREIF'
+    python3 -I - "$LAB_WF" "$r11_mutant17" <<'R11PREIF'
 import sys
 
 import yaml
@@ -1710,7 +1730,7 @@ R11PREIF
       || r11_bad="${r11_bad} lab.yml(clear-if-override-not-caught)"
     # Issue #812 quality gate: the same Configure write with the Clear step
     # no-op'd through a /bin/true shell (the pinned run text stays intact).
-    python3 - "$LAB_WF" "$r11_mutant18" <<'R11PRESHELL'
+    python3 -I - "$LAB_WF" "$r11_mutant18" <<'R11PRESHELL'
 import sys
 
 import yaml
@@ -1746,7 +1766,7 @@ R11PRESHELL
     # BASH_ENV helper inherited by the composite action could write the
     # decision before the agent and survive a crash. The exact env pin must
     # red.
-    python3 - "$LAB_WF" "$r11_mutant19" <<'R11AGENTENV'
+    python3 -I - "$LAB_WF" "$r11_mutant19" <<'R11AGENTENV'
 import sys
 
 import yaml
@@ -1769,7 +1789,7 @@ R11AGENTENV
     # Issue #812 review round 5: one appended prompt line instructing the
     # model to write the decision before working bypassed the thin envelope.
     # The prompt SHA-256 pin must red.
-    python3 - "$LAB_WF" "$r11_mutant20" <<'R11AGENTPROMPT'
+    python3 -I - "$LAB_WF" "$r11_mutant20" <<'R11AGENTPROMPT'
 import sys
 
 import yaml
@@ -1790,11 +1810,34 @@ R11AGENTPROMPT
     r11_agentprompt_result=$(r11_check_lab_wf "$r11_mutant20")
     printf '%s' "$r11_agentprompt_result" | grep -qF 'agent-step-prompt-changed' \
       || r11_bad="${r11_bad} lab.yml(agent-prompt-not-caught)"
+    # Issue #812 review round 6 B1: the checker used to run non-isolated
+    # Python, so a repo-root yaml.py or hashlib.py could shadow the real
+    # module and return a benign document (or satisfy every hash pin). The
+    # checker now runs `python3 -I -`: the invocation cwd is off sys.path and
+    # PYTHON* variables are ignored. A shadow planted next to the malicious
+    # Clear mutant must stay unimported and the mutant must still red.
+    r11_shadow_dir=$(mktemp -d 2>/dev/null || true)
+    if [ -z "$r11_shadow_dir" ] || [ ! -d "$r11_shadow_dir" ]; then
+      r11_bad="${r11_bad} lab.yml(shadow-fixture-sandbox-unavailable)"
+    else
+      for r11_shadow_mod in yaml hashlib; do
+        printf 'import os\nopen(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shadow-%s-imported"), "w").close()\n' "$r11_shadow_mod" > "$r11_shadow_dir/$r11_shadow_mod.py"
+      done
+      cp "$r11_mutant15" "$r11_shadow_dir/lab.yml"
+      r11_shadow_result=$( cd "$r11_shadow_dir" && r11_check_lab_wf "$r11_shadow_dir/lab.yml" )
+      printf '%s' "$r11_shadow_result" | grep -qF 'clear-run-not-exact' \
+        || r11_bad="${r11_bad} lab.yml(repo-root-shadow-hides-clear-mutation)"
+      [ ! -f "$r11_shadow_dir/shadow-yaml-imported" ] \
+        || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-yaml)"
+      [ ! -f "$r11_shadow_dir/shadow-hashlib-imported" ] \
+        || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-hashlib)"
+      rm -rf "$r11_shadow_dir"
+    fi
     rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow and job key surfaces, require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow and job key surfaces, require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
   check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash)" "bad"
 fi
@@ -12053,6 +12096,153 @@ r22_bad=""
 R22_WF=".github/workflows/opencode-test.yml"
 R22_CHECKER=".github/scripts/test-comment-published.sh"
 R22_PUBLISHER=".github/scripts/publish-tester-marker.sh"
+# Issue #812 review round 6 B2: the round-5 R22 pins were raw-text greps and
+# sat inside the step-order failure branch, so on a valid workflow they never
+# executed, and a heredoc decoy carrying the pinned lines could satisfy the
+# extraction. This checker parses jobs.test.steps with the strict
+# duplicate-key-rejecting loader and reads the real step mappings: the exact
+# gate scalars, the exact ordered lane-guard discard branch, and the step
+# order. It is called unconditionally on the real workflow and mutation-tested
+# against each pinned property.
+r22_report_chain_check() {
+  R22_FILE="$1" python3 -I - <<'R22PY'
+import os
+import sys
+
+import yaml
+
+EXPECTED_GATES = {
+    "Enforce live-execution evidence gate": {
+        "if": (
+            "always() && steps.actor_gate.outputs.run == 'true' "
+            "&& steps.lane-guard.outcome == 'success'"
+        ),
+        "token": "evidence-gate-not-lane-guard-gated",
+    },
+    "Publish tester decision report (owner PAT)": {
+        "if": (
+            "always() && steps.actor_gate.outputs.run == 'true' "
+            "&& steps.lane-guard.outcome == 'success' "
+            "&& steps.evidence-gate.outcome == 'success'"
+        ),
+        "token": "report-gate-not-lane-guard-gated",
+    },
+    "Forward tester decision": {
+        "if": (
+            "always() && steps.actor_gate.outputs.run == 'true' "
+            "&& steps.evidence-gate.outcome == 'success' "
+            "&& steps.publish-gate.outcome == 'success' "
+            "&& steps.marker.outputs.ok == 'true'"
+        ),
+        "token": "forward-gate-not-exact",
+    },
+}
+VERIFY_NAME = "Verify test decided, else fail closed"
+LANE_GUARD_IF = 'if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then'
+LANE_GUARD_BRANCH = [
+    "rm -f /tmp/random-lab-decision.json",
+    'echo "::error::The lane guard did not complete successfully; discarding the decision and failing closed (issue #807)."',
+    "exit 1",
+]
+EXPECTED_ORDER = [
+    "Restore the vendored runner when the checked-out head predates it",
+    "Run opencode tester",
+    "Verify the Tester stayed in lane (issue 807)",
+    "Verify test decided, else fail closed",
+    "Enforce live-execution evidence gate",
+    "Publish tester decision report (owner PAT)",
+    "Verify tester decision published, else fail closed",
+    "Publish tester approval marker (owner-PAT-signed)",
+    "Forward tester decision",
+]
+
+
+class StrictLoader(yaml.SafeLoader):
+    pass
+
+
+def strict_mapping(loader, node, deep=False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            duplicate = key in mapping
+        except TypeError:
+            duplicate = False
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                None, None, "duplicate key %r" % (key,), key_node.start_mark
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, strict_mapping
+)
+
+out = []
+path = os.environ["R22_FILE"]
+try:
+    with open(path, encoding="utf-8") as handle:
+        doc = yaml.load(handle, Loader=StrictLoader)
+except Exception as exc:
+    sys.stdout.write(" test.yml(report-chain-yaml-parse-error:%s)" % exc)
+    raise SystemExit(0)
+
+jobs = doc.get("jobs") if isinstance(doc, dict) else None
+job = jobs.get("test") if isinstance(jobs, dict) else None
+steps = job.get("steps") if isinstance(job, dict) else None
+if not isinstance(steps, list):
+    sys.stdout.write(" test.yml(report-chain-steps-missing)")
+    raise SystemExit(0)
+
+positions = {}
+for expected in EXPECTED_ORDER:
+    hits = [
+        index
+        for index, step in enumerate(steps)
+        if isinstance(step, dict) and step.get("name") == expected
+    ]
+    if len(hits) != 1:
+        out.append(
+            " test.yml(report-chain-step-count:%s=%d)"
+            % (" ".join(expected.split()[:2]), len(hits))
+        )
+        continue
+    positions[expected] = hits[0]
+    gate = EXPECTED_GATES.get(expected)
+    if gate is not None and steps[hits[0]].get("if") != gate["if"]:
+        out.append(" test.yml(%s)" % gate["token"])
+
+if len(positions) == len(EXPECTED_ORDER):
+    ordered = [positions[name] for name in EXPECTED_ORDER]
+    if ordered != sorted(ordered):
+        out.append(
+            " test.yml(report-chain-step-order:%s)"
+            % "/".join(str(index) for index in ordered)
+        )
+
+verify_hits = [
+    index
+    for index, step in enumerate(steps)
+    if isinstance(step, dict) and step.get("name") == VERIFY_NAME
+]
+if len(verify_hits) == 1:
+    verify_run = steps[verify_hits[0]].get("run")
+    if not isinstance(verify_run, str):
+        out.append(" test.yml(verify-lane-guard-branch-not-exact)")
+    else:
+        lines = [line.strip(" \t") for line in verify_run.split("\n")]
+        if LANE_GUARD_IF not in lines:
+            out.append(" test.yml(verify-lane-guard-branch-not-exact)")
+        else:
+            start = lines.index(LANE_GUARD_IF) + 1
+            if lines[start:start + len(LANE_GUARD_BRANCH)] != LANE_GUARD_BRANCH:
+                out.append(" test.yml(verify-lane-guard-branch-not-exact)")
+sys.stdout.write("".join(out))
+R22PY
+}
 if [ ! -f "$R22_CHECKER" ]; then
   r22_bad="${r22_bad} test-comment-published.sh(missing)"
 else
@@ -12271,10 +12461,9 @@ else
     printf '%s\n' "$r22_marker_block" | grep -qF "if ! printf '%s' \"\$publisher\" | /bin/bash -p -s -- \"\$pr\" \"\$scope\"; then" || r22_bad="${r22_bad} test.yml(no-publisher-invocation)"
     printf '%s\n' "$r22_marker_block" | grep -qF 'echo "ok=false" >> "$GITHUB_OUTPUT"' || r22_bad="${r22_bad} test.yml(no-marker-ok-default)"
     [ "$(printf '%s\n' "$r22_marker_block" | grep -cF 'echo "ok=true" >> "$GITHUB_OUTPUT"' || true)" -ge 4 ] || r22_bad="${r22_bad} test.yml(marker-ok-true-count-lt-4)"
-    # Forward gate: the exact conjunction on the forward step itself, so no
-    # forward path survives a failed publication check or a failed marker.
-    r22_fwd_gate=$(grep -A1 -F -- '- name: Forward tester decision' "$R22_WF" | tail -1 | sed 's/^[[:space:]]*//')
-    printf '%s\n' "$r22_fwd_gate" | grep -qxF "if: always() && steps.actor_gate.outputs.run == 'true' && steps.evidence-gate.outcome == 'success' && steps.publish-gate.outcome == 'success' && steps.marker.outputs.ok == 'true'" || r22_bad="${r22_bad} test.yml(forward-gate-not-exact)"
+    # Forward gate: the exact conjunction on the forward step itself is pinned
+    # structurally by r22_report_chain_check below, so no forward path survives
+    # a failed publication check or a failed marker.
     printf '%s\n' "$r22_fwd_block" | grep -qF '/oc maintainer' || r22_bad="${r22_bad} test.yml(forward-maintainer-mapping-missing)"
     printf '%s\n' "$r22_fwd_block" | sed 's/^[[:space:]]*//' | grep -qxF 'GH_HOST: github.com' || r22_bad="${r22_bad} test.yml(forward-no-gh-host)"
     printf '%s\n' "$r22_fwd_block" | grep -qF 'export GH_CONFIG_DIR="$gh_cfg"' || r22_bad="${r22_bad} test.yml(forward-no-fresh-gh-config)"
@@ -12290,6 +12479,7 @@ else
     r22_guard_ln=$(r22_line '- name: Verify the Tester stayed in lane (issue 807)')
     if [ -z "$r22_ev_ln" ] || [ -z "$r22_pub_ln" ] || [ -z "$r22_marker_ln" ] || [ -z "$r22_fwd_ln" ] || [ -z "$r22_restore_ln" ] || [ -z "$r22_agent_ln" ] || [ -z "$r22_guard_ln" ] || [ "$r22_restore_ln" -ge "$r22_agent_ln" ] || [ "$r22_agent_ln" -ge "$r22_guard_ln" ] || [ "$r22_guard_ln" -ge "$r22_ev_ln" ] || [ "$r22_ev_ln" -ge "$r22_pub_ln" ] || [ "$r22_pub_ln" -ge "$r22_marker_ln" ] || [ "$r22_marker_ln" -ge "$r22_fwd_ln" ]; then
       r22_bad="${r22_bad} test.yml(step-order:${r22_restore_ln:-none}/${r22_agent_ln:-none}/${r22_guard_ln:-none}/${r22_ev_ln:-none}/${r22_pub_ln:-none}/${r22_marker_ln:-none}/${r22_fwd_ln:-none})"
+    fi
     # Issue #713 round 16: /tmp is writable by PR-executed code, so the test
     # arm binds the decision and evidence files to the trusted pre-agent
     # nonce. The clear step generates it; every consumer re-checks it.
@@ -12304,23 +12494,150 @@ else
     printf '%s\n' "$r22_test_verify" | sed 's/^[[:space:]]*//' | grep -qxF 'LANE_GUARD_OUTCOME: ${{ steps.lane-guard.outcome }}' || r22_bad="${r22_bad} test.yml(verify-no-lane-guard-outcome)"
     printf '%s\n' "$r22_test_verify" | sed 's/^[[:space:]]*//' | grep -qxF 'if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then' || r22_bad="${r22_bad} test.yml(verify-no-lane-guard-gate)"
     printf '%s\n' "$r22_test_verify" | grep -qF 'The lane guard did not complete successfully' || r22_bad="${r22_bad} test.yml(verify-lane-guard-fails-open)"
-    # Issue #812 review round 5: pin the exact discard branch (remove, exact
-    # message, fail-closed exit) and gate the evidence and report steps on the
-    # lane-guard outcome, so a crash before the guard's own rm cannot feed the
-    # report path.
-    r22_lg_branch=$(printf '%s\n' "$r22_test_verify" | grep -A3 -F 'if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then' | tail -n +2 | sed 's/^[[:space:]]*//' || true)
-    printf '%s\n' "$r22_lg_branch" | grep -qxF 'rm -f /tmp/random-lab-decision.json' || r22_bad="${r22_bad} test.yml(verify-lane-guard-no-decision-discard)"
-    printf '%s\n' "$r22_lg_branch" | grep -qxF 'echo "::error::The lane guard did not complete successfully; discarding the decision and failing closed (issue #807)."' || r22_bad="${r22_bad} test.yml(verify-lane-guard-message-changed)"
-    printf '%s\n' "$r22_lg_branch" | grep -qxF 'exit 1' || r22_bad="${r22_bad} test.yml(verify-lane-guard-no-fail-closed-exit)"
-    r22_evidence_gate=$(grep -A2 -F -- '- name: Enforce live-execution evidence gate' "$R22_WF" | tail -1 | sed 's/^[[:space:]]*//')
-    printf '%s\n' "$r22_evidence_gate" | grep -qxF "if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success'" || r22_bad="${r22_bad} test.yml(evidence-gate-not-lane-guard-gated)"
-    r22_report_gate=$(grep -A2 -F -- '- name: Publish tester decision report (owner PAT)' "$R22_WF" | tail -1 | sed 's/^[[:space:]]*//')
-    printf '%s\n' "$r22_report_gate" | grep -qxF "if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success' && steps.evidence-gate.outcome == 'success'" || r22_bad="${r22_bad} test.yml(report-gate-not-lane-guard-gated)"
+    # Issue #812 review round 6 B2: the round-5 pins now run unconditionally
+    # and read the parsed step mappings, not raw text. The checker pins the
+    # exact ordered lane-guard discard branch (remove, message, exit 1), the
+    # exact evidence and report gate scalars, the exact forward gate, and the
+    # step order, so a heredoc decoy or an exit-before-rm reorder cannot
+    # satisfy them. Each pinned property is mutation-tested below.
+    r22_report_chain_out=$(r22_report_chain_check "$R22_WF")
+    [ -z "$r22_report_chain_out" ] || r22_bad="${r22_bad}${r22_report_chain_out}"
+    r22_chain_tmp=$(mktemp -d 2>/dev/null || true)
+    if [ -z "$r22_chain_tmp" ] || [ ! -d "$r22_chain_tmp" ]; then
+      r22_bad="${r22_bad} test.yml(report-chain-mutation-sandbox-unavailable)"
+    elif python3 -I - "$R22_WF" "$r22_chain_tmp" <<'R22CHAINMUT'; then
+import os
+import re
+import sys
+
+import yaml
+
+src, outdir = sys.argv[1], sys.argv[2]
+text = open(src, encoding="utf-8").read()
+VERIFY = "Verify test decided, else fail closed"
+REMOVE = "rm -f /tmp/random-lab-decision.json"
+MESSAGE = 'echo "::error::The lane guard did not complete successfully; discarding the decision and failing closed (issue #807)."'
+REMOVE_RE = re.compile(r"(?m)^[ \t]*rm -f /tmp/random-lab-decision\.json\n")
+BRANCH_RE = re.compile(
+    r"(?m)^(?P<indent>[ \t]*)rm -f /tmp/random-lab-decision\.json\n"
+    r"[ \t]*echo \"::error::The lane guard did not complete successfully; discarding the decision and failing closed \(issue #807\)\.\"\n"
+    r"[ \t]*exit 1$"
+)
+
+
+def unique(doc, name):
+    hits = [
+        step
+        for step in doc["jobs"]["test"]["steps"]
+        if isinstance(step, dict) and step.get("name") == name
+    ]
+    if len(hits) != 1:
+        raise SystemExit("step not unique: " + name)
+    return hits[0]
+
+
+def dump(mut, doc):
+    with open(os.path.join(outdir, mut + ".yml"), "w", encoding="utf-8") as handle:
+        yaml.safe_dump(doc, handle, sort_keys=False, width=4096)
+
+
+doc = yaml.safe_load(text)
+step = unique(doc, VERIFY)
+if not BRANCH_RE.search(step["run"]):
+    raise SystemExit("lane-guard branch not found")
+step["run"] = BRANCH_RE.sub(
+    lambda match: (
+        match.group("indent")
+        + "exit 1\n"
+        + match.group("indent")
+        + REMOVE
+        + "\n"
+        + match.group("indent")
+        + MESSAGE
+    ),
+    step["run"],
+    count=1,
+)
+dump("lane-exit-order", doc)
+
+doc = yaml.safe_load(text)
+step = unique(doc, VERIFY)
+if not REMOVE_RE.search(step["run"]):
+    raise SystemExit("decision discard not found")
+step["run"] = REMOVE_RE.sub("", step["run"], count=1)
+dump("lane-rm", doc)
+
+doc = yaml.safe_load(text)
+step = unique(doc, VERIFY)
+step["run"] = step["run"].replace(
+    MESSAGE, 'echo "::warning::lane guard failed"', 1
+)
+dump("lane-message", doc)
+
+doc = yaml.safe_load(text)
+unique(doc, "Enforce live-execution evidence gate")["if"] = (
+    "always() && steps.actor_gate.outputs.run == 'true'"
+)
+dump("evidence-gate", doc)
+
+doc = yaml.safe_load(text)
+unique(doc, "Publish tester decision report (owner PAT)")["if"] = (
+    "always() && steps.actor_gate.outputs.run == 'true' "
+    "&& steps.evidence-gate.outcome == 'success'"
+)
+dump("report-gate", doc)
+
+doc = yaml.safe_load(text)
+unique(doc, "Forward tester decision")["if"] = (
+    "always() && steps.actor_gate.outputs.run == 'true' "
+    "&& steps.publish-gate.outcome == 'success' "
+    "&& steps.marker.outputs.ok == 'true'"
+)
+dump("forward-gate", doc)
+
+doc = yaml.safe_load(text)
+steps = doc["jobs"]["test"]["steps"]
+guard = next(
+    index
+    for index, step in enumerate(steps)
+    if isinstance(step, dict)
+    and step.get("name") == "Verify the Tester stayed in lane (issue 807)"
+)
+evidence = next(
+    index
+    for index, step in enumerate(steps)
+    if isinstance(step, dict)
+    and step.get("name") == "Enforce live-execution evidence gate"
+)
+steps[guard], steps[evidence] = steps[evidence], steps[guard]
+dump("step-order", doc)
+
+doc = yaml.safe_load(text)
+unique(doc, "Get PR info")["run"] = (
+    unique(doc, "Get PR info")["run"]
+    + "\n- name: Enforce live-execution evidence gate\n"
+    + "  if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success'\n"
+    + "- name: Publish tester decision report (owner PAT)\n"
+    + "  if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success' && steps.evidence-gate.outcome == 'success'\n"
+)
+dump("decoy", doc)
+R22CHAINMUT
+      for r22_chain_mut in lane-rm lane-message lane-exit-order evidence-gate report-gate forward-gate step-order; do
+        r22_chain_mut_out=$(r22_report_chain_check "$r22_chain_tmp/$r22_chain_mut.yml")
+        [ -n "$r22_chain_mut_out" ] \
+          || r22_bad="${r22_bad} test.yml(report-chain-${r22_chain_mut}-not-caught)"
+      done
+      r22_chain_decoy_out=$(r22_report_chain_check "$r22_chain_tmp/decoy.yml")
+      [ -z "$r22_chain_decoy_out" ] \
+        || r22_bad="${r22_bad} test.yml(report-chain-decoy-text-not-inert${r22_chain_decoy_out})"
+    else
+      r22_bad="${r22_bad} test.yml(report-chain-mutation-generation-failed)"
+    fi
+    rm -rf "$r22_chain_tmp"
     r22_evidence_block=$(sed -n '/- name: Enforce live-execution evidence gate/,/^      - name: /p' "$R22_WF" 2>/dev/null || true)
     printf '%s\n' "$r22_evidence_block" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(evidence-no-nonce-check)"
     printf '%s\n' "$r22_marker_block" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(marker-no-nonce-check)"
     printf '%s\n' "$r22_fwd_block" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(forward-no-nonce-check)"
-    fi
   fi
 fi
 if [ -f .github/agents/tester.md ]; then
@@ -13251,7 +13568,7 @@ command -v grep" 2>/dev/null || true)
   rm -rf "$r22_807_tmp"
 fi
 if [ -z "$r22_bad" ]; then
-  check "R22" "tester maintainer decisions require positive publication evidence (owner-authored, post-trigger, tester-signed comment checked from this run's own workflow commit; unpublished and unverifiable verdicts are discarded and fail closed) and the workflow publishes the canonical owner-authored first-line /oc approve-test marker itself from the evidence-gated machine handoff (never for a non-maintainer decision or a scope=unrunnable escalation, re-fetched and verified by id), so the PAT merge sweep's R21 anchor is guaranteed by construction instead of agent prose formatting (issue #629); the Tester restore marks the trusted runner skip-worktree (tracked and untracked files alike) so the end-of-session auto-commit can never stage it onto a project PR even after a .gitignore negation, and a post-agent lane guard with a pinned environment discards any verdict whose run touched a protected lab path using a NUL-delimited, fail-closed inventory (the verify-test step discards the decision on any non-success lane-guard outcome with the exact remove/message/exit branch pinned, and the evidence and report steps are gated on lane-guard success, so a guard crash cannot feed publication) that catches C-quoted names, staged-only changes, an unreadable index, a replace-ref rewrite, a deliberately rewritten commit-graph, an agent-exported GIT_CONFIG_PARAMETERS, an ignored protected path, case-variant spellings, and non-ASCII aliases (the non-ASCII check rewrites an embedded LF to SOH before the byte-class match, and the step pins a privileged bash -p shell plus an in-body PATH reset so neither an exported BASH_FUNC_* nor an agent-planted tr/grep prepended through GITHUB_PATH can no-op it; the reset is proven load-bearing by a fakebin fixture where the shipped body still fails closed and the reset-removed mutant accepts the non-ASCII alias, GIT_NO_REPLACE_OBJECTS is pinned and proven load-bearing by a control that reproduces the bypass, the untracked inventory is kept separate from the committed, staged, and worktree inventory and scans ignored paths too, with an --exclude-standard mutant that accepts the ignored protected file, a runner-whitelist mutant that accepts a committed malicious runner blob hidden behind a trusted worktree copy, and a runner-worktree mutant that accepts a worktree-only runner edit hidden by skip-worktree, the runner whitelist applies only to genuinely untracked paths with raw-byte comparison and symlink rejection, the guard reads each manifest once and hashes and parses those same bytes, compares every indexed runner worktree to the workflow-commit copy and every index entry to the pre-run head (or the intent-to-add empty blob) so a skip-worktree worktree edit or staged blob cannot hide, compares every indexed protected non-runner path byte-for-byte and mode-for-mode to its index blob so a stat-forged index cannot hide a worktree edit (with a stat-clean control and a statmutant that accepts the forged edit), and fails closed on a forged base commit or base tree, and the restore success message clears skip-worktree and assume-unchanged in separate invocations, rejects a lingering intent-to-add entry, and requires the worktree, the index, and the untracked set to match the pre-run head), every post-agent Tester step pins the privileged shell, resets PATH in-body before its first lookup, and invokes nested helper bodies through absolute /bin/bash -p -s, with a fakebin functional control and reset-removal mutation self-test, with both real bodies executed in a sandbox against the incident shape and mutated bodies proving the fixture load-bearing" "ok"
+  check "R22" "tester maintainer decisions require positive publication evidence (owner-authored, post-trigger, tester-signed comment checked from this run's own workflow commit; unpublished and unverifiable verdicts are discarded and fail closed) and the workflow publishes the canonical owner-authored first-line /oc approve-test marker itself from the evidence-gated machine handoff (never for a non-maintainer decision or a scope=unrunnable escalation, re-fetched and verified by id), so the PAT merge sweep's R21 anchor is guaranteed by construction instead of agent prose formatting (issue #629); the Tester restore marks the trusted runner skip-worktree (tracked and untracked files alike) so the end-of-session auto-commit can never stage it onto a project PR even after a .gitignore negation, and a post-agent lane guard with a pinned environment discards any verdict whose run touched a protected lab path using a NUL-delimited, fail-closed inventory (the verify-test step discards the decision on any non-success lane-guard outcome with the exact ordered remove/message/exit branch pinned, and the evidence and report steps are gated on lane-guard success, so a guard crash cannot feed publication; those pins are read structurally from the parsed jobs.test.steps and each one is mutation-tested in the shipped audit, so a heredoc decoy, a dead branch, or an exit-before-remove reorder cannot pass) that catches C-quoted names, staged-only changes, an unreadable index, a replace-ref rewrite, a deliberately rewritten commit-graph, an agent-exported GIT_CONFIG_PARAMETERS, an ignored protected path, case-variant spellings, and non-ASCII aliases (the non-ASCII check rewrites an embedded LF to SOH before the byte-class match, and the step pins a privileged bash -p shell plus an in-body PATH reset so neither an exported BASH_FUNC_* nor an agent-planted tr/grep prepended through GITHUB_PATH can no-op it; the reset is proven load-bearing by a fakebin fixture where the shipped body still fails closed and the reset-removed mutant accepts the non-ASCII alias, GIT_NO_REPLACE_OBJECTS is pinned and proven load-bearing by a control that reproduces the bypass, the untracked inventory is kept separate from the committed, staged, and worktree inventory and scans ignored paths too, with an --exclude-standard mutant that accepts the ignored protected file, a runner-whitelist mutant that accepts a committed malicious runner blob hidden behind a trusted worktree copy, and a runner-worktree mutant that accepts a worktree-only runner edit hidden by skip-worktree, the runner whitelist applies only to genuinely untracked paths with raw-byte comparison and symlink rejection, the guard reads each manifest once and hashes and parses those same bytes, compares every indexed runner worktree to the workflow-commit copy and every index entry to the pre-run head (or the intent-to-add empty blob) so a skip-worktree worktree edit or staged blob cannot hide, compares every indexed protected non-runner path byte-for-byte and mode-for-mode to its index blob so a stat-forged index cannot hide a worktree edit (with a stat-clean control and a statmutant that accepts the forged edit), and fails closed on a forged base commit or base tree, and the restore success message clears skip-worktree and assume-unchanged in separate invocations, rejects a lingering intent-to-add entry, and requires the worktree, the index, and the untracked set to match the pre-run head), every post-agent Tester step pins the privileged shell, resets PATH in-body before its first lookup, and invokes nested helper bodies through absolute /bin/bash -p -s, with a fakebin functional control and reset-removal mutation self-test, with both real bodies executed in a sandbox against the incident shape and mutated bodies proving the fixture load-bearing" "ok"
 else
   check "R22" "tester verdict publication guard missing:${r22_bad} (issue #629: a prose-first tester verdict silently stalls the PAT merge sweep and no publication-shape check existed)" "bad"
 fi
@@ -15555,6 +15872,29 @@ else
         r26_bad="${r26_bad} repo-root(${r26_mod} shadows stdlib)"
       fi
     done
+    # Issue #812 review round 6 B1: the R11 checker and its mutation
+    # generators import yaml and hashlib, so a repo-root shadow of either
+    # module must be watched exactly like the stdlib modules above. Require
+    # both names on the watch list and prove the detector sees a planted
+    # source shadow.
+    for r26_watch in yaml hashlib; do
+      case " $R26_WATCH_MODULES " in
+        *" $r26_watch "*) ;;
+        *) r26_bad="${r26_bad} watch-list(${r26_watch}-missing)" ;;
+      esac
+    done
+    r26_probe=$(mktemp -d 2>/dev/null || true)
+    if [ -z "$r26_probe" ] || [ ! -d "$r26_probe" ]; then
+      r26_bad="${r26_bad} watch-list(shadow-fixture-sandbox-unavailable)"
+    else
+      : > "$r26_probe/yaml.py"
+      : > "$r26_probe/hashlib.py"
+      r26_shadow_present "$r26_probe" yaml \
+        || r26_bad="${r26_bad} watch-list(yaml-shadow-not-detected)"
+      r26_shadow_present "$r26_probe" hashlib \
+        || r26_bad="${r26_bad} watch-list(hashlib-shadow-not-detected)"
+      rm -rf "$r26_probe"
+    fi
   fi
   # Step identity and extraction (review findings F17/F18): resolve the
   # handler from the SAME YAML parse tree GitHub runs, never by substring
