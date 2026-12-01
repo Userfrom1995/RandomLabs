@@ -1417,9 +1417,12 @@ manifest SHA-256 outputs and pins fsmonitor and the untracked cache off, and
 its restore success message clears skip-worktree and assume-unchanged in
 separate invocations and rejects any lingering skip-worktree, assume-unchanged,
 or intent-to-add flag before requiring the worktree and index to match the
-hash-bound trusted and pre-run manifests), and the
-per-OS arms restore the vendored runner and findings poster the same way; a
-missing workflow-commit copy fails the step RED. Every other comment-triggered
+hash-bound trusted and pre-run manifests; the guard reads each manifest once
+and hashes and parses the same bytes, and compares every indexed protected
+non-runner path's worktree bytes and mode to its index blob so a stat-forged
+index cache cannot hide a worktree edit, failing closed on a forged base
+commit or tree), and the per-OS arms restore the vendored runner and findings
+poster the same way; a missing workflow-commit copy fails the step RED. Every other comment-triggered
 agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
 auditor, ideate, recover)
 carries the same opt-out plus the supported `OPENCODE_PERMISSION` grant,

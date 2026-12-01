@@ -427,7 +427,12 @@ jobs:
             rm -f /tmp/random-lab-decision.json
             exit 1
           }
-          trap 'rm -f "$changed_list" "$untracked_list" "$runner_paths" "$runner_index" "$hidden_index"' EXIT
+          protected_index=$(mktemp) || {
+            echo "::error::Cannot allocate the protected index inventory; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          }
+          trap 'rm -f "$changed_list" "$untracked_list" "$runner_paths" "$runner_index" "$hidden_index" "$protected_index"' EXIT
           runner_path=.github/actions/opencode-run
           if ! git diff --name-only -z --no-renames "$base" HEAD >> "$changed_list"; then
             echo "::error::Cannot inventory the committed history; failing closed (issue #807)."
@@ -474,9 +479,23 @@ jobs:
           if [ -z "${RUNNER_TRUSTED_MANIFEST_SHA:-}" ] \
             || [ -z "${RUNNER_BASE_MANIFEST_SHA:-}" ] \
             || [ ! -f "$runner_trusted_manifest" ] \
-            || [ ! -f "$runner_base_manifest" ] \
-            || [ "$(sha256sum -- "$runner_trusted_manifest" 2>/dev/null | awk '{print $1}')" != "$RUNNER_TRUSTED_MANIFEST_SHA" ] \
-            || [ "$(sha256sum -- "$runner_base_manifest" 2>/dev/null | awk '{print $1}')" != "$RUNNER_BASE_MANIFEST_SHA" ]; then
+            || [ ! -f "$runner_base_manifest" ]; then
+            echo "::error::The trusted runner manifest is missing or was modified; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          # Issue #812 review: read each manifest once and hash and parse the
+          # same bytes, so an agent background process cannot swap the file
+          # between the SHA check and the parse. `read -d ''` preserves the
+          # exact bytes including a trailing newline, so the hash still
+          # matches the restore's file hash (an empty base manifest hashes as
+          # the empty string and still matches).
+          runner_trusted_manifest_bytes=""
+          IFS= read -r -d '' runner_trusted_manifest_bytes < "$runner_trusted_manifest" || true
+          runner_base_manifest_bytes=""
+          IFS= read -r -d '' runner_base_manifest_bytes < "$runner_base_manifest" || true
+          if [ "$(printf '%s' "$runner_trusted_manifest_bytes" | sha256sum | awk '{print $1}')" != "$RUNNER_TRUSTED_MANIFEST_SHA" ] \
+            || [ "$(printf '%s' "$runner_base_manifest_bytes" | sha256sum | awk '{print $1}')" != "$RUNNER_BASE_MANIFEST_SHA" ]; then
             echo "::error::The trusted runner manifest is missing or was modified; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
             exit 1
@@ -489,12 +508,12 @@ jobs:
             [ -n "$manifest_path" ] || continue
             runner_trusted_mode["$manifest_path"]="$manifest_mode"
             runner_trusted_blob["$manifest_path"]="$manifest_blob"
-          done < "$runner_trusted_manifest"
+          done <<< "$runner_trusted_manifest_bytes"
           while IFS=$'\t' read -r manifest_mode manifest_blob manifest_path; do
             [ -n "$manifest_path" ] || continue
             runner_base_mode["$manifest_path"]="$manifest_mode"
             runner_base_blob["$manifest_path"]="$manifest_blob"
-          done < "$runner_base_manifest"
+          done <<< "$runner_base_manifest_bytes"
           if ! git ls-files -z -- "$runner_path" > "$runner_paths"; then
             echo "::error::Cannot inventory the runner paths; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
@@ -507,6 +526,11 @@ jobs:
           fi
           if ! git ls-files -z --debug > "$hidden_index"; then
             echo "::error::Cannot inventory the index flags; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          if ! git ls-files -s -z > "$protected_index"; then
+            echo "::error::Cannot inventory the protected index entries; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
@@ -586,6 +610,50 @@ jobs:
                 ;;
             esac
           done < "$hidden_index"
+          # Issue #812 review LG-4: git diff trusts the index stat cache, and
+          # the index lives in the agent-writable workspace, so an agent can
+          # patch the cached stat fields (keeping the base blob SHA) and hide
+          # a protected worktree edit from every diff view above. Compare
+          # every indexed protected non-runner path's worktree bytes and mode
+          # to its index blob directly; a missing, symlinked, mode-changed, or
+          # content-changed copy fails closed. Committed and staged edits stay
+          # covered by the inventories above.
+          while IFS= read -r -d '' entry; do
+            entry_meta=${entry%%$'\t'*}
+            entry_path=${entry#*$'\t'}
+            entry_mode=${entry_meta%% *}
+            entry_object=${entry_meta#* }
+            entry_object=${entry_object%% *}
+            case "$entry_path" in
+              "$runner_path"|"$runner_path"/*) continue ;;
+            esac
+            if printf '%s' "$entry_path" | LC_ALL=C tr '\n' '\001' | LC_ALL=C grep -q '[^ -~]'; then
+              protected=1
+              continue
+            fi
+            folded=$(printf '%s' "$entry_path" | LC_ALL=C tr 'A-Z' 'a-z')
+            case "$folded" in
+              .github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation)
+                if [ "$entry_mode" != "100644" ] && [ "$entry_mode" != "100755" ]; then
+                  protected=1
+                  continue
+                fi
+                if [ ! -f "$entry_path" ] || [ -L "$entry_path" ]; then
+                  protected=1
+                  continue
+                fi
+                if [ "$(git hash-object --no-filters -- "$entry_path" 2>/dev/null)" != "$entry_object" ]; then
+                  protected=1
+                  continue
+                fi
+                if [ "$entry_mode" = "100755" ]; then
+                  [ -x "$entry_path" ] || protected=1
+                elif [ -x "$entry_path" ]; then
+                  protected=1
+                fi
+                ;;
+            esac
+          done < "$protected_index"
           while IFS= read -r -d '' path; do
             # Issue #798 review B18: APFS and NTFS checkouts fold case, so a
             # case-variant spelling such as `Agents.md` or `.GitHub/...`
