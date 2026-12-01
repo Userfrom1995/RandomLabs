@@ -1420,15 +1420,17 @@ or intent-to-add flag before requiring the runner worktree, index, and
 untracked set to match the pre-run head `$base`; the lane guard itself
 compares the runner worktree and index to the hash-bound trusted and pre-run
 manifests, the verify-test step discards the decision on a non-success
-lane-guard outcome so a guard crash can never feed publication, the guard reads
+lane-guard outcome and the evidence and report steps are gated on lane-guard
+success, so a guard crash can never feed publication, the guard reads
 each manifest once and hashes and parses the same bytes, and compares every
 indexed protected non-runner path's worktree bytes and mode to its index blob
 so a stat-forged index cache cannot hide a worktree edit, failing closed on a
 forged base commit or tree where the base-side reads rely on git's own object
 hash verification, which is fail-closed on the supported runner git; the guard
 is local-only, so a Tester that pushes a protected commit and resets the local
-head is left to the head-bound marker and merge gates), and the per-OS arms
-restore the vendored runner and findings
+head is left to the Tester marker and merge gates, which bind the verdict to
+the current head by trigger time and re-read it immediately before merging),
+and the per-OS arms restore the vendored runner and findings
 poster the same way; a missing workflow-commit copy fails the step RED. Every other comment-triggered
 agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
 auditor, ideate, recover)
