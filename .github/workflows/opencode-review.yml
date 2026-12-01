@@ -322,19 +322,66 @@ jobs:
             echo "::error::Runner restore from ${GITHUB_SHA} did not yield action.yml (fail closed)."
             exit 1
           fi
+          # Issue #812 review LG-3: the lane guard must not read the trusted
+          # runner from the agent-writable object store, where a forged loose
+          # tree at GITHUB_SHA (or base) can carry a malicious copy. Capture
+          # the trusted and pre-run runner manifests now, before the agent
+          # starts, and bind their SHA-256 into the guard step's env. Each
+          # line is `<mode>\t<blob>\t<path>`, sorted bytewise.
+          runner_manifest_dir="${RUNNER_TEMP:-/tmp}/random-lab-runner-manifests"
+          rm -rf "$runner_manifest_dir"
+          if ! mkdir -p "$runner_manifest_dir"; then
+            echo "::error::Cannot create the runner manifest directory; failing closed (issue #807)."
+            exit 1
+          fi
+          runner_trusted_manifest="$runner_manifest_dir/trusted"
+          runner_base_manifest="$runner_manifest_dir/base"
+          runner_manifest_raw="$runner_manifest_dir/raw"
+          base=$(git rev-parse HEAD)
+          for runner_manifest_ref in "$GITHUB_SHA" "$base"; do
+            if [ "$runner_manifest_ref" = "$GITHUB_SHA" ]; then
+              runner_manifest_out="$runner_trusted_manifest"
+            else
+              runner_manifest_out="$runner_base_manifest"
+            fi
+            if ! git ls-tree -r -z "$runner_manifest_ref" -- "$runner_path" > "$runner_manifest_raw"; then
+              echo "::error::Cannot read the runner tree at ${runner_manifest_ref}; failing closed (issue #807)."
+              exit 1
+            fi
+            if ! {
+              while IFS= read -r -d '' entry; do
+                entry_meta=${entry%%$'\t'*}
+                entry_path=${entry#*$'\t'}
+                entry_mode=${entry_meta%% *}
+                entry_object=${entry_meta##* }
+                printf '%s\t%s\t%s\n' "$entry_mode" "$entry_object" "$entry_path"
+              done < "$runner_manifest_raw"
+            } | LC_ALL=C sort > "$runner_manifest_out"; then
+              echo "::error::Cannot build the runner manifest at ${runner_manifest_ref}; failing closed (issue #807)."
+              exit 1
+            fi
+          done
+          rm -f "$runner_manifest_raw"
+          if [ ! -s "$runner_trusted_manifest" ]; then
+            echo "::error::The trusted runner manifest is empty; failing closed (issue #807)."
+            exit 1
+          fi
+          runner_trusted_manifest_sha=$(sha256sum -- "$runner_trusted_manifest" | awk '{print $1}')
+          runner_base_manifest_sha=$(sha256sum -- "$runner_base_manifest" | awk '{print $1}')
+          if [ -z "$runner_trusted_manifest_sha" ] || [ -z "$runner_base_manifest_sha" ]; then
+            echo "::error::Cannot hash the runner manifests; failing closed (issue #807)."
+            exit 1
+          fi
           dirty=$(git status --porcelain)
           if [ -n "$dirty" ]; then
             echo "::error::Workspace is dirty before the agent starts; refusing a session the end-of-session auto-commit could contaminate (issue #807)."
             printf '%s\n' "$dirty"
             exit 1
           fi
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "runner_trusted_manifest_sha=${runner_trusted_manifest_sha}" >> "$GITHUB_OUTPUT"
+          echo "runner_base_manifest_sha=${runner_base_manifest_sha}" >> "$GITHUB_OUTPUT"
           echo "Restored ${runner_path} from workflow commit ${GITHUB_SHA}; the checked-out edition is never executed and never auto-committed."
-
-      # Issue #843: a 90-minute review cap was exhausted by an audit-heavy
-      # session (run 42749823343) before the report was written, losing the
-      # #837 verdict. The cap is 150 under the 180-minute job cap and is
-      # regression-guarded by audit rule R25.
       - name: Run opencode reviewer
         id: review
         if: steps.actor_gate.outputs.run == 'true' && steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'

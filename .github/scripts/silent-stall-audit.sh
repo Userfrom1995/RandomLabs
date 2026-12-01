@@ -836,6 +836,7 @@ r11_check_lab_wf() {
   R11_FILE="$1" python3 - <<'R11PY'
 import hashlib
 import os
+import re
 import sys
 
 try:
@@ -845,10 +846,59 @@ except Exception as exc:
     raise SystemExit(0)
 
 EXPECTED_PUSH_RUN_SHA256 = "401b02bc7b1b6f8f9e63b5d7edbf28959ddb3631f5cdbdd0fb9e47ba6508adda"
+EXPECTED_STRIP_RUN_SHA256 = "c5db299e66e438130fe9f7efc56f39b5f3a4bd092ee86d7c7108eff2a1c34837"
+EXPECTED_GATE_RUN_SHA256 = "1c8c6f22a4193079fb86bf08c269e8308ccea807af986a527c1695b9f04f27ab"
+EXPECTED_GATED_IF = (
+    "always() && steps.actor_gate.outputs.run == 'true' "
+    "&& steps.decision-gate.outputs.present == 'true'"
+)
+EXPECTED_STEP_NAMES = [
+    "Checkout repository",
+    "Resolve trusted default-branch commit (issue #848)",
+    "Actor write gate (issue",
+    "Configure git identity",
+    "Clear runtime decision",
+    "Run opencode lab engineer agent",
+    "Verify lab engineer decided, else self-heal on dispatch",
+    "Gate post-agent PAT steps on a written decision",
+    "Strip owner Co-authored-by trailers from the PR branch",
+    "Push PR branch or direct model updates (PAT-backed)",
+    "Forward lab engineer decision",
+    "Approve held CI runs on the PR",
+]
+GATE_NAME = "Gate post-agent PAT steps on a written decision"
 STRIP_NAME = "Strip owner Co-authored-by trailers from the PR branch"
 PUSH_NAME = "Push PR branch or direct model updates (PAT-backed)"
+CLEAR_NAME = "Clear runtime decision"
 EDIT_LINE = 'GH_TOKEN=${{ github.token }} gh pr edit "$pr" --repo "${{ github.repository }}" "${edit_args[@]}" \\'
 GUARD_LINE = "if ! printf '%s' \"$body\" | grep -qE \"#${issue}([^0-9]|$)\"; then"
+DECISION_PATH = "/tmp/random-lab-decision.json"
+# Characters Python's str.splitlines() treats as line boundaries but bash's
+# `read` does not. A run block carrying one of these could hash as the pinned
+# sequence while the shell executes a different line split.
+FORBIDDEN_BREAKS = {
+    "\r",
+    "\v",
+    "\f",
+    "\x1c",
+    "\x1d",
+    "\x1e",
+    "\x85",
+    "\u2028",
+    "\u2029",
+}
+ALLOWED_BODY_LINES = [
+    'title=""; body=""',
+    '[ -s /tmp/random-lab-pr-body ] && body=$(cat /tmp/random-lab-pr-body)',
+    '[ -z "$body" ] && body="${link} #$issue"',
+    'body=$(printf \'%s\\n%s\' "$body" "${link} #$issue")',
+]
+EDIT_RE = re.compile(r"(?:^|\s)gh\s+pr\s+edit(?:\s|$)")
+BODY_ASSIGN_RE = re.compile(r"(?:^|[;\s])body\s*=")
+DECISION_WRITE_RE = re.compile(
+    r"(?:>>?|\btee\b|\bcp\b|\bmv\b|\binstall\b|\btouch\b|\bdd\b|\btruncate\b"
+    r"|\bln\b|\bsed\s+-i|\bperl\s+-i)[^\n]*" + re.escape(DECISION_PATH)
+)
 
 
 class StrictLoader(yaml.SafeLoader):
@@ -876,13 +926,39 @@ StrictLoader.add_constructor(
 )
 
 
+def has_forbidden_break(text):
+    return any(char in FORBIDDEN_BREAKS for char in text)
+
+
+def normalized_lines(text):
+    # Issue #812 review R11-1: split ONLY on LF. str.splitlines() also splits
+    # on CR, VT, FF, FS/GS/RS, NEL, LS, and PS, so a run line carrying one of
+    # those bytes was stripped into several pieces that hashed identically to
+    # the pinned sequence while bash read one longer line. Whitespace-only
+    # fragments are dropped and leading/trailing spaces/tabs are stripped, as
+    # before, so the pin stays indentation-insensitive.
+    lines = []
+    for line in text.split("\n"):
+        stripped = line.strip(" \t")
+        if stripped and not stripped.startswith("#"):
+            lines.append(stripped)
+    return lines
+
+
 def normalized_sha(text):
-    lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+    return hashlib.sha256("\n".join(normalized_lines(text)).encode()).hexdigest()
+
+
+def collapsed(text):
+    # Collapse backslash-newline continuations and every whitespace run so a
+    # double-spaced `gh  pr  edit` or a backslash-split invocation is still
+    # seen as an invocation.
+    return re.sub(r"\s+", " ", text.replace("\\\n", " ")).strip()
+
+
+def step_short(step):
+    name = step.get("name") if isinstance(step, dict) else None
+    return " ".join(name.split()[:2]) if isinstance(name, str) else "<unnamed>"
 
 
 path = os.environ["R11_FILE"]
@@ -898,55 +974,86 @@ jobs = doc.get("jobs") if isinstance(doc, dict) else None
 lab = jobs.get("lab") if isinstance(jobs, dict) else None
 if not isinstance(lab, dict):
     out.append(" lab-job-block-missing")
+    steps = []
 else:
     steps = lab.get("steps")
     if not isinstance(steps, list):
         out.append(" lab-job-steps-not-list")
         steps = []
-    gate_steps = [
-        step
-        for step in steps
-        if isinstance(step, dict) and step.get("id") == "decision-gate"
-    ]
-    if len(gate_steps) != 1:
-        out.append(" decision-gate-step-count=%d" % len(gate_steps))
     else:
-        gate_run = gate_steps[0].get("run")
-        if not isinstance(gate_run, str) or "random-lab-decision.json" not in gate_run:
-            out.append(" decision-gate-ignores-decision-file")
-    for name in (STRIP_NAME, PUSH_NAME):
-        short = " ".join(name.split()[:2])
+        names = [
+            step.get("name") if isinstance(step, dict) else None for step in steps
+        ]
+        if names != EXPECTED_STEP_NAMES:
+            out.append(" lab-step-sequence-changed")
+
+    def find_one(name):
         hits = [
-            step
-            for step in steps
+            (index, step)
+            for index, step in enumerate(steps)
             if isinstance(step, dict) and step.get("name") == name
         ]
         if len(hits) != 1:
-            out.append(" step-name-count:%s=%d" % (short, len(hits)))
+            out.append(" step-name-count:%s=%d" % (" ".join(name.split()[:2]), len(hits)))
+            return None
+        return hits[0]
+
+    gate_hit = find_one(GATE_NAME)
+    gate_index = gate_hit[0] if gate_hit else None
+    if gate_hit:
+        gate_step = gate_hit[1]
+        if gate_step.get("id") != "decision-gate":
+            out.append(" decision-gate-id-changed")
+        if gate_step.get("if") != "always()":
+            out.append(" decision-gate-if-not-always")
+        gate_run = gate_step.get("run")
+        if not isinstance(gate_run, str):
+            out.append(" decision-gate-run-missing")
+        else:
+            if has_forbidden_break(gate_run):
+                out.append(" decision-gate-run-control-char")
+            if normalized_sha(gate_run) != EXPECTED_GATE_RUN_SHA256:
+                out.append(" decision-gate-run-not-exact")
+            if DECISION_PATH not in gate_run:
+                out.append(" decision-gate-ignores-decision-file")
+
+    strip_hit = find_one(STRIP_NAME)
+    push_hit = find_one(PUSH_NAME)
+    for hit in (strip_hit, push_hit):
+        if not hit:
             continue
-        step_if = hits[0].get("if")
-        if (
-            not isinstance(step_if, str)
-            or "steps.decision-gate.outputs.present == 'true'" not in step_if
-        ):
-            out.append(" step-not-decision-gated:%s" % short)
-    push_steps = [
-        step
-        for step in steps
-        if isinstance(step, dict) and step.get("name") == PUSH_NAME
-    ]
+        step = hit[1]
+        if step.get("if") != EXPECTED_GATED_IF:
+            out.append(" step-not-exactly-decision-gated:%s" % step_short(step))
+
+    if strip_hit:
+        strip_run = strip_hit[1].get("run")
+        if not isinstance(strip_run, str):
+            out.append(" strip-run-missing")
+        else:
+            if has_forbidden_break(strip_run):
+                out.append(" strip-run-control-char")
+            if normalized_sha(strip_run) != EXPECTED_STRIP_RUN_SHA256:
+                out.append(" strip-run-not-exact")
+            if DECISION_PATH not in strip_run:
+                out.append(" strip-in-shell-decision-guard-missing")
+
     push_edits = 0
-    if len(push_steps) == 1:
-        run = push_steps[0].get("run")
+    if push_hit:
+        run = push_hit[1].get("run")
         if not isinstance(run, str):
             out.append(" existing-pr-body-contract-not-read")
         else:
+            if has_forbidden_break(run):
+                out.append(" push-run-control-char")
             if normalized_sha(run) != EXPECTED_PUSH_RUN_SHA256:
                 out.append(" existing-pr-push-run-not-exact")
             if "[ -s /tmp/random-lab-pr-body ]" not in run:
                 out.append(" existing-pr-body-contract-not-read")
             edit_lines = [
-                line.strip() for line in run.splitlines() if "gh pr edit" in line
+                line.strip()
+                for line in run.split("\n")
+                if EDIT_RE.search(collapsed(line))
             ]
             push_edits = len(edit_lines)
             if push_edits != 1:
@@ -957,8 +1064,8 @@ else:
                 out.append(" existing-pr-edit-owner-pat")
             if '--body "$body"' not in run:
                 out.append(" existing-pr-body-update-missing")
-            raw_lines = run.splitlines()
-            stripped = [line.strip() for line in raw_lines]
+            raw_lines = run.split("\n")
+            stripped = [line.strip(" \t") for line in raw_lines]
             guard_idx = next(
                 (index for index, line in enumerate(stripped) if line == GUARD_LINE),
                 None,
@@ -985,19 +1092,37 @@ else:
                 )
                 if guard_end is None:
                     out.append(" existing-pr-linkage-guard-block-not-closed")
-                elif any(
-                    line.startswith("body=") or line.startswith("body =")
-                    for line in stripped[guard_end + 1:edit_idx]
-                ):
-                    out.append(" existing-pr-body-reassigned-before-edit")
+            # Issue #812 review R11: the old body-reassignment check only
+            # scanned between the guard's `fi` and the edit, so a `body=`
+            # rewrite before the guard or after the edit was invisible. Scan
+            # the whole run: every body assignment must be one of the four
+            # pinned contract lines, exactly once each.
+            body_lines = [
+                line for line in stripped if BODY_ASSIGN_RE.search(line)
+            ]
+            if body_lines != ALLOWED_BODY_LINES:
+                out.append(" existing-pr-body-assignment-set-changed")
     total_edits = 0
     for step in steps:
         if isinstance(step, dict) and isinstance(step.get("run"), str):
-            total_edits += sum(
-                1 for line in step["run"].splitlines() if "gh pr edit" in line
-            )
+            total_edits += len(EDIT_RE.findall(collapsed(step["run"])))
     if total_edits != push_edits:
         out.append(" existing-pr-edit-outside-push-step")
+
+    # Issue #812 review R11-4: the decision file is the sole contract the
+    # gate trusts, and the agent writes it as its final act. A pre-gate step
+    # that writes the file could forge a verdict for a crashed session. Only
+    # the Clear step may touch the path before the gate (and only by
+    # removing it); every other pre-gate mention must be a read.
+    if gate_index is not None:
+        for step in steps[:gate_index]:
+            if not isinstance(step, dict):
+                continue
+            if step.get("name") == CLEAR_NAME:
+                continue
+            step_run = step.get("run")
+            if isinstance(step_run, str) and DECISION_WRITE_RE.search(step_run):
+                out.append(" pre-gate-decision-write:%s" % step_short(step))
 sys.stdout.write("".join(out))
 R11PY
 }
@@ -1016,7 +1141,14 @@ else
   r11_mutant5=$(mktemp 2>/dev/null || true)
   r11_mutant6=$(mktemp 2>/dev/null || true)
   r11_mutant7=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ]; then
+  r11_mutant8=$(mktemp 2>/dev/null || true)
+  r11_mutant9=$(mktemp 2>/dev/null || true)
+  r11_mutant10=$(mktemp 2>/dev/null || true)
+  r11_mutant11=$(mktemp 2>/dev/null || true)
+  r11_mutant12=$(mktemp 2>/dev/null || true)
+  r11_mutant13=$(mktemp 2>/dev/null || true)
+  r11_mutant14=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -1146,13 +1278,171 @@ R11MUT
     if [ -z "$(r11_check_lab_wf "$r11_mutant7")" ]; then
       r11_bad="${r11_bad} lab.yml(existing-pr-block-scalar-shadow-not-caught)"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7"
+    # Issue #812 review R11-1: a CR inside a comment line made Python's
+    # splitlines() see the following `exit 0` as its own non-comment line
+    # (hash unchanged) while bash read the whole line as a comment, disabling
+    # the in-shell early exit. The checker must reject control breaks.
+    python3 - "$LAB_WF" "$r11_mutant8" <<'R11CR'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+push = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict)
+    and step.get("name") == "Push PR branch or direct model updates (PAT-backed)"
+)
+needle = "\n  exit 0\n"
+if needle not in push["run"]:
+    raise SystemExit("early exit line not found")
+push["run"] = push["run"].replace(needle, "\n#\r  exit 0\n", 1)
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11CR
+    if [ -z "$(r11_check_lab_wf "$r11_mutant8")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-cr-obfuscation-not-caught)"
+    fi
+    # Issue #812 review R11-2: a substring `if` match accepted an appended
+    # `|| true` that makes the gate unconditional. The exact scalar must red.
+    python3 - "$LAB_WF" "$r11_mutant9" <<'R11IF'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+push = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict)
+    and step.get("name") == "Push PR branch or direct model updates (PAT-backed)"
+)
+push["if"] = push["if"] + " || true"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11IF
+    if [ -z "$(r11_check_lab_wf "$r11_mutant9")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-if-substring-not-caught)"
+    fi
+    # Issue #812 review R11-3: a second owner-PAT edit spelled with doubled
+    # spaces stayed invisible to the literal `gh pr edit` count. The
+    # whitespace-collapsed invocation scan must red even inside a named step
+    # that keeps the pinned step sequence intact.
+    python3 - "$LAB_WF" "$r11_mutant10" <<'R11EDIT'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+forward = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict) and step.get("name") == "Forward lab engineer decision"
+)
+forward["run"] = (
+    forward["run"]
+    + '\nGH_TOKEN=${{ secrets.OPENCODE_PAT }} gh  pr  edit "$pr" --body "$body"\n'
+)
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11EDIT
+    if [ -z "$(r11_check_lab_wf "$r11_mutant10")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-double-space-edit-not-caught)"
+    fi
+    # Issue #812 review R11-4: a pre-gate step writing the decision file
+    # forged a completed session. The pre-gate write scan must red while the
+    # step sequence stays intact.
+    python3 - "$LAB_WF" "$r11_mutant11" <<'R11DEC'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+verify = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict)
+    and step.get("name") == "Verify lab engineer decided, else self-heal on dispatch"
+)
+r11_decision = "/tmp/random-lab-" + "decision.json"
+verify["run"] = verify["run"] + "\n: > " + r11_decision + "\n"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11DEC
+    if [ -z "$(r11_check_lab_wf "$r11_mutant11")" ]; then
+      r11_bad="${r11_bad} lab.yml(pre-gate-decision-write-not-caught)"
+    fi
+    # The strip run was unpinned, so a gutted strip (or a widened filter)
+    # could ride a green audit. The normalized run hash must red.
+    python3 - "$LAB_WF" "$r11_mutant12" <<'R11STRIP'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+strip = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict)
+    and step.get("name") == "Strip owner Co-authored-by trailers from the PR branch"
+)
+if "Co-authored-by: Userfrom1995" not in strip["run"]:
+    raise SystemExit("strip filter not found")
+strip["run"] = strip["run"].replace(
+    "Co-authored-by: Userfrom1995", "Co-authored-by: someone-else", 1
+)
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11STRIP
+    if [ -z "$(r11_check_lab_wf "$r11_mutant12")" ]; then
+      r11_bad="${r11_bad} lab.yml(strip-run-mutation-not-caught)"
+    fi
+    # A body reassignment after the edit (the old check only scanned between
+    # the guard and the edit) must red through the whole-run assignment set
+    # and the exact run hash.
+    python3 - "$LAB_WF" "$r11_mutant13" <<'R11BODY'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+push = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict)
+    and step.get("name") == "Push PR branch or direct model updates (PAT-backed)"
+)
+anchor = '|| echo "::warning::Could not update PR #$pr metadata; leaving the existing values in place."'
+if anchor not in push["run"]:
+    raise SystemExit("edit fallback line not found")
+push["run"] = push["run"].replace(anchor, anchor + '\n  body=""', 1)
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11BODY
+    if [ -z "$(r11_check_lab_wf "$r11_mutant13")" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-body-reassignment-not-caught)"
+    fi
+    # A pure step rename keeps every run and gate intact but moves the strip
+    # and push steps out of the pinned sequence. The sequence pin must red.
+    python3 - "$LAB_WF" "$r11_mutant14" <<'R11SEQ'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+forward = next(
+    step
+    for step in doc["jobs"]["lab"]["steps"]
+    if isinstance(step, dict) and step.get("name") == "Forward lab engineer decision"
+)
+forward["name"] = "Forward lab engineer decision (renamed)"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11SEQ
+    if [ -z "$(r11_check_lab_wf "$r11_mutant14")" ]; then
+      r11_bad="${r11_bad} lab.yml(step-sequence-rename-not-caught)"
+    fi
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, require exactly one step with each pinned name, and pin the push step's run scalar as a normalized line sequence, so a decoy job or a job-level block scalar cannot shadow the real step, and the linkage guard is pinned ahead of the resume edit with no body reassignment between them (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the exact gate/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations (double-spaced or backslash-split owner-PAT edits cannot hide), require every pre-gate decision-file mention to be a read (a forged verdict file cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812: a decoy job, a job-level block scalar, or a reordered linkage guard silently weakens the resumed-PR metadata contract)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -11498,6 +11788,7 @@ else
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'id: lane-guard' || r22_bad="${r22_bad} test.yml(lane-guard-id-not-exact)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF "if: always() && steps.actor_gate.outputs.run == 'true' && steps.restore-runner.outcome == 'success'" || r22_bad="${r22_bad} test.yml(lane-guard-if-not-exact)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'BASE_SHA: ${{ steps.restore-runner.outputs.base }}' || r22_bad="${r22_bad} test.yml(lane-guard-base-env-not-exact)"
+    printf '%s\n' "$r22_guard_block" | grep -qF 'The trusted runner manifest is missing or was modified; failing closed' || r22_bad="${r22_bad} test.yml(lane-guard-runner-manifest-fails-open)"
     # A replace ref (git replace "$base" HEAD) otherwise rewrites every
     # base-side view to the contaminated head and empties the inventory.
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'GIT_NO_REPLACE_OBJECTS: "1"' || r22_bad="${r22_bad} test.yml(lane-guard-replace-refs-not-disabled)"
@@ -11532,11 +11823,15 @@ else
     # rejecting symlinks, so a committed or staged runner blob cannot hide
     # behind a trusted worktree copy.
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'untracked_list=$(mktemp) || {' || r22_bad="${r22_bad} test.yml(lane-guard-untracked-inventory-not-separate)"
-    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF "trap 'rm -f \"\$changed_list\" \"\$untracked_list\" \"\$runner_paths\" \"\$runner_index\"' EXIT" || r22_bad="${r22_bad} test.yml(lane-guard-untracked-trap-not-exact)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF "trap 'rm -f \"\$changed_list\" \"\$untracked_list\" \"\$runner_paths\" \"\$runner_index\" \"\$hidden_index\"' EXIT" || r22_bad="${r22_bad} test.yml(lane-guard-untracked-trap-not-exact)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'runner_paths=$(mktemp) || {' || r22_bad="${r22_bad} test.yml(lane-guard-runner-inventory-not-allocated)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'runner_index=$(mktemp) || {' || r22_bad="${r22_bad} test.yml(lane-guard-runner-index-not-allocated)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'hidden_index=$(mktemp) || {' || r22_bad="${r22_bad} test.yml(lane-guard-hidden-flag-inventory-not-allocated)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if ! git ls-files -z --debug > "$hidden_index"; then' || r22_bad="${r22_bad} test.yml(lane-guard-hidden-flag-inventory-missing)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if (( 16#$flags & 0x60008000 )); then' || r22_bad="${r22_bad} test.yml(lane-guard-hidden-flag-mask-changed)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '"$runner_path"|"$runner_path"/*) continue ;;' || r22_bad="${r22_bad} test.yml(lane-guard-hidden-flag-runner-exclusion-missing)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '&& [ -f "$path" ] && [ ! -L "$path" ] \' || r22_bad="${r22_bad} test.yml(lane-guard-runner-whitelist-follows-symlinks)"
-    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '&& [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" = "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-whitelist-filtered)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF '&& [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" = "${runner_trusted_blob[$path]}" ]; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-whitelist-filtered)"
     # Issue #812 review: the pre-agent restore leaves the runner skip-worktree,
     # which hides a worktree edit from git diff, and writes the trusted
     # workflow-commit copy over the pre-run head. The guard must compare the
@@ -11545,7 +11840,10 @@ else
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if ! git ls-files -z -- "$runner_path" > "$runner_paths"; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-worktree-not-inventoried)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if ! git ls-files -s -z -- "$runner_path" > "$runner_index"; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-index-not-inventoried)"
     printf '%s\n' "$r22_guard_block" | grep -qF -- 'runner_empty_blob=$(git hash-object -t blob --stdin < /dev/null)' || r22_bad="${r22_bad} test.yml(lane-guard-runner-empty-blob-not-pinned)"
-    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'if git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-worktree-not-compared)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'for trusted_path in "${!runner_trusted_blob[@]}"; do' || r22_bad="${r22_bad} test.yml(lane-guard-runner-worktree-not-compared)"
+    printf '%s\n' "$r22_guard_block" | grep -qF '|| [ "$(sha256sum -- "$runner_trusted_manifest" 2>/dev/null | awk '\''{print $1}'\'')" != "$RUNNER_TRUSTED_MANIFEST_SHA" ] \' || r22_bad="${r22_bad} test.yml(lane-guard-runner-manifest-not-hash-bound)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'RUNNER_TRUSTED_MANIFEST_SHA: ${{ steps.restore-runner.outputs.runner_trusted_manifest_sha }}' || r22_bad="${r22_bad} test.yml(lane-guard-runner-manifest-sha-env-not-wired)"
+    printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'RUNNER_BASE_MANIFEST_SHA: ${{ steps.restore-runner.outputs.runner_base_manifest_sha }}' || r22_bad="${r22_bad} test.yml(lane-guard-runner-base-manifest-sha-env-not-wired)"
     printf '%s\n' "$r22_guard_block" | sed 's/^[[:space:]]*//' | grep -qxF 'elif [ "$entry_object" != "$runner_empty_blob" ]; then' || r22_bad="${r22_bad} test.yml(lane-guard-runner-index-not-compared)"
     # Issue #812: the restore success message must inspect the index (a plain
     # `git diff <base>` ignores staged-only content) and must not hide ignored
@@ -11870,18 +12168,23 @@ else
     git -C "$r22_807_repo" init -q 2>/dev/null
     git -C "$r22_807_repo" config user.email "lab@example.invalid"
     git -C "$r22_807_repo" config user.name "Lab"
-    mkdir -p "$r22_807_repo/.github/actions/opencode-run"
+    mkdir -p "$r22_807_repo/.github/actions/opencode-run" "$r22_807_repo/.github/workflows"
     printf 'old runner\n' > "$r22_807_repo/.github/actions/opencode-run/action.yml"
     printf 'old helper\n' > "$r22_807_repo/.github/actions/opencode-run/runner.sh"
+    printf 'ci\n' > "$r22_807_repo/.github/workflows/ci.yml"
     printf 'app\n' > "$r22_807_repo/app.txt"
     git -C "$r22_807_repo" add -A
     git -C "$r22_807_repo" commit -qm "base"
     r22_807_base=$(git -C "$r22_807_repo" rev-parse HEAD)
     printf 'trusted runner\n' > "$r22_807_repo/.github/actions/opencode-run/action.yml"
     printf 'trusted helper\n' > "$r22_807_repo/.github/actions/opencode-run/new-file.sh"
+    git -C "$r22_807_repo" rm -q .github/actions/opencode-run/runner.sh
     git -C "$r22_807_repo" add -A
     git -C "$r22_807_repo" commit -qm "trusted workflow commit"
     r22_807_trusted=$(git -C "$r22_807_repo" rev-parse HEAD)
+    r22_807_trusted_tree=$(git -C "$r22_807_repo" rev-parse "${r22_807_trusted}^{tree}")
+    r22_807_trusted_tree_obj="$r22_807_repo/.git/objects/${r22_807_trusted_tree:0:2}/${r22_807_trusted_tree:2}"
+    cp "$r22_807_trusted_tree_obj" "$r22_807_tmp/trusted-tree.orig"
     git -C "$r22_807_repo" reset --hard -q "$r22_807_base"
     git -C "$r22_807_repo" clean -fdxq
     if [ -z "$r22_807_base" ] || [ -z "$r22_807_trusted" ]; then
@@ -11889,15 +12192,27 @@ else
     else
       r22_807_reset() {
         git -C "$r22_807_repo" ls-files -z 2>/dev/null | xargs -0 -r git -C "$r22_807_repo" update-index --no-skip-worktree -- 2>/dev/null || true
+        git -C "$r22_807_repo" ls-files -z 2>/dev/null | xargs -0 -r git -C "$r22_807_repo" update-index --no-assume-unchanged -- 2>/dev/null || true
+        git -C "$r22_807_repo" config --unset-all core.fsmonitor 2>/dev/null || true
         rm -rf "$r22_807_repo/.git/refs/replace"
         git -C "$r22_807_repo" reset --hard -q "$r22_807_base"
         git -C "$r22_807_repo" clean -fdxq
         rm -f "$r22_807_repo/.git/info/exclude"
+        # The forged-object fixture overwrites the trusted root tree; restore
+        # the pre-forge bytes so later restores see the real trusted runner.
+        if [ -f "$r22_807_tmp/trusted-tree.orig" ] && [ -n "${r22_807_trusted_tree_obj:-}" ]; then
+          chmod u+w "$r22_807_trusted_tree_obj" 2>/dev/null || true
+          cp "$r22_807_tmp/trusted-tree.orig" "$r22_807_trusted_tree_obj"
+        fi
       }
       r22_807_run_restore() {
         printf '%s\n' "$1" > "$r22_807_tmp/restore-$2.sh"
         : > "$r22_807_tmp/restore-$2.out"
-        ( cd "$r22_807_repo" && GITHUB_SHA="$r22_807_trusted" GITHUB_OUTPUT="$r22_807_tmp/restore-$2.out" bash -e "$r22_807_tmp/restore-$2.sh" )
+        r22_807_restore_rc=0
+        ( cd "$r22_807_repo" && RUNNER_TEMP="$r22_807_tmp/runner-temp" GITHUB_SHA="$r22_807_trusted" GITHUB_OUTPUT="$r22_807_tmp/restore-$2.out" bash -e "$r22_807_tmp/restore-$2.sh" ) || r22_807_restore_rc=$?
+        r22_807_trusted_manifest_sha=$(sed -n 's/^runner_trusted_manifest_sha=//p' "$r22_807_tmp/restore-$2.out" | tail -1)
+        r22_807_base_manifest_sha=$(sed -n 's/^runner_base_manifest_sha=//p' "$r22_807_tmp/restore-$2.out" | tail -1)
+        return "$r22_807_restore_rc"
       }
       r22_807_check_restore() {
         r22_807_reset
@@ -11938,6 +12253,10 @@ else
       r22_807_check_restore "$r22_807_leak_mutant" leak-mutant leak pass
       r22_807_check_restore "$r22_807_untracked_mutant" untracked-mutant leak pass
       r22_807_guard_body=$(printf '%s\n' "$r22_807_guard" | sed "s#/tmp/random-lab-decision.json#$r22_807_tmp/decision.json#g")
+      # Issue #812 review LG-1: mirror the shipped step's git config pins. The
+      # nofsmonitorpin control drops them to prove the fsmonitor pin is
+      # load-bearing.
+      r22_807_config_params="'core.commitGraph=false' 'core.fsmonitor=false' 'core.untrackedCache=false'"
       # Issue #798 review B20: the runner prepends agent-writable GITHUB_PATH
       # entries to PATH ahead of the step env map. This fakebin models the
       # tools an agent could plant there; the shipped body's in-body reset must
@@ -11956,6 +12275,8 @@ else
           r22_bad="${r22_bad} lane-guard(functional-$1-setup-failed)"
           return
         fi
+        r22_807_case_config="$r22_807_config_params"
+        [ "${6:-}" = "noconfigpin" ] && r22_807_case_config=""
         case "$1" in
           clean)
             mkdir -p "$r22_807_repo/tests"
@@ -12031,12 +12352,79 @@ else
             printf 'evil\n' > "$r22_807_repo/.github/actions/opencode-run/action.yml"
             ;;
           runner-staged-hidden)
-            # Issue #812 review: a staged malicious blob hidden behind
-            # skip-worktree must still fail the index comparison, even though
-            # git diff --cached skips the path.
+            # Issue #812 review: a staged malicious blob with skip-worktree
+            # set must still fail the index-vs-base-manifest comparison; the
+            # flag only hides worktree state, not the staged object.
             r22_807_blob=$(printf 'evil\n' | git -C "$r22_807_repo" hash-object -w --stdin)
             git -C "$r22_807_repo" update-index --cacheinfo "100644,${r22_807_blob},.github/actions/opencode-run/action.yml"
             git -C "$r22_807_repo" update-index --skip-worktree -- .github/actions/opencode-run/action.yml
+            ;;
+          runner-mode)
+            # Issue #812 review: an exec-bit-only change to a trusted runner
+            # file must fail the manifest mode comparison.
+            chmod +x "$r22_807_repo/.github/actions/opencode-run/action.yml"
+            ;;
+          runner-base-only-recreated)
+            # Issue #812 review: the trusted commit removed runner.sh; the
+            # base index still tracks it. The agent recreating it must fail.
+            printf 'evil\n' > "$r22_807_repo/.github/actions/opencode-run/runner.sh"
+            ;;
+          runner-new-staged)
+            # Issue #812 review: a new runner path that is intent-to-add (the
+            # empty blob, so git diff --cached hides it) and skip-worktree (so
+            # git diff hides the worktree content) must still fail. Only the
+            # trusted-manifest worktree check can see it.
+            : > "$r22_807_repo/.github/actions/opencode-run/evil.sh"
+            git -C "$r22_807_repo" add -N -f -- .github/actions/opencode-run/evil.sh
+            git -C "$r22_807_repo" update-index --skip-worktree -- .github/actions/opencode-run/evil.sh
+            printf 'evil\n' > "$r22_807_repo/.github/actions/opencode-run/evil.sh"
+            ;;
+          hidden-skip-worktree)
+            # Issue #812 review LG-2: skip-worktree on a non-runner protected
+            # path hides the worktree edit from every diff view.
+            printf 'evil\n' > "$r22_807_repo/.github/workflows/ci.yml"
+            git -C "$r22_807_repo" update-index --skip-worktree -- .github/workflows/ci.yml
+            ;;
+          hidden-assume-unchanged)
+            # Issue #812 review LG-2: assume-unchanged is the same hiding bit
+            # under a different flag.
+            printf 'evil\n' > "$r22_807_repo/.github/workflows/ci.yml"
+            git -C "$r22_807_repo" update-index --assume-unchanged -- .github/workflows/ci.yml
+            ;;
+          fsmonitor)
+            # Issue #812 review LG-1: a planted core.fsmonitor hook reports a
+            # clean worktree. The shipped env pins core.fsmonitor=false.
+            printf '#!/bin/sh\nprintf "tok\\0"\nexit 0\n' > "$r22_807_tmp/fsmon.sh"
+            chmod +x "$r22_807_tmp/fsmon.sh"
+            git -C "$r22_807_repo" config core.fsmonitor "$r22_807_tmp/fsmon.sh"
+            git -C "$r22_807_repo" status --porcelain >/dev/null 2>&1 || true
+            printf 'evil\n' > "$r22_807_repo/.github/workflows/ci.yml"
+            ;;
+          runner-forged-object)
+            # Issue #812 review LG-3: a forged loose tree at the trusted commit
+            # carries a malicious runner. The manifest comparison must still
+            # use the pre-agent manifest, not the object store.
+            r22_807_blob=$(printf 'MALICIOUS RUNNER\n' | git -C "$r22_807_repo" hash-object -w --stdin)
+            r22_807_root=$(git -C "$r22_807_repo" rev-parse "$r22_807_trusted^{tree}")
+            r22_807_idx="$r22_807_tmp/forge.index"
+            rm -f "$r22_807_idx"
+            GIT_INDEX_FILE="$r22_807_idx" git -C "$r22_807_repo" read-tree "$r22_807_trusted"
+            GIT_INDEX_FILE="$r22_807_idx" git -C "$r22_807_repo" update-index --cacheinfo "100644,${r22_807_blob},.github/actions/opencode-run/action.yml"
+            r22_807_newroot=$(GIT_INDEX_FILE="$r22_807_idx" git -C "$r22_807_repo" write-tree)
+            r22_807_obj="$r22_807_repo/.git/objects/${r22_807_root:0:2}/${r22_807_root:2}"
+            [ -f "$r22_807_obj" ] && chmod u+w "$r22_807_obj"
+            cp "$r22_807_repo/.git/objects/${r22_807_newroot:0:2}/${r22_807_newroot:2}" "$r22_807_obj"
+            printf 'MALICIOUS RUNNER\n' > "$r22_807_repo/.github/actions/opencode-run/action.yml"
+            ;;
+          runner-manifest-tamper)
+            # Issue #812 review LG-3: the pre-agent manifest is hash-bound; a
+            # tampered manifest (matching a malicious worktree) must fail the
+            # SHA check before any comparison.
+            r22_807_blob=$(printf 'MALICIOUS RUNNER\n' | git -C "$r22_807_repo" hash-object -w --stdin)
+            awk -v blob="$r22_807_blob" 'BEGIN{FS=OFS="\t"} $3==".github/actions/opencode-run/action.yml"{$2=blob} {print}' \
+              "$r22_807_tmp/runner-temp/random-lab-runner-manifests/trusted" > "$r22_807_tmp/trusted.tampered"
+            mv "$r22_807_tmp/trusted.tampered" "$r22_807_tmp/runner-temp/random-lab-runner-manifests/trusted"
+            printf 'MALICIOUS RUNNER\n' > "$r22_807_repo/.github/actions/opencode-run/action.yml"
             ;;
           head-only)
             # Committed-only: HEAD keeps the protected commit while the index
@@ -12053,6 +12441,7 @@ else
             # base-to-HEAD inventory instead of tripping the new runner
             # worktree comparison.
             git -C "$r22_807_repo" archive "$r22_807_trusted" -- .github/actions/opencode-run | tar -x -C "$r22_807_repo"
+            rm -f "$r22_807_repo/.github/actions/opencode-run/runner.sh"
             git -C "$r22_807_repo" ls-files -z -- .github/actions/opencode-run | xargs -0 -r git -C "$r22_807_repo" update-index --skip-worktree --
             rm -f "$r22_807_repo/.github/workflows/evil.yml"
             rmdir "$r22_807_repo/.github/workflows" 2>/dev/null || true
@@ -12151,11 +12540,43 @@ else
             r22_807_body=$(printf '%s\n' "$r22_807_body" | sed 's#^if ! git ls-files -z --others >> "\$untracked_list"; then#if ! git ls-files -z --others --exclude-standard >> "$untracked_list"; then#')
             ;;
           runnerworktreemutant)
-            # Issue #812 review: drop the worktree-vs-trusted-copy check. A
-            # worktree-only runner edit hidden by skip-worktree then reads as
+            # Issue #812 review: neutralize the manifest worktree comparison.
+            # A worktree-only runner edit hidden by skip-worktree then reads as
             # a clean lane, proving the check load-bearing.
             r22_807_body=$(printf '%s\n' "$r22_807_body" | awk '
-              !skip && /^if \[ -n "\$\{GITHUB_SHA:-\}" \]; then$/ {skip=1; next}
+              /^for trusted_path in "\$\{!runner_trusted_blob\[@\]\}"; do$/ {inloop=1}
+              inloop && /^done$/ {inloop=0; print; next}
+              inloop && /protected=1/ {sub(/protected=1/, ":"); print; next}
+              {print}
+            ')
+            ;;
+          runnerrecreatemutant)
+            # Issue #812 review: drop the trusted-manifest worktree check for
+            # paths absent from the trusted tree (base-only recreated and new
+            # intent-to-add paths).
+            r22_807_body=$(printf '%s\n' "$r22_807_body" | awk '
+              !skip && /^# A path still indexed but absent from the trusted tree \(the$/ {skip=1; next}
+              skip && /^done < "\$runner_paths"$/ {skip=0; next}
+              !skip {print}
+            ')
+            ;;
+          runnerhiddenmutant)
+            # Issue #812 review LG-2: drop the hidden-flag scan.
+            r22_807_body=$(printf '%s\n' "$r22_807_body" | awk '
+              !skip && /^# Issue #812 review LG-2:/ {skip=1; next}
+              skip && /^done < "\$hidden_index"$/ {skip=0; next}
+              !skip {print}
+            ')
+            ;;
+          runnerforgedobjectmutant)
+            # Issue #812 review LG-3: compare to the agent-writable object
+            # store again, so the forged-tree fixture reads clean.
+            r22_807_body=$(printf '%s\n' "$r22_807_body" | sed 's#${runner_trusted_blob\[$trusted_path\]}#$(git rev-parse "${GITHUB_SHA}:${trusted_path}" 2>/dev/null)#')
+            ;;
+          runnermanifestmutant)
+            # Issue #812 review LG-3: drop the manifest SHA binding.
+            r22_807_body=$(printf '%s\n' "$r22_807_body" | awk '
+              !skip && /^if \[ -z "\$\{RUNNER_TRUSTED_MANIFEST_SHA:-\}" ] \\$/ {skip=1; next}
               skip && /^fi$/ {skip=0; next}
               !skip {print}
             ')
@@ -12204,10 +12625,11 @@ else
         if [ "${4:-}" = "fakepath" ] || [ "${5:-}" = "fakepath" ]; then
           r22_807_case_path="$r22_807_fakebin:/usr/bin:/bin"
         fi
+        r22_807_common_env=(BASE_SHA="$r22_807_base" GITHUB_SHA="$r22_807_trusted" GIT_CONFIG_COUNT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_PARAMETERS="$r22_807_case_config" RUNNER_TEMP="$r22_807_tmp/runner-temp" RUNNER_TRUSTED_MANIFEST_SHA="$r22_807_trusted_manifest_sha" RUNNER_BASE_MANIFEST_SHA="$r22_807_base_manifest_sha")
         if [ "$1" = "corrupt-index" ]; then
-          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" GITHUB_SHA="$r22_807_trusted" GIT_INDEX_FILE="$r22_807_repo/.git/corrupt-index" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
+          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" "${r22_807_common_env[@]}" GIT_INDEX_FILE="$r22_807_repo/.git/corrupt-index" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
         else
-          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" BASE_SHA="$r22_807_base" GITHUB_SHA="$r22_807_trusted" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
+          ( cd "$r22_807_repo" && env ${r22_807_replace_env} PATH="$r22_807_case_path" "${r22_807_common_env[@]}" /bin/bash -e "$r22_807_tmp/guard-$1-$3.sh" ) >/dev/null 2>&1 || r22_807_rc=$?
         fi
         if [ "$r22_807_rc" -ne "$2" ]; then
           r22_bad="${r22_bad} lane-guard(functional-$1-$3-rc=${r22_807_rc},want=${2})"
@@ -12232,6 +12654,14 @@ else
       r22_807_guard_case runner-deleted 1 keep
       r22_807_guard_case runner-worktree 1 keep
       r22_807_guard_case runner-staged-hidden 1 keep
+      r22_807_guard_case runner-mode 1 keep
+      r22_807_guard_case runner-base-only-recreated 1 keep
+      r22_807_guard_case runner-new-staged 1 keep
+      r22_807_guard_case hidden-skip-worktree 1 keep
+      r22_807_guard_case hidden-assume-unchanged 1 keep
+      r22_807_guard_case fsmonitor 1 keep
+      r22_807_guard_case runner-forged-object 1 keep
+      r22_807_guard_case runner-manifest-tamper 1 keep
       r22_807_guard_case head-only 1 keep
       r22_807_guard_case replace 1 keep
       r22_807_guard_case corrupt-index 1 keep
@@ -12257,6 +12687,12 @@ else
       r22_807_guard_case runner-staged 0 runnerwhitelistmutant
       r22_807_guard_case runner-deleted 0 runnerwhitelistmutant
       r22_807_guard_case runner-worktree 0 runnerworktreemutant
+      r22_807_guard_case runner-base-only-recreated 0 runnerrecreatemutant
+      r22_807_guard_case hidden-skip-worktree 0 runnerhiddenmutant
+      r22_807_guard_case runner-new-staged 0 runnerrecreatemutant
+      r22_807_guard_case runner-forged-object 0 runnerforgedobjectmutant
+      r22_807_guard_case runner-manifest-tamper 0 runnermanifestmutant
+      r22_807_guard_case fsmonitor 0 keep "" "" noconfigpin
       r22_807_guard_case committed 0 weaken
       r22_807_guard_case head-only 0 headmutant
       r22_807_guard_case replace 0 keep noreplace
@@ -21814,7 +22250,7 @@ ARM_ACTOR_NAME = "Actor write gate (issue #428)"
 ARM_RESTORE_NAME = "Restore the vendored runner when the checked-out head predates it"
 EXPECTED_ARM_ACTOR_KEYS = {"name", "id", "shell", "env", "run"}
 EXPECTED_ARM_ACTOR_BLOCK_SHA256 = "194c8b58365de523905f0f129a56fe069885983e0fad3dfebd73b73b777d6f39"
-EXPECTED_ARM_RESTORE_BLOCK_SHA256 = "7ac89563cc245ff7081a201f946ceb6d1784c666cfec020730d7b44938a8d4a3"
+EXPECTED_ARM_RESTORE_BLOCK_SHA256 = "23814dce9c2077986db6ad5b5de682d56a65e4c65ab60ed0d3e0351193068482"
 # Issue #807: the Tester restore marked the trusted runner skip-worktree so the
 # end-of-session auto-commit can never stage it onto a project PR (PR #788),
 # and the post-agent lane guard discards any verdict whose run touched a
@@ -21833,10 +22269,11 @@ EXPECTED_ARM_LANE_GUARD_ENV = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
     # Issue #812: close the agent-exported command-line config channel and
-    # disable commit-graph reads, so neither GIT_CONFIG_PARAMETERS nor a
-    # forged .git/objects/info/commit-graph can rewrite ancestry or the
+    # disable commit-graph, fsmonitor, and untracked-cache reads, so neither
+    # GIT_CONFIG_PARAMETERS nor a forged .git/objects/info/commit-graph nor
+    # an fsmonitor/untracked-cache entry can rewrite ancestry or hide the
     # inventory views the guard trusts.
-    "GIT_CONFIG_PARAMETERS": "'core.commitGraph=false'",
+    "GIT_CONFIG_PARAMETERS": "'core.commitGraph=false' 'core.fsmonitor=false' 'core.untrackedCache=false'",
     "GIT_CONFIG_SYSTEM": "/dev/null",
     "GIT_DIR": "${{ github.workspace }}/.git",
     "GIT_EDITOR": "/bin/false",
@@ -21859,8 +22296,14 @@ EXPECTED_ARM_LANE_GUARD_ENV = {
     "LD_LIBRARY_PATH": "",
     "LD_PRELOAD": "",
     "PATH": "/usr/bin:/bin",
+    # Issue #812 review LG-3: the restore publishes hash-bound manifests of
+    # the trusted and pre-run runner trees; the guard compares worktree and
+    # index entries to those bytes instead of reading the agent-writable
+    # object store.
+    "RUNNER_BASE_MANIFEST_SHA": "${{ steps.restore-runner.outputs.runner_base_manifest_sha }}",
+    "RUNNER_TRUSTED_MANIFEST_SHA": "${{ steps.restore-runner.outputs.runner_trusted_manifest_sha }}",
 }
-EXPECTED_ARM_LANE_GUARD_BLOCK_SHA256 = "03286e0c4ef6ee29c0fc489134d260df208b2e273e5b34c63b0ddaed96448564"
+EXPECTED_ARM_LANE_GUARD_BLOCK_SHA256 = "7124ebc544f26d72b62ec0d1f46bf74c3464b79865c1bc6f2198e62b57b2cc94"
 # Issue #798 review B20/B21: the runner prepends the agent-writable
 # $GITHUB_PATH entries ahead of every later step's env PATH. Each post-agent
 # step must therefore run the pinned privileged shell and reset PATH in its
@@ -23025,7 +23468,7 @@ def validate_test(doc, sink):
         restore_run = restore_hits[0].get("run")
         if (
             not isinstance(restore_run, str)
-            or 'echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"'
+            or 'echo "base=${base}" >> "$GITHUB_OUTPUT"'
             not in restore_run
         ):
             sink.append("test.yml(restore-no-base-output)")
@@ -23086,14 +23529,14 @@ def validate_test(doc, sink):
                 "git diff --name-only -z --no-renames",
                 "if ! git ls-files -z --others >> \"$untracked_list\"; then",
                 "&& [ -f \"$path\" ] && [ ! -L \"$path\" ] \\",
-                "&& [ \"$(git hash-object --no-filters -- \"$path\" 2>/dev/null)\" = \"$(git rev-parse \"${GITHUB_SHA}:${path}\" 2>/dev/null)\" ]; then",
+                "&& [ \"$(git hash-object --no-filters -- \"$path\" 2>/dev/null)\" = \"${runner_trusted_blob[$path]}\" ]; then",
                 "if [ \"$runner_flags_dirty\" -eq 0 ] \\",
                 "git update-index --no-skip-worktree -- 2>/dev/null",
                 "git update-index --no-assume-unchanged -- 2>/dev/null",
                 "runner_paths=$(mktemp) || {",
                 "runner_index=$(mktemp) || {",
                 "git ls-files -s -z -- \"$runner_path\" > \"$runner_index\"",
-                "if git cat-file -e \"${GITHUB_SHA}:${path}\" 2>/dev/null; then",
+                "if [ -n \"${runner_base_blob[$entry_path]+x}\" ]; then",
                 "elif [ \"$entry_object\" != \"$runner_empty_blob\" ]; then",
                 "0x60008000",
                 "&& git diff --cached --quiet \"$base\" -- \"$runner_path\" 2>/dev/null \\",

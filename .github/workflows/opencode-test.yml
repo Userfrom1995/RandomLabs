@@ -210,13 +210,65 @@ jobs:
             echo "::error::Runner restore from ${GITHUB_SHA} did not yield action.yml (fail closed)."
             exit 1
           fi
+          # Issue #812 review LG-3: the lane guard must not read the trusted
+          # runner from the agent-writable object store, where a forged loose
+          # tree at GITHUB_SHA (or base) can carry a malicious copy. Capture
+          # the trusted and pre-run runner manifests now, before the agent
+          # starts, and bind their SHA-256 into the guard step's env. Each
+          # line is `<mode>\t<blob>\t<path>`, sorted bytewise.
+          runner_manifest_dir="${RUNNER_TEMP:-/tmp}/random-lab-runner-manifests"
+          rm -rf "$runner_manifest_dir"
+          if ! mkdir -p "$runner_manifest_dir"; then
+            echo "::error::Cannot create the runner manifest directory; failing closed (issue #807)."
+            exit 1
+          fi
+          runner_trusted_manifest="$runner_manifest_dir/trusted"
+          runner_base_manifest="$runner_manifest_dir/base"
+          runner_manifest_raw="$runner_manifest_dir/raw"
+          base=$(git rev-parse HEAD)
+          for runner_manifest_ref in "$GITHUB_SHA" "$base"; do
+            if [ "$runner_manifest_ref" = "$GITHUB_SHA" ]; then
+              runner_manifest_out="$runner_trusted_manifest"
+            else
+              runner_manifest_out="$runner_base_manifest"
+            fi
+            if ! git ls-tree -r -z "$runner_manifest_ref" -- "$runner_path" > "$runner_manifest_raw"; then
+              echo "::error::Cannot read the runner tree at ${runner_manifest_ref}; failing closed (issue #807)."
+              exit 1
+            fi
+            if ! {
+              while IFS= read -r -d '' entry; do
+                entry_meta=${entry%%$'\t'*}
+                entry_path=${entry#*$'\t'}
+                entry_mode=${entry_meta%% *}
+                entry_object=${entry_meta##* }
+                printf '%s\t%s\t%s\n' "$entry_mode" "$entry_object" "$entry_path"
+              done < "$runner_manifest_raw"
+            } | LC_ALL=C sort > "$runner_manifest_out"; then
+              echo "::error::Cannot build the runner manifest at ${runner_manifest_ref}; failing closed (issue #807)."
+              exit 1
+            fi
+          done
+          rm -f "$runner_manifest_raw"
+          if [ ! -s "$runner_trusted_manifest" ]; then
+            echo "::error::The trusted runner manifest is empty; failing closed (issue #807)."
+            exit 1
+          fi
+          runner_trusted_manifest_sha=$(sha256sum -- "$runner_trusted_manifest" | awk '{print $1}')
+          runner_base_manifest_sha=$(sha256sum -- "$runner_base_manifest" | awk '{print $1}')
+          if [ -z "$runner_trusted_manifest_sha" ] || [ -z "$runner_base_manifest_sha" ]; then
+            echo "::error::Cannot hash the runner manifests; failing closed (issue #807)."
+            exit 1
+          fi
           dirty=$(git status --porcelain)
           if [ -n "$dirty" ]; then
             echo "::error::Workspace is dirty before the agent starts; refusing a session the end-of-session auto-commit could contaminate (issue #807)."
             printf '%s\n' "$dirty"
             exit 1
           fi
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "runner_trusted_manifest_sha=${runner_trusted_manifest_sha}" >> "$GITHUB_OUTPUT"
+          echo "runner_base_manifest_sha=${runner_base_manifest_sha}" >> "$GITHUB_OUTPUT"
           echo "Restored ${runner_path} from workflow commit ${GITHUB_SHA}; the checked-out edition is never executed and never auto-committed."
 
       - name: Run opencode tester
@@ -271,12 +323,14 @@ jobs:
           GIT_CONFIG_COUNT: "0"
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
-          # Issue #812: pin the command-line config channel to one inert value
-          # and disable commit-graph reads, so neither an agent-exported
-          # GIT_CONFIG_PARAMETERS nor a deliberately rewritten
-          # .git/objects/info/commit-graph can alter the ancestry and inventory
-          # views this guard trusts.
-          GIT_CONFIG_PARAMETERS: "'core.commitGraph=false'"
+          # Issue #812: pin the command-line config channel to inert values and
+          # disable commit-graph and fsmonitor/untracked-cache reads, so neither
+          # an agent-exported GIT_CONFIG_PARAMETERS nor a deliberately rewritten
+          # .git/objects/info/commit-graph, a planted core.fsmonitor hook, or a
+          # primed untracked cache can alter the ancestry and inventory views
+          # this guard trusts (issue #812 review LG-1: GIT_CONFIG=/dev/null
+          # alone does not disable the repo config for diff/status).
+          GIT_CONFIG_PARAMETERS: "'core.commitGraph=false' 'core.fsmonitor=false' 'core.untrackedCache=false'"
           GIT_CONFIG_SYSTEM: /dev/null
           GIT_DIR: ${{ github.workspace }}/.git
           GIT_EDITOR: /bin/false
@@ -299,6 +353,14 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           PATH: /usr/bin:/bin
+          # Issue #812 review LG-3: the restore step captures the trusted and
+          # pre-run runner manifests before the agent starts and publishes
+          # their SHA-256 here. The guard compares the worktree and index to
+          # those manifests instead of the agent-writable object store, so a
+          # forged loose object at GITHUB_SHA or base cannot whitelist a
+          # malicious runner.
+          RUNNER_BASE_MANIFEST_SHA: ${{ steps.restore-runner.outputs.runner_base_manifest_sha }}
+          RUNNER_TRUSTED_MANIFEST_SHA: ${{ steps.restore-runner.outputs.runner_trusted_manifest_sha }}
         shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
           # Issue #798 review B20: the runner prepends the agent-writable
@@ -360,7 +422,12 @@ jobs:
             rm -f /tmp/random-lab-decision.json
             exit 1
           }
-          trap 'rm -f "$changed_list" "$untracked_list" "$runner_paths" "$runner_index"' EXIT
+          hidden_index=$(mktemp) || {
+            echo "::error::Cannot allocate the hidden-flag inventory; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          }
+          trap 'rm -f "$changed_list" "$untracked_list" "$runner_paths" "$runner_index" "$hidden_index"' EXIT
           runner_path=.github/actions/opencode-run
           if ! git diff --name-only -z --no-renames "$base" HEAD >> "$changed_list"; then
             echo "::error::Cannot inventory the committed history; failing closed (issue #807)."
@@ -392,14 +459,42 @@ jobs:
             exit 1
           fi
           protected=0
-          # Issue #812 review: the pre-agent restore marks the runner
+          # Issue #812 review LG-3: the pre-agent restore marks the runner
           # skip-worktree, which hides a worktree edit from git diff, and the
           # restore writes this run's workflow-commit copy over the pre-run
-          # head. Compare each indexed runner path's worktree bytes to the
-          # workflow-commit copy, and each index entry to the pre-run head (or
-          # to the empty blob for an intent-to-add path absent from the head),
-          # so a worktree-only or staged runner change cannot hide behind the
-          # trusted restored copy.
+          # head. The trusted and pre-run runner manifests were captured by
+          # the restore step before the agent started and their SHA-256 is
+          # bound in this step's env, so the comparison never reads the
+          # agent-writable object store (a forged loose tree at GITHUB_SHA or
+          # base cannot carry a malicious trusted copy). A missing or modified
+          # manifest fails closed.
+          runner_manifest_dir="${RUNNER_TEMP:-/tmp}/random-lab-runner-manifests"
+          runner_trusted_manifest="$runner_manifest_dir/trusted"
+          runner_base_manifest="$runner_manifest_dir/base"
+          if [ -z "${RUNNER_TRUSTED_MANIFEST_SHA:-}" ] \
+            || [ -z "${RUNNER_BASE_MANIFEST_SHA:-}" ] \
+            || [ ! -f "$runner_trusted_manifest" ] \
+            || [ ! -f "$runner_base_manifest" ] \
+            || [ "$(sha256sum -- "$runner_trusted_manifest" 2>/dev/null | awk '{print $1}')" != "$RUNNER_TRUSTED_MANIFEST_SHA" ] \
+            || [ "$(sha256sum -- "$runner_base_manifest" 2>/dev/null | awk '{print $1}')" != "$RUNNER_BASE_MANIFEST_SHA" ]; then
+            echo "::error::The trusted runner manifest is missing or was modified; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
+          declare -A runner_trusted_mode=()
+          declare -A runner_trusted_blob=()
+          declare -A runner_base_mode=()
+          declare -A runner_base_blob=()
+          while IFS=$'\t' read -r manifest_mode manifest_blob manifest_path; do
+            [ -n "$manifest_path" ] || continue
+            runner_trusted_mode["$manifest_path"]="$manifest_mode"
+            runner_trusted_blob["$manifest_path"]="$manifest_blob"
+          done < "$runner_trusted_manifest"
+          while IFS=$'\t' read -r manifest_mode manifest_blob manifest_path; do
+            [ -n "$manifest_path" ] || continue
+            runner_base_mode["$manifest_path"]="$manifest_mode"
+            runner_base_blob["$manifest_path"]="$manifest_blob"
+          done < "$runner_base_manifest"
           if ! git ls-files -z -- "$runner_path" > "$runner_paths"; then
             echo "::error::Cannot inventory the runner paths; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
@@ -410,36 +505,87 @@ jobs:
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
+          if ! git ls-files -z --debug > "$hidden_index"; then
+            echo "::error::Cannot inventory the index flags; failing closed (issue #807)."
+            rm -f /tmp/random-lab-decision.json
+            exit 1
+          fi
           if ! runner_empty_blob=$(git hash-object -t blob --stdin < /dev/null); then
             echo "::error::Cannot determine the empty blob; failing closed (issue #807)."
             rm -f /tmp/random-lab-decision.json
             exit 1
           fi
-          if [ -n "${GITHUB_SHA:-}" ]; then
-            while IFS= read -r -d '' path; do
-              if git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null; then
-                if [ ! -f "$path" ] || [ -L "$path" ] \
-                  || [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" != "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
-                  protected=1
-                fi
-              elif [ -e "$path" ] || [ -L "$path" ]; then
-                protected=1
-              fi
-            done < "$runner_paths"
-          fi
+          # Compare every trusted runner path to its pre-agent manifest and
+          # reject a missing, symlinked, content-changed, or mode-changed
+          # copy.
+          for trusted_path in "${!runner_trusted_blob[@]}"; do
+            if [ ! -f "$trusted_path" ] || [ -L "$trusted_path" ] \
+              || [ "$(git hash-object --no-filters -- "$trusted_path" 2>/dev/null)" != "${runner_trusted_blob[$trusted_path]}" ]; then
+              protected=1
+            elif [ "${runner_trusted_mode[$trusted_path]}" = "100755" ]; then
+              [ -x "$trusted_path" ] || protected=1
+            elif [ -x "$trusted_path" ]; then
+              protected=1
+            fi
+          done
+          # A path still indexed but absent from the trusted tree (the
+          # runner was removed or renamed, or a new path was added) must stay
+          # absent from the worktree; the restore removed it and the agent
+          # must not recreate it.
+          while IFS= read -r -d '' path; do
+            if [ -z "${runner_trusted_blob[$path]+x}" ] \
+              && { [ -e "$path" ] || [ -L "$path" ]; }; then
+              protected=1
+            fi
+          done < "$runner_paths"
+          # The index entry must match the pre-run manifest (object and mode),
+          # or be the empty intent-to-add blob for a trusted-new path. The
+          # manifest came from the pre-agent restore, never the object store.
           while IFS= read -r -d '' entry; do
             entry_meta=${entry%%$'\t'*}
             entry_path=${entry#*$'\t'}
+            entry_mode=${entry_meta%% *}
             entry_object=${entry_meta#* }
             entry_object=${entry_object%% *}
-            if git cat-file -e "${base}:${entry_path}" 2>/dev/null; then
-              if [ "$entry_object" != "$(git rev-parse "${base}:${entry_path}" 2>/dev/null)" ]; then
+            if [ -n "${runner_base_blob[$entry_path]+x}" ]; then
+              if [ "$entry_object" != "${runner_base_blob[$entry_path]}" ] \
+                || [ "$entry_mode" != "${runner_base_mode[$entry_path]}" ]; then
                 protected=1
               fi
             elif [ "$entry_object" != "$runner_empty_blob" ]; then
               protected=1
             fi
           done < "$runner_index"
+          # Issue #812 review LG-2: skip-worktree and assume-unchanged hide a
+          # tracked file from every diff view, and intent-to-add hides an
+          # empty file from git diff --cached. The runner restore legitimately
+          # marks only the runner path; any other indexed protected path
+          # carrying one of those flags fails closed.
+          while IFS= read -r -d '' flag_path; do
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            IFS= read -r flag_line || flag_line=""
+            case "$flag_path" in
+              "$runner_path"|"$runner_path"/*) continue ;;
+            esac
+            case "$flag_line" in
+              *"flags: "*)
+                flags=${flag_line##*flags: }
+                if (( 16#$flags & 0x60008000 )); then
+                  if printf '%s' "$flag_path" | LC_ALL=C tr '\n' '\001' | LC_ALL=C grep -q '[^ -~]'; then
+                    protected=1
+                    continue
+                  fi
+                  folded=$(printf '%s' "$flag_path" | LC_ALL=C tr 'A-Z' 'a-z')
+                  case "$folded" in
+                    .github|.github/*|agents.md|lab.md|setup.sh|shutdown.sh|opencode.json|peros_scope_violation) protected=1 ;;
+                  esac
+                fi
+                ;;
+            esac
+          done < "$hidden_index"
           while IFS= read -r -d '' path; do
             # Issue #798 review B18: APFS and NTFS checkouts fold case, so a
             # case-variant spelling such as `Agents.md` or `.GitHub/...`
@@ -464,20 +610,25 @@ jobs:
             esac
           done < "$changed_list"
           while IFS= read -r -d '' path; do
-            # Issue #812 review: the pre-agent restore places the trusted
+            # Issue #812 review LG-3: the pre-agent restore places the trusted
             # runner in the workspace and hides it from staging with
             # .git/info/exclude and skip-worktree. Only an untracked path
-            # whose worktree bytes match this run's workflow-commit copy may
-            # be skipped; reject symlinks and disable clean filters so an
-            # agent-writable .gitattributes or .git/config cannot rewrite the
-            # comparison. Any other path under the runner directory stays
-            # protected.
+            # whose bytes and mode match the hash-bound pre-agent trusted
+            # manifest may be skipped; reject symlinks and disable clean
+            # filters so an agent-writable .gitattributes or .git/config
+            # cannot rewrite the comparison, and never read the object store.
+            # Any other path under the runner directory stays protected.
             case "$path" in
               .github/actions/opencode-run|.github/actions/opencode-run/*)
-                if [ -n "${GITHUB_SHA:-}" ] \
+                if [ -n "${runner_trusted_blob[$path]+x}" ] \
                   && [ -f "$path" ] && [ ! -L "$path" ] \
-                  && git cat-file -e "${GITHUB_SHA}:${path}" 2>/dev/null \
-                  && [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" = "$(git rev-parse "${GITHUB_SHA}:${path}" 2>/dev/null)" ]; then
+                  && [ "$(git hash-object --no-filters -- "$path" 2>/dev/null)" = "${runner_trusted_blob[$path]}" ]; then
+                  if [ "${runner_trusted_mode[$path]}" = "100755" ]; then
+                    [ -x "$path" ] || { protected=1; continue; }
+                  elif [ -x "$path" ]; then
+                    protected=1
+                    continue
+                  fi
                   continue
                 fi
                 ;;

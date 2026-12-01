@@ -1412,11 +1412,12 @@ with `.git/info/exclude` as a second layer; the Tester arm adds a post-agent
 lane guard that discards any verdict whose run touched a protected path (its
 committed, staged, and worktree inventory is separate from the untracked one,
 only a genuinely untracked restored runner file whose raw bytes match the
-workflow commit may be skipped, and its restore success message clears
-skip-worktree and assume-unchanged in separate invocations and rejects any
-lingering skip-worktree, assume-unchanged, or intent-to-add flag before
-requiring the worktree, the index, and the untracked set to match the pre-run
-head), and the
+hash-bound pre-agent trusted manifest may be skipped, the guard verifies the
+manifest SHA-256 outputs and pins fsmonitor and the untracked cache off, and
+its restore success message clears skip-worktree and assume-unchanged in
+separate invocations and rejects any lingering skip-worktree, assume-unchanged,
+or intent-to-add flag before requiring the worktree and index to match the
+hash-bound trusted and pre-run manifests), and the
 per-OS arms restore the vendored runner and findings poster the same way; a
 missing workflow-commit copy fails the step RED. Every other comment-triggered
 agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
