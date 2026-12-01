@@ -1416,12 +1416,19 @@ hash-bound pre-agent trusted manifest may be skipped, the guard verifies the
 manifest SHA-256 outputs and pins fsmonitor and the untracked cache off, and
 its restore success message clears skip-worktree and assume-unchanged in
 separate invocations and rejects any lingering skip-worktree, assume-unchanged,
-or intent-to-add flag before requiring the worktree and index to match the
-hash-bound trusted and pre-run manifests; the guard reads each manifest once
-and hashes and parses the same bytes, and compares every indexed protected
-non-runner path's worktree bytes and mode to its index blob so a stat-forged
-index cache cannot hide a worktree edit, failing closed on a forged base
-commit or tree), and the per-OS arms restore the vendored runner and findings
+or intent-to-add flag before requiring the runner worktree, index, and
+untracked set to match the pre-run head `$base`; the lane guard itself
+compares the runner worktree and index to the hash-bound trusted and pre-run
+manifests, the verify-test step discards the decision on a non-success
+lane-guard outcome so a guard crash can never feed publication, the guard reads
+each manifest once and hashes and parses the same bytes, and compares every
+indexed protected non-runner path's worktree bytes and mode to its index blob
+so a stat-forged index cache cannot hide a worktree edit, failing closed on a
+forged base commit or tree where the base-side reads rely on git's own object
+hash verification, which is fail-closed on the supported runner git; the guard
+is local-only, so a Tester that pushes a protected commit and resets the local
+head is left to the head-bound marker and merge gates), and the per-OS arms
+restore the vendored runner and findings
 poster the same way; a missing workflow-commit copy fails the step RED. Every other comment-triggered
 agent arm (the Maintainer inline arm, lab, opencode.yml's modes, curator,
 auditor, ideate, recover)

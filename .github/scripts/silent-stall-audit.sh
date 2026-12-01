@@ -835,6 +835,7 @@ LAB_WF=".github/workflows/lab.yml"
 r11_check_lab_wf() {
   R11_FILE="$1" python3 - <<'R11PY'
 import hashlib
+import json
 import os
 import re
 import sys
@@ -877,6 +878,32 @@ STRIP_NAME = "Strip owner Co-authored-by trailers from the PR branch"
 PUSH_NAME = "Push PR branch or direct model updates (PAT-backed)"
 CLEAR_NAME = "Clear runtime decision"
 VERIFY_NAME = "Verify lab engineer decided, else self-heal on dispatch"
+AGENT_NAME = "Run opencode lab engineer agent"
+# Issue #812 quality gate: pinning only the Clear and Verify runs left every
+# other pre-gate run unpinned, and the Clear step's if/shell could be changed
+# while its run stayed intact. An unpinned pre-gate run could write the
+# decision file through a variable indirection and a skipped or no-op Clear
+# could leave it in place, so a crashed session still reached the owner-PAT
+# push. The robust form is a step-level allowlist: pin the exact effective
+# mapping (name, if, shell, env, run, with, uses, and every other key) of
+# every lab step except the untrusted agent step. The lab job and workflow
+# key surfaces are pinned too, because a job-level defaults/env or a
+# workflow-level defaults/env can rewrite how a pinned step executes.
+EXPECTED_LAB_WORKFLOW_KEYS = {"name", "on", "concurrency", "permissions", "jobs"}
+EXPECTED_LAB_JOB_KEYS = {"name", "if", "runs-on", "timeout-minutes", "steps"}
+EXPECTED_STEP_MAPPING_SHA256 = {
+    "Checkout repository": "f33404a5471b3c85af760bfa55c1ff7e4236d095483c55316eec9bd0d7188d44",
+    "Resolve trusted default-branch commit (issue #848)": "2de37583bb124092682f5449fb54e1b93a3097bd179039716880519750346b8d",
+    "Actor write gate (issue": "796f6b288b08aed0861545a5948bacd501a1aac2c10c60549072c8b2f5edb79f",
+    "Configure git identity": "8252926d5234ea3f8e7d7e34d9502b60c1f8a394669751b9e38a13e3e51f0645",
+    "Clear runtime decision": "8f93b363d50d79876c357cdf7fcdc74226eebbfcebabc48f39e2053ae769089d",
+    "Verify lab engineer decided, else self-heal on dispatch": "47857424eac6678403c3920e858fb3df8c4e793c6d5d5eeb86769a1555b7d130",
+    "Gate post-agent PAT steps on a written decision": "71e82981819cd7e57baf8b213fae079b9bfda3639e17108ce42382a917756526",
+    "Strip owner Co-authored-by trailers from the PR branch": "71bc1e938503ac91700ad1e4515164f770c800286c9a994b7782f203b183396c",
+    "Push PR branch or direct model updates (PAT-backed)": "712579ce9767be0d4784d5838d4847c8c54e2e9506cf29cc672029c497b5c405",
+    "Forward lab engineer decision": "a022a8621151eeff811e05a4f8510f3d3da00a1d4caa4dbfe6a2756b9f675017",
+    "Approve held CI runs on the PR": "4ac332af4300d4798a2c0c83445560e83d7c70f8a1ae27ff0335d5f23ea573c8",
+}
 EDIT_LINE = 'GH_TOKEN=${{ github.token }} gh pr edit "$pr" --repo "${{ github.repository }}" "${edit_args[@]}" \\'
 GUARD_LINE = "if ! printf '%s' \"$body\" | grep -qE \"#${issue}([^0-9]|$)\"; then"
 DECISION_PATH = "/tmp/random-lab-decision.json"
@@ -968,6 +995,26 @@ def step_short(step):
     return " ".join(name.split()[:2]) if isinstance(name, str) else "<unnamed>"
 
 
+def canonical_step_sha(step):
+    # Issue #812 quality gate: the step-level allowlist hashes the whole
+    # effective step mapping, not just its run scalar. A changed if, shell,
+    # env, with, uses, or any extra key therefore fails closed, so a pinned
+    # Clear step cannot be skipped or no-op'd while its run stays intact.
+    payload = json.dumps(
+        step, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def normalized_top_keys(document):
+    # PyYAML resolves the bare `on:` key to boolean True under YAML 1.1.
+    keys = set(document)
+    if True in keys:
+        keys.discard(True)
+        keys.add("on")
+    return keys
+
+
 path = os.environ["R11_FILE"]
 try:
     with open(path, encoding="utf-8") as handle:
@@ -978,11 +1025,22 @@ except Exception as exc:
 
 out = []
 jobs = doc.get("jobs") if isinstance(doc, dict) else None
+if isinstance(doc, dict):
+    if normalized_top_keys(doc) != EXPECTED_LAB_WORKFLOW_KEYS:
+        out.append(" lab-workflow-keys-changed")
+    for planted in ("defaults", "env"):
+        if planted in doc:
+            out.append(" lab-workflow-%s-override" % planted)
 lab = jobs.get("lab") if isinstance(jobs, dict) else None
 if not isinstance(lab, dict):
     out.append(" lab-job-block-missing")
     steps = []
 else:
+    if set(lab) != EXPECTED_LAB_JOB_KEYS:
+        out.append(" lab-job-keys-changed")
+    for planted in ("defaults", "env", "container", "strategy", "continue-on-error"):
+        if planted in lab:
+            out.append(" lab-job-%s-override" % planted)
     steps = lab.get("steps")
     if not isinstance(steps, list):
         out.append(" lab-job-steps-not-list")
@@ -993,6 +1051,25 @@ else:
         ]
         if names != EXPECTED_STEP_NAMES:
             out.append(" lab-step-sequence-changed")
+        # Issue #812 quality gate: pin every non-agent step's whole effective
+        # mapping. The agent step is the only sanctioned decision writer and
+        # is checked by its own envelope below.
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            step_name = step.get("name")
+            if step_name == AGENT_NAME:
+                continue
+            expected_sha = EXPECTED_STEP_MAPPING_SHA256.get(step_name)
+            step_label = (
+                " ".join(step_name.split())
+                if isinstance(step_name, str)
+                else "<unnamed>"
+            )
+            if expected_sha is None:
+                out.append(" step-mapping-unpinned:%s" % step_label)
+            elif canonical_step_sha(step) != expected_sha:
+                out.append(" step-mapping-not-exact:%s" % step_label)
 
     def find_one(name):
         hits = [
@@ -1031,7 +1108,23 @@ else:
     # literal-path scan below cannot see a variable-indirection write.
     clear_hit = find_one(CLEAR_NAME)
     if clear_hit:
-        clear_run = clear_hit[1].get("run")
+        clear_step = clear_hit[1]
+        # Issue #812 quality gate: the pinned run alone was not enough. A
+        # skipped Clear (if: false) or a no-op shell left a forged pre-Clear
+        # decision file in place. The whole mapping pin above catches both;
+        # these explicit checks keep the failure diagnostic load-bearing.
+        for override in (
+            "if",
+            "shell",
+            "env",
+            "with",
+            "uses",
+            "continue-on-error",
+            "working-directory",
+        ):
+            if override in clear_step:
+                out.append(" clear-execution-%s-present" % override)
+        clear_run = clear_step.get("run")
         if not isinstance(clear_run, str):
             out.append(" clear-run-missing")
         else:
@@ -1041,6 +1134,32 @@ else:
                 out.append(" clear-run-not-exact")
             if clear_run.strip() != "rm -f " + DECISION_PATH:
                 out.append(" clear-run-does-not-remove-decision")
+
+    agent_hit = find_one(AGENT_NAME)
+    if agent_hit:
+        agent_step = agent_hit[1]
+        if agent_step.get("id") != "opencode":
+            out.append(" agent-step-id-changed")
+        if agent_step.get("if") != "steps.actor_gate.outputs.run == 'true'":
+            out.append(" agent-step-if-changed")
+        if agent_step.get("uses") != "./.github/actions/opencode-run":
+            out.append(" agent-step-runner-changed")
+        if agent_step.get("continue-on-error") is not True:
+            out.append(" agent-step-not-continue-on-error")
+        if agent_step.get("timeout-minutes") != 150:
+            out.append(" agent-step-timeout-changed")
+        agent_with = agent_step.get("with")
+        if not isinstance(agent_with, dict):
+            out.append(" agent-step-with-missing")
+        else:
+            if agent_with.get("variant") != "max":
+                out.append(" agent-step-variant-changed")
+            if agent_with.get("model") != "opencode/deepseek-v4.1-flash-free":
+                out.append(" agent-step-model-changed")
+            if agent_with.get("use_github_token") is not True:
+                out.append(" agent-step-token-mode-changed")
+            if not isinstance(agent_with.get("prompt"), str):
+                out.append(" agent-step-prompt-missing")
 
     verify_hit = find_one(VERIFY_NAME)
     if verify_hit:
@@ -1186,7 +1305,9 @@ else
   r11_mutant14=$(mktemp 2>/dev/null || true)
   r11_mutant15=$(mktemp 2>/dev/null || true)
   r11_mutant16=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ]; then
+  r11_mutant17=$(mktemp 2>/dev/null || true)
+  r11_mutant18=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -1522,13 +1643,86 @@ R11INDIRECT
     if [ -z "$(r11_check_lab_wf "$r11_mutant16")" ]; then
       r11_bad="${r11_bad} lab.yml(verify-indirect-decision-write-not-caught)"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16"
+    # Issue #812 quality gate: an unpinned pre-gate run wrote the decision
+    # file through a variable indirection (invisible to the literal-path
+    # scan) while Clear was skipped with if: false. The step-level mapping
+    # allowlist must catch both halves: the modified Configure run and the
+    # overridden Clear execution.
+    python3 - "$LAB_WF" "$r11_mutant17" <<'R11PREIF'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+steps = doc["jobs"]["lab"]["steps"]
+configure = next(
+    step
+    for step in steps
+    if isinstance(step, dict) and step.get("name") == "Configure git identity"
+)
+clear = next(
+    step
+    for step in steps
+    if isinstance(step, dict) and step.get("name") == "Clear runtime decision"
+)
+r11_decision = "/tmp/random-lab-" + "decision.json"
+configure["run"] = (
+    configure["run"]
+    + "\ndec="
+    + r11_decision
+    + "\nprintf '%s' '{\"action\":\"review\"}' > \"$dec\"\n"
+)
+clear["if"] = "false"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11PREIF
+    r11_preif_result=$(r11_check_lab_wf "$r11_mutant17")
+    printf '%s' "$r11_preif_result" | grep -qF 'step-mapping-not-exact:Configure git identity' \
+      || r11_bad="${r11_bad} lab.yml(pre-gate-configure-write-mapping-not-caught)"
+    printf '%s' "$r11_preif_result" | grep -qF 'step-mapping-not-exact:Clear runtime decision' \
+      || r11_bad="${r11_bad} lab.yml(pre-gate-clear-if-mapping-not-caught)"
+    printf '%s' "$r11_preif_result" | grep -qF 'clear-execution-if-present' \
+      || r11_bad="${r11_bad} lab.yml(clear-if-override-not-caught)"
+    # Issue #812 quality gate: the same Configure write with the Clear step
+    # no-op'd through a /bin/true shell (the pinned run text stays intact).
+    python3 - "$LAB_WF" "$r11_mutant18" <<'R11PRESHELL'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+steps = doc["jobs"]["lab"]["steps"]
+configure = next(
+    step
+    for step in steps
+    if isinstance(step, dict) and step.get("name") == "Configure git identity"
+)
+clear = next(
+    step
+    for step in steps
+    if isinstance(step, dict) and step.get("name") == "Clear runtime decision"
+)
+r11_decision = "/tmp/random-lab-" + "decision.json"
+configure["run"] = (
+    configure["run"]
+    + "\ndec="
+    + r11_decision
+    + "\nprintf '%s' '{\"action\":\"review\"}' > \"$dec\"\n"
+)
+clear["shell"] = "/bin/true {0}"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11PRESHELL
+    r11_preshell_result=$(r11_check_lab_wf "$r11_mutant18")
+    printf '%s' "$r11_preshell_result" | grep -qF 'step-mapping-not-exact:Clear runtime decision' \
+      || r11_bad="${r11_bad} lab.yml(pre-gate-clear-shell-mapping-not-caught)"
+    printf '%s' "$r11_preshell_result" | grep -qF 'clear-execution-shell-present' \
+      || r11_bad="${r11_bad} lab.yml(clear-shell-override-not-caught)"
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations (double-spaced or backslash-split owner-PAT edits cannot hide), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f and Verify pinned whole-scalar (a forged verdict file cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow and job key surfaces, require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope pinned (a forged verdict file cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -12030,6 +12224,12 @@ else
     printf '%s\n' "$r22_clear_block" | grep -qF 'LAB_RUN_NONCE=$nonce' || r22_bad="${r22_bad} test.yml(clear-no-nonce-export)"
     r22_test_verify=$(sed -n '/- name: Verify test decided, else fail closed/,/^      - name: /p' "$R22_WF" 2>/dev/null || true)
     printf '%s\n' "$r22_test_verify" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(verify-no-decision-nonce-check)"
+    # Issue #812 quality gate: a lane-guard crash before its own rm can leave
+    # the decision file behind. The verify-test step must read the lane-guard
+    # outcome and discard the decision on any non-success outcome.
+    printf '%s\n' "$r22_test_verify" | sed 's/^[[:space:]]*//' | grep -qxF 'LANE_GUARD_OUTCOME: ${{ steps.lane-guard.outcome }}' || r22_bad="${r22_bad} test.yml(verify-no-lane-guard-outcome)"
+    printf '%s\n' "$r22_test_verify" | sed 's/^[[:space:]]*//' | grep -qxF 'if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then' || r22_bad="${r22_bad} test.yml(verify-no-lane-guard-gate)"
+    printf '%s\n' "$r22_test_verify" | grep -qF 'The lane guard did not complete successfully' || r22_bad="${r22_bad} test.yml(verify-lane-guard-fails-open)"
     r22_evidence_block=$(sed -n '/- name: Enforce live-execution evidence gate/,/^      - name: /p' "$R22_WF" 2>/dev/null || true)
     printf '%s\n' "$r22_evidence_block" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(evidence-no-nonce-check)"
     printf '%s\n' "$r22_marker_block" | grep -qF 'run_nonce' || r22_bad="${r22_bad} test.yml(marker-no-nonce-check)"
