@@ -22991,9 +22991,22 @@ EXPECTED_TEST_JOB_IF = (
 )
 EXPECTED_TEST_JOB_RUNS_ON = "ubuntu-latest"
 EXPECTED_TEST_JOB_TIMEOUT = 120
+EXPECTED_TEST_PERMISSIONS = {
+    "contents": "write",
+    "pull-requests": "write",
+    "issues": "write",
+}
 EXPECTED_REVIEW_JOB_IF = "startsWith(github.event.comment.body, '/oc review')"
 EXPECTED_REVIEW_JOB_RUNS_ON = "ubuntu-latest"
 EXPECTED_REVIEW_JOB_TIMEOUT = 180
+# Issue #812 review round 9: the trigger map was key-set only, so changing the
+# event type silently stalled the lane while the audit stayed green. Pin the
+# exact issue_comment trigger for the PR-gated arms.
+EXPECTED_ARM_TRIGGER = {"issue_comment": {"types": ["created"]}}
+
+
+def arm_trigger(doc):
+    return doc.get(True) if True in doc else doc.get("on")
 MAINTAINER_WF = ".github/workflows/maintainer.yml"
 PAT_STEP_NAME = "PAT-backed merge for approved workflow-touching PRs"
 # Issue #713 review round 12: the merge scan matched only `gh pr merge` with
@@ -23327,12 +23340,15 @@ EXPECTED_REVIEW_OBSERVER_ENV = {
 }
 EXPECTED_REVIEW_OBSERVER_BLOCK_SHA256 = "a19c047e69816a314e83a579f988662df38fe9a74d5843d56ef9df0fcc0772b5"
 EXPECTED_MAINTAINER_POST_BLOCK_SHA256 = "d69412d1303c69166d6cc72292cffd86ac6f83205a970ff3d1188861b7bf17f0"
+# Issue #812 review round 9: the eval job `if` is a YAML block scalar, so the
+# exact parsed value keeps its newlines. Whitespace normalization would let a
+# doubled space inside a quoted trigger literal compare equal while the real
+# command no longer matches, silently stalling the lane. Compare exactly.
 EXPECTED_JOB_IF = (
-    "github.event.issue.pull_request != null && ( "
-    "startsWith(github.event.comment.body, '/oc eval') || "
-    "startsWith(github.event.comment.body, '/opencode eval') ) && "
-    "!startsWith(github.event.comment.body, '/oc eval result') && "
-    "!startsWith(github.event.comment.body, '/opencode eval result')"
+    "github.event.issue.pull_request != null && (\n"
+    "  startsWith(github.event.comment.body, '/oc eval') ||\n"
+    "  startsWith(github.event.comment.body, '/opencode eval')\n"
+    ") && !startsWith(github.event.comment.body, '/oc eval result') && !startsWith(github.event.comment.body, '/opencode eval result')\n"
 )
 EXPECTED_JOB_RUNS_ON = "ubuntu-latest"
 EXPECTED_JOB_TIMEOUT = 180
@@ -23824,6 +23840,8 @@ def validate(doc, output, sink):
         top_keys.add("on")
     if top_keys != WORKFLOW_KEYS:
         sink.append("eval.yml(workflow-keys-not-exact)")
+    if arm_trigger(doc) != EXPECTED_ARM_TRIGGER:
+        sink.append("eval.yml(trigger-not-exact)")
     for planted in ("defaults", "env"):
         if planted in doc:
             sink.append("eval.yml(workflow-%s-override)" % planted)
@@ -23867,7 +23885,7 @@ def validate(doc, output, sink):
     mutated_job["env"] = {"BASH_ENV": "/tmp/agent-env"}
     if set(mutated_job) == EVAL_JOB_KEYS:
         sink.append("eval.yml(self-test-job-env-not-caught)")
-    if " ".join(str(job.get("if") or "").split()) != EXPECTED_JOB_IF:
+    if job.get("if") != EXPECTED_JOB_IF:
         sink.append("eval.yml(eval-job-if-not-exact)")
     if job.get("runs-on") != EXPECTED_JOB_RUNS_ON:
         sink.append("eval.yml(eval-job-runs-on-not-exact)")
@@ -24309,6 +24327,8 @@ def check_arm_surface(doc, job_name, workflow_keys, job_keys, label, sink):
         top_keys.add("on")
     if top_keys != workflow_keys:
         sink.append("%s(workflow-keys-not-exact)" % label)
+    if arm_trigger(doc) != EXPECTED_ARM_TRIGGER:
+        sink.append("%s(trigger-not-exact)" % label)
     for planted in ("defaults", "env"):
         if planted in doc:
             sink.append("%s(workflow-%s-override)" % (label, planted))
@@ -24384,6 +24404,8 @@ def validate_test(doc, sink):
     if not isinstance(jobs, dict) or not isinstance(jobs.get("test"), dict):
         sink.append("test.yml(test-job-missing)")
         return
+    if set(jobs) != {"test"}:
+        sink.append("test.yml(jobs-not-exact-test)")
     steps = jobs["test"].get("steps")
     if not isinstance(steps, list):
         sink.append("test.yml(test-steps-not-list)")
@@ -24392,12 +24414,14 @@ def validate_test(doc, sink):
         doc, "test", TEST_WORKFLOW_KEYS, TEST_JOB_KEYS, "test.yml", sink
     )
     test_job = jobs["test"]
-    if " ".join(str(test_job.get("if") or "").split()) != EXPECTED_TEST_JOB_IF:
+    if test_job.get("if") != EXPECTED_TEST_JOB_IF:
         sink.append("test.yml(test-job-if-not-exact)")
     if test_job.get("runs-on") != EXPECTED_TEST_JOB_RUNS_ON:
         sink.append("test.yml(test-job-runs-on-not-exact)")
     if test_job.get("timeout-minutes") != EXPECTED_TEST_JOB_TIMEOUT:
         sink.append("test.yml(test-job-timeout-not-exact)")
+    if test_job.get("permissions") != EXPECTED_TEST_PERMISSIONS:
+        sink.append("test.yml(test-permissions-not-exact)")
     check_owner_pat_paths(doc, "test.yml", sink)
     actual_step_names = [
         step.get("name") if isinstance(step, dict) else None
@@ -24617,6 +24641,8 @@ def validate_review(doc, sink):
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not isinstance(jobs.get("review"), dict):
         return
+    if set(jobs) != {"review"}:
+        sink.append("review.yml(jobs-not-exact-review)")
     steps = jobs["review"].get("steps")
     if not isinstance(steps, list):
         return
@@ -24624,10 +24650,7 @@ def validate_review(doc, sink):
         doc, "review", REVIEW_WORKFLOW_KEYS, REVIEW_JOB_KEYS, "review.yml", sink
     )
     review_job = jobs["review"]
-    if (
-        " ".join(str(review_job.get("if") or "").split())
-        != EXPECTED_REVIEW_JOB_IF
-    ):
+    if review_job.get("if") != EXPECTED_REVIEW_JOB_IF:
         sink.append("review.yml(review-job-if-not-exact)")
     if review_job.get("runs-on") != EXPECTED_REVIEW_JOB_RUNS_ON:
         sink.append("review.yml(review-job-runs-on-not-exact)")
@@ -25517,6 +25540,20 @@ if doc is not None:
         "eval-job-if-not-exact",
     )
     add_mutant(
+        "job-if-whitespace",
+        lambda d: d["jobs"]["eval"].__setitem__(
+            "if", d["jobs"]["eval"]["if"].replace("'/oc eval'", "'/oc  eval'")
+        ),
+        "eval-job-if-not-exact",
+    )
+    add_mutant(
+        "trigger-types",
+        lambda d: arm_trigger(d)["issue_comment"].__setitem__(
+            "types", ["edited"]
+        ),
+        "eval.yml(trigger-not-exact)",
+    )
+    add_mutant(
         "job-runs-on",
         lambda d: d["jobs"]["eval"].__setitem__("runs-on", "ubuntu-22.04"),
         "eval-job-runs-on-not-exact",
@@ -25589,6 +25626,14 @@ if test_doc is not None:
                 "test.yml(test-job-if-not-exact)",
             ),
             (
+                "job-if-whitespace",
+                lambda d: d["jobs"]["test"].__setitem__(
+                    "if",
+                    d["jobs"]["test"]["if"].replace(" test'", "  test'"),
+                ),
+                "test.yml(test-job-if-not-exact)",
+            ),
+            (
                 "job-runs-on",
                 lambda d: d["jobs"]["test"].__setitem__(
                     "runs-on", "ubuntu-22.04"
@@ -25599,6 +25644,13 @@ if test_doc is not None:
                 "job-timeout",
                 lambda d: d["jobs"]["test"].__setitem__("timeout-minutes", 1),
                 "test.yml(test-job-timeout-not-exact)",
+            ),
+            (
+                "job-permissions",
+                lambda d: d["jobs"]["test"].__setitem__(
+                    "permissions", "write-all"
+                ),
+                "test.yml(test-permissions-not-exact)",
             ),
         ):
             test_job_mutant = copy.deepcopy(test_doc)
@@ -25611,6 +25663,26 @@ if test_doc is not None:
                 continue
             if not any(needle in problem for problem in test_job_local):
                 problems.append("test.yml(structural-self-test-%s)" % label)
+        test_job_set_mutant = copy.deepcopy(test_doc)
+        test_job_set_mutant["jobs"]["audit-extra"] = {
+            "permissions": "write-all",
+            "runs-on": "ubuntu-latest",
+            "steps": [{"run": "echo probe"}],
+        }
+        test_job_set_local = []
+        validate_test(test_job_set_mutant, test_job_set_local)
+        if not any(
+            "test.yml(jobs-not-exact-test)" in p for p in test_job_set_local
+        ):
+            problems.append("test.yml(structural-self-test-job-set)")
+        test_trigger_mutant = copy.deepcopy(test_doc)
+        arm_trigger(test_trigger_mutant)["issue_comment"]["types"] = ["edited"]
+        test_trigger_local = []
+        validate_test(test_trigger_mutant, test_trigger_local)
+        if not any(
+            "test.yml(trigger-not-exact)" in p for p in test_trigger_local
+        ):
+            problems.append("test.yml(structural-self-test-trigger)")
         test_mutant = copy.deepcopy(test_doc)
         for step in test_mutant["jobs"]["test"]["steps"]:
             if isinstance(step, dict) and step.get("name") == TEST_STAGE_NAME:
@@ -25824,6 +25896,14 @@ if review_doc is not None:
                 "review.yml(review-job-if-not-exact)",
             ),
             (
+                "job-if-whitespace",
+                lambda d: d["jobs"]["review"].__setitem__(
+                    "if",
+                    d["jobs"]["review"]["if"].replace(" review'", "  review'"),
+                ),
+                "review.yml(review-job-if-not-exact)",
+            ),
+            (
                 "job-runs-on",
                 lambda d: d["jobs"]["review"].__setitem__(
                     "runs-on", "ubuntu-22.04"
@@ -25848,6 +25928,27 @@ if review_doc is not None:
                 continue
             if not any(needle in problem for problem in review_job_local):
                 problems.append("review.yml(structural-self-test-%s)" % label)
+        review_job_set_mutant = copy.deepcopy(review_doc)
+        review_job_set_mutant["jobs"]["audit-extra"] = {
+            "permissions": "write-all",
+            "runs-on": "ubuntu-latest",
+            "steps": [{"run": "echo probe"}],
+        }
+        review_job_set_local = []
+        validate_review(review_job_set_mutant, review_job_set_local)
+        if not any(
+            "review.yml(jobs-not-exact-review)" in p
+            for p in review_job_set_local
+        ):
+            problems.append("review.yml(structural-self-test-job-set)")
+        review_trigger_mutant = copy.deepcopy(review_doc)
+        arm_trigger(review_trigger_mutant)["issue_comment"]["types"] = ["edited"]
+        review_trigger_local = []
+        validate_review(review_trigger_mutant, review_trigger_local)
+        if not any(
+            "review.yml(trigger-not-exact)" in p for p in review_trigger_local
+        ):
+            problems.append("review.yml(structural-self-test-trigger)")
         review_actor_revert = copy.deepcopy(review_doc)
         for step in review_actor_revert["jobs"]["review"]["steps"]:
             if isinstance(step, dict) and step.get("name") == ARM_ACTOR_NAME:
