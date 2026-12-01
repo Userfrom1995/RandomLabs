@@ -825,7 +825,7 @@ jobs:
 
       - name: Enforce live-execution evidence gate
         id: evidence-gate
-        if: always() && steps.actor_gate.outputs.run == 'true'
+        if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success'
         env:
           BASH_ENV: /dev/null
           ENV: /dev/null
@@ -885,7 +885,7 @@ jobs:
 
       - name: Publish tester decision report (owner PAT)
         id: publish-report
-        if: always() && steps.actor_gate.outputs.run == 'true' && steps.evidence-gate.outcome == 'success'
+        if: always() && steps.actor_gate.outputs.run == 'true' && steps.lane-guard.outcome == 'success' && steps.evidence-gate.outcome == 'success'
         env:
           BASH_ENV: /dev/null
           ENV: /dev/null
