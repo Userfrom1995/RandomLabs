@@ -22973,6 +22973,27 @@ TEST_WORKFLOW_KEYS = {"name", "on", "concurrency", "jobs"}
 TEST_JOB_KEYS = {"if", "permissions", "runs-on", "timeout-minutes", "steps"}
 REVIEW_WORKFLOW_KEYS = {"name", "on", "concurrency", "jobs"}
 REVIEW_JOB_KEYS = {"if", "permissions", "runs-on", "timeout-minutes", "steps"}
+# Issue #812 review round 8: the test job's trigger, runner, and timeout were
+# key-set pinned only by check_arm_surface, so changing `jobs.test.if` to
+# `false` skipped the whole verify chain while the audit still passed. Pin the
+# reachability scalars for both PR-gated arms and mutation-test each one in the
+# shipped self-tests below.
+EXPECTED_TEST_JOB_IF = (
+    "github.event.issue.pull_request != null && ("
+    "startsWith(github.event.comment.body, '/oc test') || "
+    "startsWith(github.event.comment.body, '/opencode test')) && "
+    "!startsWith(github.event.comment.body, '/oc test-linux') && "
+    "!startsWith(github.event.comment.body, '/opencode test-linux') && "
+    "!startsWith(github.event.comment.body, '/oc test-macos') && "
+    "!startsWith(github.event.comment.body, '/opencode test-macos') && "
+    "!startsWith(github.event.comment.body, '/oc test-windows') && "
+    "!startsWith(github.event.comment.body, '/opencode test-windows')"
+)
+EXPECTED_TEST_JOB_RUNS_ON = "ubuntu-latest"
+EXPECTED_TEST_JOB_TIMEOUT = 120
+EXPECTED_REVIEW_JOB_IF = "startsWith(github.event.comment.body, '/oc review')"
+EXPECTED_REVIEW_JOB_RUNS_ON = "ubuntu-latest"
+EXPECTED_REVIEW_JOB_TIMEOUT = 180
 MAINTAINER_WF = ".github/workflows/maintainer.yml"
 PAT_STEP_NAME = "PAT-backed merge for approved workflow-touching PRs"
 # Issue #713 review round 12: the merge scan matched only `gh pr merge` with
@@ -24370,6 +24391,13 @@ def validate_test(doc, sink):
     check_arm_surface(
         doc, "test", TEST_WORKFLOW_KEYS, TEST_JOB_KEYS, "test.yml", sink
     )
+    test_job = jobs["test"]
+    if " ".join(str(test_job.get("if") or "").split()) != EXPECTED_TEST_JOB_IF:
+        sink.append("test.yml(test-job-if-not-exact)")
+    if test_job.get("runs-on") != EXPECTED_TEST_JOB_RUNS_ON:
+        sink.append("test.yml(test-job-runs-on-not-exact)")
+    if test_job.get("timeout-minutes") != EXPECTED_TEST_JOB_TIMEOUT:
+        sink.append("test.yml(test-job-timeout-not-exact)")
     check_owner_pat_paths(doc, "test.yml", sink)
     actual_step_names = [
         step.get("name") if isinstance(step, dict) else None
@@ -24595,6 +24623,16 @@ def validate_review(doc, sink):
     check_arm_surface(
         doc, "review", REVIEW_WORKFLOW_KEYS, REVIEW_JOB_KEYS, "review.yml", sink
     )
+    review_job = jobs["review"]
+    if (
+        " ".join(str(review_job.get("if") or "").split())
+        != EXPECTED_REVIEW_JOB_IF
+    ):
+        sink.append("review.yml(review-job-if-not-exact)")
+    if review_job.get("runs-on") != EXPECTED_REVIEW_JOB_RUNS_ON:
+        sink.append("review.yml(review-job-runs-on-not-exact)")
+    if review_job.get("timeout-minutes") != EXPECTED_REVIEW_JOB_TIMEOUT:
+        sink.append("review.yml(review-job-timeout-not-exact)")
     check_owner_pat_paths(doc, "review.yml", sink)
     # Issue #713 review round 24: the non-PR notice must use the job token
     # (an owner-PAT comment creates an issue_comment event and re-triggers
@@ -25541,6 +25579,38 @@ except Exception as exc:
 if test_doc is not None:
     validate_test(test_doc, problems)
     try:
+        # Issue #812 review round 8: each pinned job reachability scalar must
+        # be load-bearing. A disabled job, a foreign runner, or a one-minute
+        # timeout has to fail the real validator by name.
+        for label, mutate, needle in (
+            (
+                "job-if",
+                lambda d: d["jobs"]["test"].__setitem__("if", "false"),
+                "test.yml(test-job-if-not-exact)",
+            ),
+            (
+                "job-runs-on",
+                lambda d: d["jobs"]["test"].__setitem__(
+                    "runs-on", "ubuntu-22.04"
+                ),
+                "test.yml(test-job-runs-on-not-exact)",
+            ),
+            (
+                "job-timeout",
+                lambda d: d["jobs"]["test"].__setitem__("timeout-minutes", 1),
+                "test.yml(test-job-timeout-not-exact)",
+            ),
+        ):
+            test_job_mutant = copy.deepcopy(test_doc)
+            test_job_local = []
+            try:
+                mutate(test_job_mutant)
+                validate_test(test_job_mutant, test_job_local)
+            except Exception:
+                problems.append("test.yml(structural-self-test-%s)" % label)
+                continue
+            if not any(needle in problem for problem in test_job_local):
+                problems.append("test.yml(structural-self-test-%s)" % label)
         test_mutant = copy.deepcopy(test_doc)
         for step in test_mutant["jobs"]["test"]["steps"]:
             if isinstance(step, dict) and step.get("name") == TEST_STAGE_NAME:
@@ -25745,6 +25815,39 @@ except Exception as exc:
 if review_doc is not None:
     validate_review(review_doc, problems)
     try:
+        # Issue #812 review round 8: each pinned review job reachability
+        # scalar must be load-bearing too.
+        for label, mutate, needle in (
+            (
+                "job-if",
+                lambda d: d["jobs"]["review"].__setitem__("if", "false"),
+                "review.yml(review-job-if-not-exact)",
+            ),
+            (
+                "job-runs-on",
+                lambda d: d["jobs"]["review"].__setitem__(
+                    "runs-on", "ubuntu-22.04"
+                ),
+                "review.yml(review-job-runs-on-not-exact)",
+            ),
+            (
+                "job-timeout",
+                lambda d: d["jobs"]["review"].__setitem__(
+                    "timeout-minutes", 1
+                ),
+                "review.yml(review-job-timeout-not-exact)",
+            ),
+        ):
+            review_job_mutant = copy.deepcopy(review_doc)
+            review_job_local = []
+            try:
+                mutate(review_job_mutant)
+                validate_review(review_job_mutant, review_job_local)
+            except Exception:
+                problems.append("review.yml(structural-self-test-%s)" % label)
+                continue
+            if not any(needle in problem for problem in review_job_local):
+                problems.append("review.yml(structural-self-test-%s)" % label)
         review_actor_revert = copy.deepcopy(review_doc)
         for step in review_actor_revert["jobs"]["review"]["steps"]:
             if isinstance(step, dict) and step.get("name") == ARM_ACTOR_NAME:
