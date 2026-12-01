@@ -772,6 +772,7 @@ jobs:
         if: always()
         env:
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          LANE_GUARD_OUTCOME: ${{ steps.lane-guard.outcome }}
           BASH_ENV: /dev/null
           ENV: /dev/null
           LD_AUDIT: ""
@@ -791,6 +792,16 @@ jobs:
             echo "::notice::Actor write gate skipped the tester agent (issue #428): denial is not a crash - no auto-retry, no escalation."
             echo "outcome=skipped" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          # Issue #812 quality gate: the lane guard discards the verdict on a
+          # protected-path change, but a crash before its own rm can leave a
+          # decision file behind. A non-success lane-guard outcome must never
+          # feed the evidence, publication, marker, or forward chain.
+          if [ "${LANE_GUARD_OUTCOME:-}" != "success" ]; then
+            rm -f /tmp/random-lab-decision.json
+            echo "::error::The lane guard did not complete successfully; discarding the decision and failing closed (issue #807)."
+            exit 1
           fi
 
           outcome="${{ steps.test.outcome }}"
