@@ -890,13 +890,24 @@ AGENT_NAME = "Run opencode lab engineer agent"
 # key surfaces are pinned too, because a job-level defaults/env or a
 # workflow-level defaults/env can rewrite how a pinned step executes.
 EXPECTED_LAB_WORKFLOW_KEYS = {"name", "on", "concurrency", "permissions", "jobs"}
+EXPECTED_LAB_WORKFLOW_NAME = "Lab Engineer"
+EXPECTED_LAB_CONCURRENCY = {
+    "group": "lab-${{ github.event.issue.number || inputs.issue_number || github.run_id }}",
+    "queue": "max",
+    "cancel-in-progress": False,
+}
 EXPECTED_LAB_JOB_KEYS = {"name", "if", "runs-on", "timeout-minutes", "steps"}
-# Issue #812 review round 9: the lab arm owns the workflow contents-write
+# Issue #812 review round 10: the lab arm owns the workflow contents-write
 # permission and five owner-PAT steps, but its trigger map, job gate,
 # workflow permissions, runner, and timeout were key-surface pinned only. A
 # `jobs.lab.if: false`, a widened `on:` map, or a downgraded permission map
 # therefore skipped or relaxed the lane while the audit stayed green. Pin the
 # exact values and mutation-test each one below.
+# Issue #812 review round 11: the job set, workflow name, and concurrency map
+# were still value-unpinned. An extra sibling job inherited the workflow's
+# write permissions and secrets, a renamed workflow dropped the lane from the
+# Maintainer failure-trigger allowlist, and a changed concurrency group could
+# cross-couple or serialize lab runs. Pin all three.
 EXPECTED_LAB_TRIGGER = {
     "issue_comment": {"types": ["created"]},
     "workflow_dispatch": {
@@ -1110,6 +1121,10 @@ jobs = doc.get("jobs") if isinstance(doc, dict) else None
 if isinstance(doc, dict):
     if normalized_top_keys(doc) != EXPECTED_LAB_WORKFLOW_KEYS:
         out.append(" lab-workflow-keys-changed")
+    if doc.get("name") != EXPECTED_LAB_WORKFLOW_NAME:
+        out.append(" lab-workflow-name-not-exact")
+    if doc.get("concurrency") != EXPECTED_LAB_CONCURRENCY:
+        out.append(" lab-workflow-concurrency-not-exact")
     if lab_trigger(doc) != EXPECTED_LAB_TRIGGER:
         out.append(" lab-trigger-not-exact")
     if doc.get("permissions") != EXPECTED_LAB_PERMISSIONS:
@@ -1117,6 +1132,8 @@ if isinstance(doc, dict):
     for planted in ("defaults", "env"):
         if planted in doc:
             out.append(" lab-workflow-%s-override" % planted)
+if isinstance(jobs, dict) and set(jobs) != {"lab"}:
+    out.append(" lab-jobs-not-exact")
 lab = jobs.get("lab") if isinstance(jobs, dict) else None
 if not isinstance(lab, dict):
     out.append(" lab-job-block-missing")
@@ -1421,7 +1438,10 @@ else
   r11_mutant25=$(mktemp 2>/dev/null || true)
   r11_mutant26=$(mktemp 2>/dev/null || true)
   r11_mutant27=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ]; then
+  r11_mutant28=$(mktemp 2>/dev/null || true)
+  r11_mutant29=$(mktemp 2>/dev/null || true)
+  r11_mutant30=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -1487,6 +1507,10 @@ R11DECOY
     # checker must ignore the decoy and pass, while the old file-wide checker
     # counted both edits and red. This isolates the job-scoping behavior from
     # the deleted-edit fixture above.
+    # Issue #812 review round 11: the singleton job-set pin now rejects the
+    # extra decoy job, so the control asserts exactly that one diagnostic:
+    # the decoy's fake step text must stay inert and cannot add any other
+    # finding or satisfy the real lab step pins.
     r11_lab_ln=$(grep -nxF '  lab:' "$LAB_WF" | head -1 | cut -d: -f1)
     if [ -n "$r11_lab_ln" ]; then
       {
@@ -1505,8 +1529,9 @@ R11DECOY
         tail -n +"$r11_lab_ln" "$LAB_WF"
       } > "$r11_mutant6"
     fi
-    if [ -n "$(r11_check_lab_wf "$r11_mutant6")" ]; then
-      r11_bad="${r11_bad} lab.yml(existing-pr-decoy-job-control-rejected)"
+    r11_decoyjob_control=$(r11_check_lab_wf "$r11_mutant6")
+    if [ "$(printf '%s' "$r11_decoyjob_control" | tr -d '[:space:]')" != "lab-jobs-not-exact" ]; then
+      r11_bad="${r11_bad} lab.yml(existing-pr-decoy-job-control-not-exact)"
     fi
     # Issue #812 review: a job-level block scalar can carry a fake pinned step
     # line. The real step is renamed and its edit removed, so the old
@@ -1878,7 +1903,7 @@ R11AGENTPROMPT
     r11_agentprompt_result=$(r11_check_lab_wf "$r11_mutant20")
     printf '%s' "$r11_agentprompt_result" | grep -qF 'agent-step-prompt-changed' \
       || r11_bad="${r11_bad} lab.yml(agent-prompt-not-caught)"
-    # Issue #812 review round 9: the lab arm's trigger map was compared by
+    # Issue #812 review round 10: the lab arm's trigger map was compared by
     # key set only, so changing the issue-comment event type silently stalled
     # the lane. The exact map pin must red.
     python3 -I - "$LAB_WF" "$r11_mutant21" <<'R11TRIGTYPE'
@@ -1894,7 +1919,7 @@ R11TRIGTYPE
     r11_trigtype_result=$(r11_check_lab_wf "$r11_mutant21")
     printf '%s' "$r11_trigtype_result" | grep -qF 'lab-trigger-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-trigger-type-not-caught)"
-    # Issue #812 review round 9: an added second event widened the lab arm's
+    # Issue #812 review round 10: an added second event widened the lab arm's
     # trigger surface (a pull_request event would start it on PR activity)
     # while the key-set check stayed green. The exact map pin must red.
     python3 -I - "$LAB_WF" "$r11_mutant22" <<'R11TRIGADD'
@@ -1910,7 +1935,7 @@ R11TRIGADD
     r11_trigadd_result=$(r11_check_lab_wf "$r11_mutant22")
     printf '%s' "$r11_trigadd_result" | grep -qF 'lab-trigger-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-trigger-added-event-not-caught)"
-    # Issue #812 review round 8/9: `jobs.lab.if: false` silently skipped the
+    # Issue #812 review round 10: `jobs.lab.if: false` silently skipped the
     # whole owner-PAT lane while the job key set and every step pin stayed
     # intact. The exact job-if pin must red.
     python3 -I - "$LAB_WF" "$r11_mutant23" <<'R11JOBIF'
@@ -1940,7 +1965,7 @@ R11JOBTRUE
     r11_jobtrue_result=$(r11_check_lab_wf "$r11_mutant24")
     printf '%s' "$r11_jobtrue_result" | grep -qF 'lab-job-if-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-job-if-true-not-caught)"
-    # Issue #812 review round 9: the workflow permissions map was unpinned,
+    # Issue #812 review round 10: the workflow permissions map was unpinned,
     # so downgrading contents to read silently broke the push lane. The exact
     # map pin must red.
     python3 -I - "$LAB_WF" "$r11_mutant25" <<'R11PERMS'
@@ -1955,7 +1980,7 @@ R11PERMS
     r11_perms_result=$(r11_check_lab_wf "$r11_mutant25")
     printf '%s' "$r11_perms_result" | grep -qF 'lab-workflow-permissions-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-permissions-not-caught)"
-    # Issue #812 review round 9: the runner and job timeout were unpinned
+    # Issue #812 review round 10: the runner and job timeout were unpinned
     # values, so a hostile runner label or an oversized timeout rode a green
     # audit (a tiny timeout was caught only by R25's lower bound). The exact
     # value pins must red both.
@@ -1983,6 +2008,56 @@ R11TIMEOUT
     r11_timeout_result=$(r11_check_lab_wf "$r11_mutant27")
     printf '%s' "$r11_timeout_result" | grep -qF 'lab-job-timeout-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-timeout-not-caught)"
+    # Issue #812 review round 11: the lab workflow job set was not pinned, so
+    # an extra sibling job inherited the workflow's write permissions and
+    # repository secrets while every lab job/step pin stayed green. The exact
+    # singleton job set must red.
+    python3 -I - "$LAB_WF" "$r11_mutant28" <<'R11EXTRAJOB'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+doc["jobs"]["audit-extra"] = {
+    "name": "Audit extra",
+    "runs-on": "ubuntu-latest",
+    "steps": [{"name": "probe", "run": "echo probe"}],
+}
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11EXTRAJOB
+    r11_extrajob_result=$(r11_check_lab_wf "$r11_mutant28")
+    printf '%s' "$r11_extrajob_result" | grep -qF 'lab-jobs-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-extra-job-not-caught)"
+    # Issue #812 review round 11: a renamed workflow silently dropped the lab
+    # lane from the Maintainer failure-trigger allowlist. The exact name pin
+    # must red.
+    python3 -I - "$LAB_WF" "$r11_mutant29" <<'R11WFNAME'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+doc["name"] = "Maintainer"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11WFNAME
+    r11_wfname_result=$(r11_check_lab_wf "$r11_mutant29")
+    printf '%s' "$r11_wfname_result" | grep -qF 'lab-workflow-name-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-workflow-name-not-caught)"
+    # Issue #812 review round 11: a changed concurrency group could serialize
+    # or cross-couple lab runs while the remaining pins stayed green. The
+    # exact concurrency map pin must red.
+    python3 -I - "$LAB_WF" "$r11_mutant30" <<'R11CONC'
+import sys
+
+import yaml
+
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+doc["concurrency"]["group"] = "lab-shared"
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False, width=4096)
+R11CONC
+    r11_conc_result=$(r11_check_lab_wf "$r11_mutant30")
+    printf '%s' "$r11_conc_result" | grep -qF 'lab-workflow-concurrency-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-concurrency-not-caught)"
     # Issue #812 review round 6 B1: the checker used to run non-isolated
     # Python, so a repo-root yaml.py or hashlib.py could shadow the real
     # module and return a benign document (or satisfy every hash pin). The
@@ -2006,13 +2081,13 @@ R11TIMEOUT
         || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-hashlib)"
       rm -rf "$r11_shadow_dir"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27"
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow and job key surfaces plus the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a disabled job, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 9: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
