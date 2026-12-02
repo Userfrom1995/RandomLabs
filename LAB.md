@@ -2302,7 +2302,8 @@ the shallow restore and forced refspec that must fail the same fixture.
   and a crashed lab run never strips or pushes its branch. R11 also pins the
   lab workflow's exact name, singleton job set, and concurrency map plus the
   lab arm's literal `on` trigger key (YAML 1.1 aliases such as `On:` and
-  `true:` are rejected) and its exact `issue_comment`/`workflow_dispatch`
+  `true:`, and a `%YAML 1.1` directive, are rejected) and its exact
+  `issue_comment`/`workflow_dispatch`
   trigger map, workflow
   permissions, job gate, `runs-on`, and `timeout-minutes`, so a renamed
   workflow (which would drop the lane from the Maintainer failure-trigger

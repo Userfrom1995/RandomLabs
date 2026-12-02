@@ -1114,6 +1114,12 @@ def raw_top_key_values(text):
     # the literal `on` key. Inspect the composed key nodes so a YAML 1.1
     # boolean alias cannot satisfy the trigger pin on a workflow GitHub
     # refuses to run.
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
+    # accepts it, so the raw-key pin must reject the directive explicitly or a
+    # lane GitHub refuses to run stays green.
+    if re.search(r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$", text):
+        return None
     node = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(node, yaml.MappingNode):
         return None
@@ -1460,7 +1466,8 @@ else
   r11_mutant31=$(mktemp 2>/dev/null || true)
   r11_mutant32=$(mktemp 2>/dev/null || true)
   r11_mutant33=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ]; then
+  r11_mutant34=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ] || [ -z "$r11_mutant34" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -2136,6 +2143,19 @@ R11RAWQUOTED
     if [ -n "$(r11_check_lab_wf "$r11_mutant33")" ]; then
       r11_bad="${r11_bad} lab.yml(quoted-on-trigger-key-rejected)"
     fi
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive while PyYAML accepts it, so a workflow GitHub
+    # refuses to run could otherwise stay green. The directive must red the
+    # raw-key pin.
+    python3 -I - "$LAB_WF" "$r11_mutant34" <<'R11DIRECTIVE'
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w", encoding="utf-8").write("%YAML 1.1\n---\n" + text)
+R11DIRECTIVE
+    r11_directive_result=$(r11_check_lab_wf "$r11_mutant34")
+    printf '%s' "$r11_directive_result" | grep -qF 'lab-trigger-key-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-trigger-directive-not-caught)"
     # Issue #812 review round 6 B1: the checker used to run non-isolated
     # Python, so a repo-root yaml.py or hashlib.py could shadow the real
     # module and return a benign document (or satisfy every hash pin). The
@@ -2159,13 +2179,13 @@ R11RAWQUOTED
         || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-hashlib)"
       rm -rf "$r11_shadow_dir"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33"
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33" "$r11_mutant34"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key, and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key (a %YAML 1.1 directive is rejected too), and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a %YAML 1.1 directive, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) satisfies the parsed trigger map while GitHub's parser rejects the workflow, so the lane can never run)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) or a %YAML 1.1 directive satisfies PyYAML's parse while GitHub's parser rejects the workflow, so the lane can never run)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -23795,6 +23815,11 @@ class TriggerDoc(dict):
 
 
 def raw_top_key_values(text):
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
+    # accepts it, so the raw-key pin must reject the directive explicitly.
+    if re.search(r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$", text):
+        return None
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
     except Exception:
@@ -23833,6 +23858,15 @@ def raw_trigger_variant(path, replacement, name):
     target = os.path.join(STRUCT, name)
     with open(target, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines))
+    return target
+
+
+def raw_directive_variant(path, name):
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    target = os.path.join(STRUCT, name)
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write("%YAML 1.1\n---\n" + text)
     return target
 
 
@@ -25193,6 +25227,8 @@ def validate_maintainer(doc, sink):
     if not isinstance(doc, dict):
         sink.append("maintainer.yml(yaml-not-mapping)")
         return
+    if not trigger_key_is_literal(doc):
+        sink.append("maintainer.yml(trigger-key-not-exact)")
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not isinstance(jobs.get("maintainer"), dict):
         sink.append("maintainer.yml(maintainer-job-missing)")
@@ -26004,6 +26040,25 @@ if doc is not None:
             problems.append(
                 "eval.yml(structural-self-test-trigger-key-%s)" % raw_label
             )
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive while PyYAML accepts it, so the raw-key pin must
+    # reject the directive explicitly.
+    try:
+        raw_path = raw_directive_variant(
+            ".github/workflows/opencode-eval.yml", "eval-raw-directive.yml"
+        )
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate(raw_doc, False, raw_local)
+        if not any(
+            "eval.yml(trigger-key-not-exact)" in problem
+            for problem in raw_local
+        ):
+            problems.append(
+                "eval.yml(structural-self-test-trigger-directive)"
+            )
+    except Exception:
+        problems.append("eval.yml(structural-self-test-trigger-directive)")
 
 # Issue #713 review round 8: the Tester prompt is staged the same way (the
 # Tester approval is an eval prerequisite), and the maintainer comment poster
@@ -26301,6 +26356,23 @@ if test_doc is not None:
             problems.append(
                 "test.yml(structural-self-test-trigger-key-%s)" % raw_label
             )
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive while PyYAML accepts it, so the raw-key pin must
+    # reject the directive explicitly.
+    try:
+        raw_path = raw_directive_variant(TEST_WF, "test-raw-directive.yml")
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_test(raw_doc, raw_local)
+        if not any(
+            "test.yml(trigger-key-not-exact)" in problem
+            for problem in raw_local
+        ):
+            problems.append(
+                "test.yml(structural-self-test-trigger-directive)"
+            )
+    except Exception:
+        problems.append("test.yml(structural-self-test-trigger-directive)")
 
 try:
     review_doc = load(REVIEW_WF)
@@ -26707,6 +26779,23 @@ if review_doc is not None:
             problems.append(
                 "review.yml(structural-self-test-trigger-key-%s)" % raw_label
             )
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive while PyYAML accepts it, so the raw-key pin must
+    # reject the directive explicitly.
+    try:
+        raw_path = raw_directive_variant(REVIEW_WF, "review-raw-directive.yml")
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_review(raw_doc, raw_local)
+        if not any(
+            "review.yml(trigger-key-not-exact)" in problem
+            for problem in raw_local
+        ):
+            problems.append(
+                "review.yml(structural-self-test-trigger-directive)"
+            )
+    except Exception:
+        problems.append("review.yml(structural-self-test-trigger-directive)")
 
 try:
     maintainer_doc = load(MAINTAINER_WF)
@@ -26715,6 +26804,42 @@ except Exception as exc:
     maintainer_doc = None
 if maintainer_doc is not None:
     validate_maintainer(maintainer_doc, problems)
+    # Issue #812 review round 12: the literal `on` pin must cover the
+    # maintainer workflow too. A YAML 1.1 boolean alias or a `%YAML 1.1`
+    # directive passes PyYAML but is rejected by the official parser, so each
+    # raw-key mutant must fail by name.
+    try:
+        raw_path = raw_trigger_variant(
+            MAINTAINER_WF, "On", "maintainer-raw-On.yml"
+        )
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_maintainer(raw_doc, raw_local)
+        if not any(
+            "maintainer.yml(trigger-key-not-exact)" in problem
+            for problem in raw_local
+        ):
+            problems.append(
+                "maintainer.yml(structural-self-test-trigger-key-On)"
+            )
+    except Exception:
+        problems.append("maintainer.yml(structural-self-test-trigger-key-On)")
+    try:
+        raw_path = raw_directive_variant(
+            MAINTAINER_WF, "maintainer-raw-directive.yml"
+        )
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_maintainer(raw_doc, raw_local)
+        if not any(
+            "maintainer.yml(trigger-key-not-exact)" in problem
+            for problem in raw_local
+        ):
+            problems.append(
+                "maintainer.yml(structural-self-test-trigger-directive)"
+            )
+    except Exception:
+        problems.append("maintainer.yml(structural-self-test-trigger-directive)")
     try:
         maintainer_mutant = copy.deepcopy(maintainer_doc)
         for step in maintainer_mutant["jobs"]["maintainer"]["steps"]:
@@ -28886,9 +29011,9 @@ R30_POST_MOCK
   fi
 fi
 if [ -z "$r30_bad" ]; then
-  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on (YAML 1.1 boolean aliases such as On: and true: are rejected), the workflow name and concurrency policy are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
+  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive are rejected), the workflow name and concurrency policy are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
 else
-  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings)" "bad"
+  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green)" "bad"
 fi
 
 # [R31] Agent bootstrap token scope guard (issue #743): `opencode github run`
