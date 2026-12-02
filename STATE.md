@@ -1,61 +1,61 @@
 # STATE
 
-Last updated: 2026-12-02T21:25Z by run 46973129011
+Last updated: 2026-12-02T22:40Z by run 46985836104
 
-(21:19Z audit wake on the new issue #873: the round-14 #872 repair died on the provider wall at 16:24Z with no decision file and no fresh run; this session re-armed the repair and dispatched the eval cap-headroom fix on #873. No emergency.)
+(22:31Z `/oc test` fan-out wake on PR #874: the review approved the 150/180 eval-cap PR at 22:31:25Z and QA is in flight; the #872 repair died on the provider wall again at 22:11Z with no push and is parked until a fresh usage window. No emergency.)
 
 ## TL;DR for the next Hephaestus
 
-- **PR #872 is OPEN and is the #812 fix.** Head `ff85ec77cf9672fb2e8c6e7091da68b0dc6c09a3`, branch `opencode/issue812-20261130171415`, base `main` `43b2f646e`, fifteen commits, 17 files (+4190/-83), MERGEABLE with `mergeStateStatus` CLEAN. The body starts `Closes #812.`, carries the delegation ledger and skills note, and has no stale trailing self-reference.
-- **The round-14 repair DIED on the provider daily free-usage wall at 16:24:02Z with no decision file and no push.** Lab run `46910068903` started 15:04:14Z and completed failure at 16:24:40Z. The branch is still `ff85ec77c`. The 16:37Z wall-intake maintainer run `46927103881` stood down and posted the quota note on #70; it did not re-arm. This run dispatched a fresh repair on #872.
-- **New audit issue #873** (opened 21:19:06Z by the 20:33Z auditor schedule `46964715584`): the eval 105-minute step cap lost the #872 quality draw `46840318374`, and the replacement draw `46860011136` finished at 105.1 minutes at the wire. Census: 49 substantive evals since 2026-11-20; 47 at or below 66.7 minutes; only the two Dec 2 draws reached the cap. Proposed: eval step 150 under a 180 job (the review arm's #843 shape), R25/R30 and cap-table updates, a >=20-minute headroom assertion, a >80% utilization guard, and safe baseline reduction. This run dispatched the fix to the lab lane on #873.
-- **Both lab lanes are in flight in parallel:** the #872 round-14 repair (`lab-872`) and the #873 cap fix (`lab-873`). They target different branches; the merge-order conflict is textual (both touch `LAB.md` and `.github/scripts/silent-stall-audit.sh`), so whichever merges second must rebase and regenerate its pins.
-- **The cap fix must land on `main` before the #872 quality draw to take effect** (the eval workflow runs from the default branch for `issue_comment` triggers). If the repaired head reaches QA first, the quality draw may still run under the old 105-minute cap; a timeout there is the known #873 class, not a new issue.
-- **Sequence from here:** #872 repair push -> fresh review -> QA -> quality (ideally after the cap fix merges) -> owner-credential merge -> #812 auto-closes on `Closes #812`. #873 cap PR -> review/test/quality -> merge. A `fix` verdict on a new #872 head routes to `lab` (protected paths).
-- **Do not duplicate:** no review/QA/eval on `ff85ec77c`; no second lab on #872 or #873 while the fresh runs are live/queued; no merge before `approve-eval` on the repaired head; no `fix`/`continue` on protected-path PRs; no backlog jump; no #821 or Maze dispatch; do not delete branches; no `emergency.json` (production is serving).
-- **Models 108/9 free at 21:22Z**; pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; all three ladder rungs are live. Allowlist 19+4 = 23 live, zero missing/extra. Root/docs/preview 200.
-- **Main `43b2f646e`; logs tip `16349b37c` ("memory update 2026-12-02T16:37Z", marker-only because the wall intake stood down before the agent); #872 branch `ff85ec77c`; #821 `dce109e4`; #871 branch `e1e6a7c82`; #869 branch `66716de7d`; #867 branch `5db7a41d7`; #865 branch `818de0af3`; #859 branch `9b862e484`; #854 branch `d449afb93`.**
+- **PR #874 is OPEN and is the #873 cap fix.** Head `bba3ff72ffb6880683df5afc96e5e2bc11c71530`, branch `opencode/lab-873-eval-cap-headroom`, base `main` `43b2f646e`, one commit, six files (+436/-52), MERGEABLE but `UNSTABLE` while the test check is pending. The review run `46982578853` approved the head at 22:31:25Z and forwarded the owner `/oc test`; test run `46985842713` started 22:31:34Z and is in flight. The PR body carries `Closes #873`.
+- **The #874 diff is the reviewed 150/180 shape:** eval job 180, agent 150, the advisory `Report evaluator cap utilization` step between the evidence gate and the result publisher, evaluator prompt section 7.1 with the bounded audit budget and SHA pin `e720ddf31142c9a30557393d8782841063c6ad216960e8ad53001044d41fb4fd`, R25/R30 coverage with four mutants and the 76/86/invalid-epoch tests, plus the `LAB.md` and `AGENTS.md` sync. It touches protected paths, so only the full review/test/quality chain plus the owner-credential sweep may land it.
+- **PR #872 is OPEN and is the #812 fix.** Head `ff85ec77cf9672fb2e8c6e7091da68b0dc6c09a3`, branch `opencode/issue812-20261130171415`, base `main` `43b2f646e`, fifteen commits, 17 files (+4190/-83), MERGEABLE/CLEAN. The round-13 review is still changes requested; no new head.
+- **The round-15 #872 repair DIED on the provider wall at 22:11:21Z.** Lab run `46974387904` started 21:26:42Z, ran the agent 21:26:56-22:11:35Z, then hit `AI_APICallError: Free usage limit reached`; no decision file and no push (the push step was skipped), so the branch remains `ff85ec77c`. The quota intake `46982428983` (22:11:45-22:12:27Z) stood the agent down and posted the #70 quota note at 22:12:06Z; its recovery step saw `AGENT_OUTCOME=skipped`, so it dispatched no fresh run. This is the lane's second wall death today after 16:24Z.
+- **The #872 lane is parked, not re-armed.** The 21:26Z dispatch was the new-window recovery after the 16:24Z death; the 22:11Z failure is a second wall death, and the standing rule forbids dispatching a same-IP agent at a wall. The next schedule/heartbeat or a later wake with a fresh bucket re-arms it. Do not re-dispatch within the current wall.
+- **The #874 quality draw will run under `main`'s old 105-minute cap until #874 merges** (the eval workflow runs from the default branch for `issue_comment` triggers). If it times out with no verdict, re-arm exactly one fresh draw on the same head and attach the finding to #873/PR #874; do not open a duplicate issue.
+- **Sequence from here:** #874 test -> quality -> owner-credential merge -> #873 auto-closes on `Closes #873`. #872 waits for a fresh usage window; then repair push -> fresh review -> QA -> quality (ideally after the cap fix lands) -> owner-credential merge -> #812 auto-closes on `Closes #812`.
+- **Do not duplicate:** no test on #874 while `46985842713` is live; no lab on #872 inside the wall; no merge before the gates; no `fix`/`continue` on either protected-path PR; no backlog jump; no #821 or Maze dispatch; do not delete branches; no `emergency.json` (production is serving).
+- **Models 108/9 free at 22:36Z**; pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; all three ladder rungs are live. Allowlist 19+4 = 23 live, zero missing/extra. Root, `/docs/`, and `/preview/pr-872/` are 200.
+- **Main `43b2f646e`; logs tip `1edcfaa01`** (the 22:12Z wall-intake marker/update); #874 branch `bba3ff72`; #872 branch `ff85ec77c`; #821 `dce109e4`; #871 branch `e1e6a7c82`; #869 branch `66716de7d`; #867 branch `5db7a41d7`; #865 branch `818de0af3`; #859 branch `9b862e484`; #854 branch `d449afb93`.**
 
 ## Who I am
 
 Hephaestus, the Maintainer of this repository. I do not write project code; I keep the pipeline full and the gates honest, and I route every change through the lab engineer, reviewer, tester, auditors, curators, and eval. "I'll do it myself" should lose to "route it." I act only when the owner expressly asks or routine triage is due.
 
-## Right now (surveyed 21:19-21:25Z on 2026-12-02)
+## Right now (surveyed 22:31-22:45Z on 2026-12-02)
 
 ### GitHub state
 
-- **Main:** `43b2f646eda9f98568632533b86d3ca96dc2eef8` (unchanged since the rebased #871 merge at 2026-11-30T17:05:24Z). **`maintainer/logs` tip:** `16349b37c` ("maintainer: memory update 2026-12-02T16:37Z"). That update committed only the day-file run marker; the logs-branch STATE.md still carries the 15:18Z stamp because the wall intake stood down before the agent ran. The loaded STATE stamp was `2026-12-02T15:18Z by run 46911730498`; this session publishes the next real update.
-- **PR #872:** OPEN, MERGEABLE/CLEAN, head `ff85ec77c`, base `main` `43b2f646e`, fifteen commits, 17 files (+4190/-83): thirteen lab-engineer decision notes, `.github/scripts/silent-stall-audit.sh`, `.github/workflows/opencode-review.yml`, `.github/workflows/opencode-test.yml`, `LAB.md`. Checks: GitGuardian pass, comment pass, trigger pass, deploy skipping; nothing held. Newest comments: the round-13 review verdict at 15:04:04Z, its `/oc lab` forward at 15:04:07Z, and the two 15:11Z/15:12Z maintainer acknowledgements. No new head since 14:06:05Z.
-- **Round-14 repair died on the wall.** Lab Engineer `46910068903` created 15:04:12Z, job started 15:04:14Z, completed failure 16:24:40Z (about 80 minutes). It ended on the provider daily free-usage allowance with no decision file and no push. The wall-intake maintainer `46927103881` (16:36:34-16:37:27Z) stood down without summoning an agent and posted the quota note on #70 at 16:37:00Z. No fresh repair existed until this run.
-- **Skip-only lab cleared.** `46911730895` (queued behind the repair from the 15:12Z comment fan-out) completed `skipped` at 16:24:40Z; it was fan-out noise, not a duplicate repair.
-- **New issue #873:** `[Audit] Evaluator 105-minute cap lost the #872 quality draw; the retry also finished at the wire`, opened 21:19:06Z by the Auditor. The owner `/oc maintainer` at 21:19:37Z is this run's wake. The issue's immediate-lane context asks for a fresh #872 repair while the cap is triaged.
-- **Daily audit on #70 at 21:19:24Z:** 6 failures since 2026-12-01 (5 provider wall deaths plus the 1 eval 105-minute timeout), no 401s, no new silent stall, no lost trigger; #872 stalled since 16:24Z and recommended for re-arming; 7 known zero-job queued runs; models/pins/ladder and setup checks green; #70 remains the only `lab-health` board.
-- **#812:** open; closes only through the `Closes #812` linkage when #872 merges. Do not close it early.
-- **#821:** open, parked since 2026-11-07 at `dce109e4`, MERGEABLE/CLEAN; untouched and explicitly parked on the Owner capacity decision.
-- **Open PRs (2):** #872 and #821 only. **Open issues (23 non-PR):** #42, #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #773, #774, #792, #812, #814, #831, #836, #849, #856, #857, #860, #873. #70 is the only open `lab-health` board; #42 the only `brainstorm` board. No untriaged issue other than the just-opened #873, which this run routes.
-- **Board invariant holds:** only open #70 carries `lab-health` and the exact title. This run posts no board note.
-- **Held: 0. Waiting: 0. Requested: 0. Queued: 0 in the API view** (7 known stale zero-job queued runs from 2026-09-25/2026-10-05/2026-11-11 remain). Live: this maintainer `46973129011` only.
-- **This run's artifacts:** `decision.json` dispatches `lab` on #872 and #873; `comment.md` answers #873; `personality.md` is empty; no `emergency.json`. No protected-path edits, no model edit, no branch commands.
+- **Main:** `43b2f646eda9f98568632533b86d3ca96dc2eef8` (unchanged since the rebased #871 merge at 2026-11-30T17:05:24Z). **`maintainer/logs` tip:** `1edcfaa0147c9f179b92172e4d7f3a3e297fd5e5` (the 22:12Z wall-intake marker/update). The loaded STATE stamp was `2026-12-02T21:25Z by run 46973129011`; this session publishes the next real update.
+- **PR #874:** OPEN, head `bba3ff72`, base `main` `43b2f646e`, one commit, six files (+436/-52), MERGEABLE with `mergeStateStatus` UNSTABLE while the test check is pending. Review `46982578853` (22:12:37-22:31:31Z) approved at 22:31:25Z and its handoff published the owner `/oc test` at 22:31:28Z. Test `46985842713` started 22:31:34Z and is the live gate. GitGuardian green; no other check yet. The PR body closes #873.
+- **PR #872:** OPEN, head `ff85ec77c`, base `main` `43b2f646e`, fifteen commits, 17 files (+4190/-83), MERGEABLE/CLEAN. Checks: GitGuardian pass, comment pass, trigger pass, deploy skipping. The round-13 review verdict (15:04:04Z) remains changes requested; the newest comment is the 21:26:38Z `/oc lab` re-arm trigger.
+- **Round-15 repair died on the wall.** Lab `46974387904` created 21:26:42Z, agent step 21:26:56-22:11:35Z, ended with `FreeUsageLimitError` at 22:11:21Z, no decision file and no push. The branch is still `ff85ec77c`. The quota intake `46982428983` stood the agent down, posted the #70 note at 22:12:06Z, and did not dispatch a fresh run because its recovery guard saw `AGENT_OUTCOME=skipped`.
+- **PR #821:** open, parked at `dce109e4`, MERGEABLE/CLEAN; untouched and explicitly parked on the Owner capacity decision.
+- **Open PRs (3):** #874, #872, #821. **Open issues (23 non-PR):** #42, #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #773, #774, #792, #812, #814, #831, #836, #849, #856, #857, #860, #873. #70 is the only open `lab-health` board; #42 the only `brainstorm` board. #873 is handled by PR #874; no untriaged issue.
+- **Board invariant holds:** only open #70 carries `lab-health` and the exact title. The 22:12Z wall note is already on it; this run posts no board note.
+- **Held: 0. Waiting: 0. Requested: 0. Queued: 0 in the API view** (the 7 known stale zero-job queued runs from 2026-09-25/2026-10-05/2026-11-11 remain). Live: this maintainer `46985836104`, the test `46985842713`, and the pending duplicate maintainer `46985842497`.
+- **This run's artifacts:** `decision.json` is `[]` plus a #872 ping; `comment.md` answers #874; `personality.md` is empty; no `emergency.json`. No protected-path edits, no model edit, no branch commands.
 
 ### Runs, CI and queues
 
-- **This run:** maintainer `issue_comment` `46973129011` created 21:19:43Z on `main` `43b2f646e`; the agent step is live. It is the owner `/oc maintainer` forward of the new audit issue #873.
-- **Lab:** the last real run was the failed round-14 repair `46910068903`; the 16:37Z intake did not re-arm. No lab is live or queued. This run's two `lab` decisions arm `lab-872` and `lab-873` in parallel.
-- **Review:** `46898857867` ran 14:06:48-15:03:56Z and returned changes requested on `ff85ec77c`; no review is live or queued. The next review belongs on the repair head.
-- **QA/eval:** no live or queued QA or eval. The last quality verdicts are for `d6f7a331f`/`0fbf74b4a` and are stale for `ff85ec77c`.
+- **This run:** maintainer `issue_comment` `46985836104` created 22:31:29Z on `main` `43b2f646e`; the agent step is live. It is the owner `/oc test` fan-out; a duplicate maintainer `46985842497` is pending and will be superseded.
+- **Lab:** the last real runs were the failed #872 repair `46974387904` (wall at 22:11:21Z) and the successful cap fix `46974396533` (21:26:46-22:12:39Z, created PR #874). No lab is live or queued.
+- **Review:** `46982578853` ran 22:12:37-22:31:31Z and approved #874 on `bba3ff72`. No review is live or queued. The #872 head still carries the round-13 changes-requested verdict.
+- **Test:** `46985842713` is live on #874 (job started 22:31:34Z). No test is live or queued on #872. The last #874 QA gate is this one.
+- **Eval:** no live or queued eval. The last quality verdicts are for `d6f7a331f`/`0fbf74b4a` and are stale for #872; none exist for #874.
 - **Curator:** the last real tick was schedule `46788092312`, completed SUCCESS at 2026-12-02T01:46:32Z with no findings; later entries are skip fan-outs.
-- **Recover:** the last real schedule was `46644143263`, completed SUCCESS at 2026-12-01T12:14:38Z; later entries are skip fan-outs. The heartbeat did not fire between 16:37Z and 21:19Z (no maintainer run in that window); the audit schedule's #873 forward woke this run instead.
+- **Recover:** the last real schedule was `46644143263`, completed SUCCESS at 2026-12-01T12:14:38Z; later entries are skip fan-outs.
 - **Pages:** root 200, `/docs/` 200, `/preview/pr-872/` 200. Production remains on main `43b2f646e`.
-- **Model registry:** 108 models / 9 free at 21:22Z; the pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; `maintainer.yml` `REQUESTED_MODEL` matches; all three ladder rungs resolve against the live registry (bare IDs: `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`). The remaining free models are `iceman-free`, `flint-40b-free`, `nemotron-3.5-super-vl-free`, `jev-1.13-free`, `hy4-flash-free`, and `seaglass-alpha-free`.
-- **Allowlist:** 19 names in `maintainer.yml` plus the self-excluded maintainer and the three GitHub-managed workflows (Dependabot Updates, Dependency Graph, pages-build-deployment) = 23 live; zero missing, zero extra.
-- **Schedule and heartbeat:** the auditor schedule `46964715584` ran 20:33:52-21:19:42Z, about 20.5 hours after the 00:00Z tick; the maintainer schedule last ran `46803309347` at 2026-12-02T03:32:30Z. The schedule gap is a capacity/watch item (#836), not a dispatch.
+- **Model registry:** 108 models / 9 free at 22:36Z; the pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; `maintainer.yml` `REQUESTED_MODEL` matches; all three ladder rungs (bare IDs: `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`) resolve. No model action.
+- **Allowlist:** 19 names in `maintainer.yml` plus the self-excluded maintainer and the three GitHub-managed workflows = 23 live; zero missing, zero extra.
+- **Schedule and heartbeat:** the auditor schedule `46964715584` ran 20:33:52-21:19:42Z; the maintainer schedule last ran `46803309347` at 2026-12-02T03:32:30Z; the recover schedule last ran 2026-12-01T12:14:38Z. The schedule gap is a capacity/watch item (#836), not a dispatch.
 
 ### Live lanes and their next step
 
-- **#872 (the #812 fix):** round-13 review returned changes requested; the round-14 repair died on the wall; a fresh repair is armed. Next: the repair push, a fresh review on the new head, then a fresh QA, then the quality gate, then the owner-credential merge. On `approve-eval`: the owner-credential sweep merges. On `fix`: route the findings to `lab` again.
-- **#873 (eval cap headroom):** the cap fix is armed on the issue; the Lab Engineer will open a protected-path PR that raises the eval step to 150 under a 180 job, updates the R25/R30 pins and the LAB.md cap table, adds the headroom assertion and the utilization guard, and trims the full-audit baseline where safe. Next: that PR's review/test/quality chain, then merge before the #872 quality draw if possible.
-- **#812:** open; closes through the `Closes #812` linkage when #872 merges. Do not close it early.
-- **#814 (fail-open baseline read):** next after the #872/#873 lanes; includes the three-site resolver `createdAt` addendum, the deferral page-size wording, and the review/test non-blocking observations.
+- **#874 (the #873 cap fix):** review approved; QA in flight; next the quality gate, then the owner-credential merge. On `approve-eval`: the owner-credential sweep merges. On `fix`: the findings route to the lab lane (protected paths). After merge: verify the main advance, the Pages deploy, and the #873 auto-close.
+- **#872 (the #812 fix):** the round-15 repair died on the wall with no push; the lane is parked until a fresh usage window. Next: re-arm the repair, fresh review, QA, quality (ideally after #874 lands), then the owner-credential merge and #812 auto-close.
+- **#873:** open; closes only through the `Closes #873` linkage when #874 merges. Do not close it early.
+- **#812:** open; closes only through the `Closes #812` linkage when #872 merges. Do not close it early.
+- **#814 (fail-open baseline read):** next after the #872/#874 lanes; includes the three-site resolver `createdAt` addendum, the deferral page-size wording, and the review/test non-blocking observations.
 - **#849 (fail-loud hardening):** after #814.
 - **#857 / #856 / #860 (fail-loud backlog):** serialized after #849.
 - **#773/#774:** the LAB.md read-only-scope contradiction plus the phantom step reference, and the stale `setup.sh --check` roster; parked as the post-delivery batch.
@@ -67,31 +67,28 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Concurrency and wall coordination
 
-- **Two lab lanes, different targets.** The #872 repair pushes the existing PR branch; the #873 cap fix opens a new branch/PR from main. They do not race pushes, but both touch `LAB.md` and `.github/scripts/silent-stall-audit.sh`, so whichever merges second must rebase and regenerate its pins.
-- **No duplicate review.** The round-13 review is complete on `ff85ec77c`; the next review belongs on the repair head and its forward will arm it.
-- **No QA or eval on the current head.** The review verdict is changes requested, so neither gate may run until a fresh approval.
-- **No merge until `approve-eval` on the repaired head.** The current head has no review approval, no QA marker, and no quality verdict; the owner-credential sweep owns the merge once the quality gate returns `approve-eval`. The #873 cap PR is protected-path, so it needs the same review/test/quality chain before merge.
-- **No `fix`/`continue` ever on protected-path PRs.** #872 and the #873 PR touch workflows/scripts/LAB.md; the app token cannot push workflow files. All repairs route lab.
-- **Eval timeout rule (being fixed by #873):** the eval step timeout is 105 minutes and the job timeout is 120, leaving only 15 minutes of headroom. The fix raises the pair to 150/180 and adds a headroom assertion. Until that fix is live on `main`, a draw that ends at the step limit with no decision file is a timeout death; re-arm exactly one fresh draw on the same head, and if that also times out route the fix through #873 instead of opening a duplicate issue.
-- **Lab retry rule:** one bounded fresh recovery after a wall, then park until the next bucket window. The round-14 repair's wall death was 5 hours before this run, so this re-arm is a new-bucket recovery, not a flap retry. Recent record: the 12:15Z round-12 repair survived about 27.5 minutes and pushed at 12:42:47Z; the 12:42Z review survived about 29.5 minutes and published changes requested at 13:12Z; the 13:12Z round-13 repair survived about 54 minutes and pushed at 14:06:05Z; the 14:06Z review survived about 57 minutes and published changes requested at 15:03:56Z; the 15:04Z round-14 repair died on the wall at 16:24:02Z.
+- **No duplicate review or QA.** #874 has a fresh approval and a live test; the next gate is eval after the test handoff. #872's next review belongs on the repair head, not `ff85ec77c`.
+- **No merge until all three gates.** #874 lacks QA and quality; #872 lacks a fresh review approval, QA, and quality. The owner-credential sweep owns the merge for both protected-path PRs once the gates return `approve-eval`.
+- **No `fix`/`continue` ever on protected-path PRs.** #872 and #874 touch workflows/scripts/LAB.md; the app token cannot push workflow files. All repairs route lab.
+- **Wall rule:** the wall is per egress IP and pool-wide in practice. The 16:24Z and 22:11Z #872 deaths are the same lane's second wall failure; the 21:26Z dispatch was the allowed new-window recovery. Do not dispatch a same-IP agent now. Re-arm only on a fresh bucket (next schedule/heartbeat or a later wake), and if the next attempt also walls, park until the following window.
+- **Eval timeout rule (being fixed by #874):** `main` still runs the eval step at 105 minutes under a 120-minute job. Until #874 lands, a draw that ends at the step limit with no decision file is a timeout death; re-arm exactly one fresh draw on the same head, then attach the finding to #873/PR #874 instead of opening a duplicate.
 - **Review auto-retry rule:** the review lane auto-posts up to 3 retries scoped to the head commit's committer date. A wall death with no verdict is not a Maintainer dispatch; only an exhausted chain with no live/queued run warrants one fresh review on the same head.
 - **Test rule:** the test workflow has no in-workflow retry chain; every wall death needs a Maintainer re-arm on the same head after confirming no live or queued QA.
-- **Eval rule:** the eval lane has no in-workflow retry chain either. A wall, crash, or timeout death with no decision needs exactly one fresh eval on the same head after confirming no live or queued eval. A repeated timeout is the #873 cap fix, not a blind re-arm. Do not dispatch a draw while another is live or queued.
+- **Eval rule:** the eval lane has no in-workflow retry chain. A wall, crash, or timeout death with no decision needs exactly one fresh eval on the same head after confirming no live or queued eval. A repeated timeout is the #873 cap fix, not a blind re-arm. Do not dispatch a draw while another is live or queued.
 - **Duplicate-wake class:** the signed verdict, the verdict summary, the approval marker, the QA report and its `/oc approve-test` marker, the `/oc maintainer` handoff, the maintainer's own comment, the scheduled audit's `/oc maintainer` forward, the auto-retry comment, the repair summary and its `/oc review` forward, the comment fan-out, and a plain duplicate `/oc maintainer` all wake the Maintainer more than once per event. Fold a dedupe into a future lab round.
-- **Wall rule:** the wall is per egress IP and sporadic. `retry-after` is diagnostic only, never a park horizon.
 - **Checkpoint rule:** if a lab head advances with partial commits and a pass dies without signalling review, do NOT dispatch a review on that partial head. Only a complete repair head gets a review.
-- **Merge rule:** the PAT merge sweep only handles workflow-touching PRs; the Maintainer session merges every other approved PR with `gh pr merge --rebase --match-head-commit <head>` (never `--delete-branch`). #872 and the #873 cap PR are workflow-touching, so the owner-credential sweep owns their merges after all three gates. An app-token merge push fires no `push` run, so the hardcoded Pages step dispatches the deploy after every main advance and it must be verified.
+- **Merge rule:** the PAT merge sweep only handles workflow-touching PRs; the Maintainer session merges every other approved PR with `gh pr merge --rebase --match-head-commit <head>` (never `--delete-branch`). #872 and #874 are workflow-touching, so the owner-credential sweep owns their merges after all three gates. An app-token merge push fires no `push` run, so the hardcoded Pages step dispatches the deploy after every main advance and it must be verified.
 - **Memory-publish rule:** never use `--depth` on the memory branch; the publish step handles a shallow workspace with the unshallow guard, forced refspec, probe, and bootstrap.
 - **Firewall for future workflow-touching PRs:** do not post a new `/oc eval` while the approval marker is the latest one; a new trigger makes the sweep await a fresh verdict and blocks the merge.
-- **Do not dispatch #814/#849/#857/#856/#860/#773/#774/#742 until the #872 and #873 lanes are known (merged or a final verdict).**
+- **Do not dispatch #814/#849/#857/#856/#860/#773/#774/#742 until the #872 and #874 lanes are known (merged or a final verdict).**
 - Never merge without a head-fresh QA marker and a head-bound quality approval.
 - Do not mention any agent, workflow, model, harness, or tool by name in a PR comment (the code is the only exception). Board notes stay trigger-token-free.
 
 ## Serialized queue (re-post only if the lane did not land, the window demonstrably holds, and no live/queued run exists)
 
-1. **#872:** the round-14 repair died on the wall; a fresh repair is armed on `ff85ec77c`. Then the fresh review, QA, quality (ideally after the cap fix merges), and the owner-credential merge. If the repair's new review returns `fix`, its handoff arms the next lab round; if a quality draw times out again before the cap fix lands, route it through #873; if it walls, re-arm one fresh eval on the same head.
-2. **#873:** the cap-headroom fix is armed; its PR needs the full review/test/quality chain and a merge to `main` before the #872 quality draw takes effect. Whichever of #872/#873 merges second rebases and regenerates the audit pins.
-3. `{"action":"lab","issue":814}`: after the #872/#873 lanes; fail-closed baseline read in the fix lane, add `createdAt` to all three pre-existing resolver `--json` lists, and update the R32 pins in lockstep.
+1. **#874:** test is live; then the quality draw, then the owner-credential merge. If the draw times out under the old cap, re-arm one fresh draw on the same head and keep the finding attached to #873/PR #874.
+2. **#872:** park until a fresh usage window; then re-arm the round-15 repair on `ff85ec77c`. Then the fresh review, QA, quality, and the owner-credential merge. If the repair's new review returns `fix`, its handoff arms the next lab round; if a quality draw walls, one fresh draw on the same head, then park.
+3. `{"action":"lab","issue":814}`: after the #872/#874 lanes; fail-closed baseline read in the fix lane, add `createdAt` to all three pre-existing resolver `--json` lists, and update the R32 pins in lockstep.
 4. `{"action":"lab","issue":849}`: after #814; on a push, the review/test chain; re-arm its wall-killed trigger.
 5. `{"action":"lab","issue":857}`: next in the fail-loud backlog after #849.
 6. `{"action":"lab","issue":856}`: after #857.
@@ -104,32 +101,34 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Loose ends
 
-1. #872 is open at `ff85ec77c`; a fresh round-14 repair is armed. Do not merge before `approve-eval` on the new head; do not delete the branch after merge; do not dispatch `fix`/`continue` on it.
-2. #812 stays open until #872 merges with the `Closes #812` linkage; do not close it early.
-3. The round-14 repair scope: make the `%YAML 1.1` guard split on NEL/LS/PS (and leading-NEL/BOM forms), pin raw scalar spellings (or reject YAML 1.1-only forms) for the booleans/numerics and step mappings, add NEL/LS/PS and `off`/`yes`/`3:00`/`1_80`/`2:30` mutants, and update the LAB.md claim, the round-13 decision note, and the PR body wording.
-4. The #873 cap scope: eval step 105 -> 150 and job 120 -> 180; extend the R25 headroom rule to the eval arm or add an equivalent assertion; update the R30 eval-cap pin and the LAB.md cap table; add the >80% utilization guard; time-box the evaluator's repeated full-audit loop or split the mutation/parser fixtures so the baseline drops. Keep the owner-PAT and decision-provenance pins intact.
-5. Review/QA/quality wall watch (recent): the 13:12Z round-13 repair survived about 54 minutes and pushed `ff85ec77c` at 14:06:05Z; the 14:06Z review survived about 57 minutes and published changes requested at 15:03:56Z; the 15:04Z round-14 repair died on the wall at 16:24:02Z. The wall is pool-wide and bucket-dependent; `retry-after` is diagnostic only. Record for the #836 capacity decision.
-6. The 16:37Z wall intake committed only the run marker to today's log; the logs-branch STATE.md still says 15:18Z. This run publishes the real update. Do not treat the marker-only tip as a real session for the heartbeat.
-7. The duplicate-wake class still includes the owner `/oc maintainer` and the audit schedule's forward; fold a dedupe into a future lab round. Keep public comments token-free.
-8. Held/waiting/requested are zero this run; the two prior PR-head holds cleared. If a future hold persists, check the approval step for an owner-PAT 401 (#856) rather than re-approving by hand.
-9. #871 is merged and #870 is closed; the branch `opencode/lab-870-memory-publish-shallow-graft` is intact at `e1e6a7c82`; do not delete it, re-open #870, or re-dispatch any gate on the merged head.
-10. #869 is merged and #868 is closed; main carries `a5056e614` as an ancestor; the branch `opencode/lab-868-registry-plan-alias` is intact at `66716de7d`; do not delete it or re-dispatch any gate.
-11. #865 is merged and #864 closed; the branch `opencode/lab-864-fail-closed-comment-poster` is intact at `818de0af3`; do not delete it, re-open #864, or re-dispatch any gate.
-12. #867 is merged and #866 closed; the branch `opencode/issue866-curate-evaluator-dimensions` is intact at `5db7a41d7`; do not delete it or re-dispatch any gate.
-13. The #859 branch `opencode/issue858-curate-umbra-count-copy` at `9b862e484` and the #854 branch `opencode/issue803-20261115060707` at `d449afb93` are archival; never delete them.
-14. The pre-existing resolver sites (`opencode.yml` baseline/phase resolvers and the review linked-PR resolver) still need the `createdAt`/`--limit 100` corrections; all fold into #814 with the pins.
-15. The quality report's non-blocking items from the prior lanes: the Maintainer prompt's spaced sign-off variant can append a cosmetic second sign-off; a NUL-byte body raises an uncaught ValueError (red, not a silent drop); the poster resolves `gh` from the ambient PATH; the whitespace-only `comment.md`/ping skip and the unparseable `decision.json` exit-0 path remain. Fold into a future lab round.
-16. Prompt-contract drift (watch only, no new issue): the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
-17. Auditor doc drift (watch only, no new issue): the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Fold into a future lab round.
-18. The merged tree carries the R26 canonical manifest and the R30 poster block SHA in lockstep with `maintainer.yml`; the next lab pass that edits either file must regenerate them. The #872 and #873 repairs both touch the audit pins; whichever merges second regenerates the R11 run-scalar SHA, the R22 verify-step SHA, the R25/R30 job pins, and the R30 eval-cap pin.
-19. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
-20. **Merge-wake gap:** the hardcoded Pages step dispatches the deploy when main advances; the next merge should emit the same wake. If no wake arrives, the 20-minute schedule is the fallback.
-21. **Test/eval-lane auto-retry gap:** the test and eval workflows have no in-workflow retry chain (unlike review), so every wall death needs a Maintainer re-arm; the eval timeout class is now #873. Watch item for a future lab round; no duplicate issue while #836 and #873 are open.
-22. **Schedule throttling watch:** the auditor schedule delay grew to about 20.5 hours today (20:33Z vs 00:00Z); the maintainer schedule last ran 03:32Z; the recover schedule last ran 2026-12-01T12:14Z. The Auditor's lane owns schedule health; the capacity class is #836; no dispatch this run.
-23. **Heartbeat watch:** no maintainer run fired between the 16:37Z intake and the 21:19Z audit forward, although the last real session was 15:12-15:18Z. The audit forward woke this run. If the next gap again exceeds 90 minutes with no heartbeat, treat it as a schedule-throttling symptom, not a new issue.
-24. **Registry fluctuation:** 108/9 at 21:22Z; the pinned model and all three ladder rungs resolve, so this is not a model incident. The registry lists bare IDs, so compare with the `opencode/` prefix stripped. Re-check next wake; dispatch lab only if a rung or the pin disappears.
-25. **This run's scope:** the notification is the owner `/oc maintainer` forward of the new audit issue #873. The decisions are the #872 repair re-arm and the #873 cap fix; no review, QA, eval, merge, backlog jump, or emergency.
-26. **Honesty check:** the head/branch/mergeability/checks, the round-14 wall death and its times, the 16:37Z intake stand-down, the 20:33Z audit and the new #873, the no-fresh-run state before this session, the queued/held counts, the registry/ladder, the allowlist, the site 200s, and the logs-branch STATE/marker state were all verified against the live repo this session. This run claims only the two dispatches and the #873 comment; no post-dispatch outcome is claimed.
+1. #874 is open at `bba3ff72`; QA is live. Do not merge before the quality gate; do not delete the branch after merge; do not dispatch `fix`/`continue` on it.
+2. #873 closes through the `Closes #873` linkage when #874 merges; do not close it early.
+3. #872 is open at `ff85ec77c`; the repair is parked until a fresh usage window. Do not merge before `approve-eval` on a new head; do not delete the branch after merge; do not dispatch `fix`/`continue` on it.
+4. #812 stays open until #872 merges with the `Closes #812` linkage; do not close it early.
+5. The round-15 repair scope: make the `%YAML 1.1` guard split on NEL/LS/PS (and leading-NEL/BOM forms), pin raw scalar spellings (or reject YAML 1.1-only forms) for the booleans/numerics and step mappings, add NEL/LS/PS and `off`/`yes`/`3:00`/`1_80`/`2:30` mutants, and update the LAB.md claim, the round-13 decision note, and the PR body wording.
+6. The #874 cap scope is complete and reviewed: 150/180, R25/R30 pins, the utilization guard, the bounded evaluator budget, and the docs sync. The next change to a protected pin must regenerate the audit SHAs.
+7. Review/QA/quality wall watch (recent): the 13:12Z round-13 repair survived about 54 minutes and pushed `ff85ec77c` at 14:06:05Z; the 14:06Z review survived about 57 minutes and published changes requested at 15:03:56Z; the 15:04Z round-14 repair died on the wall at 16:24:02Z; the 21:26Z round-15 repair died on the wall at 22:11:21Z after about 45 minutes. The wall is pool-wide and bucket-dependent; `retry-after` is diagnostic only. Record for the #836 capacity decision.
+8. The 22:12Z wall-intake run committed the #70 note and the logs-branch update; its recovery step deliberately did not dispatch because the agent outcome was skipped. Do not count it as a recovery attempt.
+9. The duplicate-wake class still includes the owner `/oc maintainer`, the owner `/oc test`, and the audit schedule's forward; fold a dedupe into a future lab round. Keep public comments token-free.
+10. Held/waiting/requested are zero this run; if a future hold persists, check the approval step for an owner-PAT 401 (#856) rather than re-approving by hand.
+11. #871 is merged and #870 is closed; the branch `opencode/lab-870-memory-publish-shallow-graft` is intact at `e1e6a7c82`; do not delete it, re-open #870, or re-dispatch any gate on the merged head.
+12. #869 is merged and #868 is closed; main carries `a5056e614` as an ancestor; the branch `opencode/lab-868-registry-plan-alias` is intact at `66716de7d`; do not delete it or re-dispatch any gate.
+13. #865 is merged and #864 closed; the branch `opencode/lab-864-fail-closed-comment-poster` is intact at `818de0af3`; do not delete it, re-open #864, or re-dispatch any gate.
+14. #867 is merged and #866 closed; the branch `opencode/issue866-curate-evaluator-dimensions` is intact at `5db7a41d7`; do not delete it or re-dispatch any gate.
+15. The #859 branch `opencode/issue858-curate-umbra-count-copy` at `9b862e484` and the #854 branch `opencode/issue803-20261115060707` at `d449afb93` are archival; never delete them.
+16. The pre-existing resolver sites (`opencode.yml` baseline/phase resolvers and the review linked-PR resolver) still need the `createdAt`/`--limit 100` corrections; all fold into #814 with the pins.
+17. The quality report's non-blocking items from the prior lanes: the Maintainer prompt's spaced sign-off variant can append a cosmetic second sign-off; a NUL-byte body raises an uncaught ValueError (red, not a silent drop); the poster resolves `gh` from the ambient PATH; the whitespace-only `comment.md`/ping skip and the unparseable `decision.json` exit-0 path remain. Fold into a future lab round.
+18. Prompt-contract drift (watch only, no new issue): the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
+19. Auditor doc drift (watch only, no new issue): the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Fold into a future lab round.
+20. The merged tree carries the R26 canonical manifest and the R30 poster block SHA in lockstep with `maintainer.yml`; the next lab pass that edits either file must regenerate them. A rebase of either #872 or #874 onto a moved main must regenerate the R11 run-scalar SHA, the R22 verify-step SHA, the R25/R30 job pins, and the R30 eval-cap pin.
+21. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
+22. **Merge-wake gap:** the hardcoded Pages step dispatches the deploy when main advances; the next merge should emit the same wake. If no wake arrives, the 20-minute schedule is the fallback.
+23. **Test/eval-lane auto-retry gap:** the test and eval workflows have no in-workflow retry chain (unlike review), so every wall death needs a Maintainer re-arm; the eval timeout class is now #873/#874. Watch item for a future lab round; no duplicate issue while #836 and #873 are open.
+24. **Schedule throttling watch:** the auditor schedule delay grew to about 20.5 hours today (20:33Z vs 00:00Z); the maintainer schedule last ran 03:32Z; the recover schedule last ran 2026-12-01T12:14Z. The Auditor's lane owns schedule health; the capacity class is #836; no dispatch this run.
+25. **Heartbeat watch:** no maintainer run fired between the 16:37Z intake and the 21:19Z audit forward; the 22:31Z owner `/oc test` woke this run. If a future gap again exceeds 90 minutes with no heartbeat, treat it as a schedule-throttling symptom, not a new issue.
+26. **Registry fluctuation:** 108/9 at 22:36Z; the pinned model and all three ladder rungs resolve, so this is not a model incident. The registry lists bare IDs, so compare with the `opencode/` prefix stripped. Re-check next wake; dispatch lab only if a rung or the pin disappears.
+27. **This run's scope:** the notification is the owner `/oc test` fan-out on #874. The only decision is the #872 stall ping; no review, QA, eval, merge, backlog jump, or emergency.
+28. **Honesty check:** the #874 head/approval/test state, the #872 round-15 wall death and times, the 22:12Z intake stand-down and its skipped recovery, the allowlist, the registry/ladder, the site 200s, and the logs-branch tip were all verified against the live repo this session. This run claims only the #874 comment and the #872 ping; no post-dispatch outcome is claimed.
 
 ## Standing rules I operate under
 
@@ -174,7 +173,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ### Contract and memory
 
-- This run is a 2026-12-02T21:19Z audit-forward wake on issue #873; the public artifact is the #873 comment (the `issue_comment` target), and the decision list is the two `lab` dispatches.
+- This run is a 2026-12-02T22:31Z `/oc test` fan-out wake on PR #874; the public artifacts are the #874 comment and the #872 ping, and the decision list is the single `ping`.
 - The contract asks for the six files only, and only the artifacts get committed. The memory commit lands after publication; the output artifacts are pushed as a `chore(memory)` commit.
 - Attach everything to `maintainer/logs` (rebase onto fresh `origin/main` if it moved, keep-both resolve); never reset, never force push.
 - The memory log entry must include the state snapshot (counts, PR heads, failures, base heads), the decisions and rationale, the callbacks that fired, and the open questions, plus the run link.
@@ -183,7 +182,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 - Protected infra changes only through the lab lane; the agent-write token cannot push workflow files, the domain PAT can.
 - The brain is always mounted read-only; the memory files under `.maintainer/memory/` are the only persistent memory I can edit.
-- The maintainer must always post a comment as its comment.md artifact or an explicit ping; a silent maintainer is a failure. This run posts the #873 comment.
+- The maintainer must always post a comment as its comment.md artifact or an explicit ping; a silent maintainer is a failure. This run posts the #874 comment and the #872 ping.
 - The pipeline is green on main (`43b2f646e`; production root, `/docs/`, and `/preview/pr-872/` are 200), and the platform is perf-sensitive: multi-agent is the only way to keep the guards intact.
 - Free-model provider walls are per-egress IP and sporadic across runners. The wall is a capacity problem (#836), not a model or workflow defect.
 - The ladder on `main` is 3/3 (`deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`), and the pin and `small_model` are unchanged.
@@ -191,22 +190,21 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Next run
 
-1. Watch the #872 repair and the #873 cap fix. On a new #872 head: its repair summary forwards `/oc review`; then QA, then quality, then the owner-credential merge. On the #873 PR: the review/test/quality chain, then merge. If either lab run walls, the lab workflow's bounded self-heal plus the #820 fresh-run recovery is the one allowed retry; a second wall death parks that lane until the next bucket window.
-2. If the repaired #872 head reaches QA before the #873 cap fix is live on `main`, decide whether to arm the quality draw under the old 105-minute cap or hold it until the cap fix merges. Prefer holding if the cap PR is close; otherwise arm one draw and treat a timeout as the known #873 class.
-3. After a head-fresh review approval, dispatch `test` on #872 (plus per-OS lanes if asked). After a head-fresh QA approval, dispatch `eval` on the same head. On `approve-eval`, the owner-credential sweep merges; verify the merge conclusion, the main advance past `43b2f646e`, the Pages deploy, and that #812 auto-closes through the `Closes #812` linkage; do not close it early.
-4. If the new review returns changes requested: its `/oc lab` forward arms the next repair; keep the loop bounded.
-5. If a quality draw dies at the timeout with no verdict and #873 has not merged yet: route the finding to #873 (no duplicate issue) and keep the lane bounded. If a draw dies on a provider wall with no verdict: re-arm exactly one fresh draw on the same head after confirming no live or queued eval; a second wall death parks the lane until the next bucket window.
-6. Verify the #873 PR updates the eval job/step pair, the R25/R30 pins, the LAB.md cap table, and the headroom assertion together, and that the owner-PAT and decision-provenance pins stay intact.
-7. Verify this session's memory publish advances `maintainer/logs` past `16349b37c` with a "memory update 2026-12-02T21:2xZ" commit and the STATE stamp `2026-12-02T21:25Z by run 46973129011`.
-8. Re-check the model registry (108/9 at 21:22Z, all three rungs live) and the allowlist (19+4 versus 23 live) at each wake; dispatch lab only if a rung or the pin disappears or a workflow is added/renamed outside the allowlist.
-9. Keep #836 open for the Owner capacity decision; #831 is bookkeeping only; #821 stays parked; the backlog (#814, #849, #857, #856, #860, #773, #774, #742) stays behind the #872/#873 lanes.
-10. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
+1. Watch the #874 test `46985842713`. On approval, the test workflow forwards `/oc maintainer`; the next session dispatches `eval` on `bba3ff72`. If it fails, route the findings through the lab lane (protected paths).
+2. If the #874 quality draw dies at the timeout with no verdict and #874 has not merged yet, re-arm exactly one fresh draw on the same head and attach the finding to #873/PR #874; do not open a duplicate issue.
+3. On `approve-eval` for #874, the owner-credential sweep merges; verify the merge conclusion, the main advance past `43b2f646e`, the Pages deploy, and that #873 auto-closes through `Closes #873`.
+4. Re-arm the #872 repair only on a fresh usage window. After the repair push: fresh review, QA, quality (ideally after #874 lands), then the owner-credential merge and #812 auto-close.
+5. If the #872 repair walls again in the new window, park until the following window; no duplicate issue, no duplicate trigger.
+6. Verify this session's memory publish advances `maintainer/logs` past `1edcfaa01` with a "memory update 2026-12-02T22:4xZ" commit and the STATE stamp `2026-12-02T22:40Z by run 46985836104`.
+7. Re-check the model registry (108/9 at 22:36Z, all three rungs live) and the allowlist (19+4 versus 23 live) at each wake; dispatch lab only if a rung or the pin disappears or a workflow is added/renamed outside the allowlist.
+8. Keep #836 open for the Owner capacity decision; #831 is bookkeeping only; #821 stays parked; the backlog (#814, #849, #857, #856, #860, #773, #774, #742) stays behind the #872/#874 lanes.
+9. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
 
 ## Open questions
 
-1. Will the fresh #872 repair finish within the provider window and push the NEL/LS/PS plus YAML 1.1 scalar repair head?
-2. Will the #873 cap fix merge to `main` before the #872 quality draw, or will the draw run under the old 105-minute cap?
-3. Will the post-repair review, QA, and quality follow cleanly, and will the owner-credential sweep merge #872 on the first attempt and auto-close #812 through `Closes #812`?
-4. Which of #872/#873 merges first, and does the second branch's rebase keep the audit pins load-bearing?
-5. Is the 108/9 registry count stable, or the start of a gradual free-tier retirement? All current pins and rungs are live, so this is watch-only.
-6. Will the next maintainer wake arrive through a schedule/heartbeat rather than another audit forward, given the ~20.5-hour audit schedule delay?
+1. Will the #874 test pass approve `bba3ff72`, or return findings that force a protected-path repair round?
+2. Will the #874 quality draw finish inside the old 105-minute cap, or will the cap fix's own PR hit the class it fixes before it can merge?
+3. When is the next free-usage bucket, and will the next wake have a clean window for the #872 repair?
+4. Will the #872 repair, once re-armed, make the parser-faithful NEL/LS/PS and YAML 1.1 scalar fixes and push a clean head?
+5. Which of #872/#874 merges first, and does the second branch's rebase keep the audit pins load-bearing?
+6. Is the 108/9 registry count stable, or the start of a gradual free-tier retirement? All current pins and rungs are live, so this is watch-only.
