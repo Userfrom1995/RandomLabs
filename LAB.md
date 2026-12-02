@@ -2301,7 +2301,9 @@ the shallow restore and forced refspec that must fail the same fixture.
   a crash never burns an entire cron cycle silently. Dispatch inputs reach PAT-backed shell steps only as env data,
   and a crashed lab run never strips or pushes its branch. R11 also pins the
   lab workflow's exact name, singleton job set, and concurrency map plus the
-  lab arm's exact `issue_comment`/`workflow_dispatch` trigger map, workflow
+  lab arm's literal `on` trigger key (YAML 1.1 aliases such as `On:` and
+  `true:` are rejected) and its exact `issue_comment`/`workflow_dispatch`
+  trigger map, workflow
   permissions, job gate, `runs-on`, and `timeout-minutes`, so a renamed
   workflow (which would drop the lane from the Maintainer failure-trigger
   allowlist), an extra sibling job with the lane's write token, a re-grouped
