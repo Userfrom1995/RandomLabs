@@ -49,11 +49,17 @@ jobs:
     # executing its hostile-CLI matrix at the wire, run 2 stalled on a provider
     # stream and burned the remainder silently. The evaluator is the lab's
     # heaviest verification arm (it compiles the deliverable and installs
-    # runtime dependencies before the adversarial passes), so its step budget
-    # now matches the heavy build arm's 105 minutes, and this job cap is raised
-    # in lockstep (90 -> 120): a 105-minute step under a 90-minute ceiling
-    # would still die at the wire, just later.
-    timeout-minutes: 120
+    # runtime dependencies before the adversarial passes).
+    # Issue #873: the full infrastructure audit (R1-R37 with its mutation and
+    # parser fixtures) then filled the 105-minute step budget exactly at the
+    # wire: eval run 46840318374 on PR #872 timed out with no decision file,
+    # and the replacement draw ran 105.1 minutes inside a 105.5-minute job and
+    # only landed its verdict under the cap. This is the same failure class the
+    # review arm closed in #843, so the evaluator now runs 150 minutes under a
+    # 180-minute job, leaving 30 minutes of post-agent headroom for the verify,
+    # evidence gate, utilization report, verdict post, marker, forward, and
+    # memory push.
+    timeout-minutes: 180
     steps:
       - name: Get PR info
         id: pr-info
@@ -235,6 +241,7 @@ jobs:
             exit 1
           fi
           echo "LAB_RUN_NONCE=$nonce" >> "$GITHUB_ENV"
+          echo "EVAL_AGENT_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Restore the vendored runner from the workflow commit
         run: |
@@ -270,11 +277,12 @@ jobs:
         if: steps.actor_gate.outputs.run == 'true'
         continue-on-error: true
         # Issue #650: raised 75 -> 105 (the heavy build arm's budget) so a
-        # near-complete Council pass is not killed at the wire; the job-level
-        # cap above is raised in lockstep (90 -> 120) so it cannot cut this
-        # step short, leaving the workflow's non-agent steps ~15 minutes of
-        # headroom inside the ceiling.
-        timeout-minutes: 105
+        # near-complete Council pass is not killed at the wire.
+        # Issue #873: raised 105 -> 150 because a full infrastructure audit
+        # reaches the old cap exactly at the wire. The job cap above is raised
+        # in lockstep (120 -> 180) so 30 minutes of post-agent headroom remain
+        # for the verdict chain and the cap-utilization report.
+        timeout-minutes: 150
         uses: ./.github/actions/opencode-run
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -391,6 +399,47 @@ jobs:
             exit 1
           fi
           echo "Evidence gate passed: $good non-test command(s) recorded against the deliverable."
+
+      - name: Report evaluator cap utilization
+        id: cap-utilization
+        if: always()
+        env:
+          EVAL_AGENT_CAP_MINUTES: "150"
+          PATH: /usr/bin:/bin
+        run: |
+          # Issue #873: a cap that a full audit reaches exactly at the wire is
+          # not headroom. Report the agent's share of its budget on every run
+          # and warn while the run is still green when it reaches 80 percent,
+          # so the next boundary is visible before it costs a verdict. This
+          # step is advisory: it never fails the run and never touches the
+          # decision or evidence files.
+          set -o pipefail
+          cap_minutes="${EVAL_AGENT_CAP_MINUTES:?}"
+          cap_seconds=$((cap_minutes * 60))
+          guard_seconds=$((cap_seconds * 80 / 100))
+          start="${EVAL_AGENT_START_EPOCH:-}"
+          if ! printf '%s' "$start" | grep -qE '^[0-9]+$'; then
+            echo "::warning::Evaluator cap utilization is unknown: no valid agent start epoch was recorded."
+            exit 0
+          fi
+          now=$(date +%s)
+          elapsed=$((now - start))
+          if [ "$elapsed" -lt 0 ]; then
+            elapsed=0
+          fi
+          percent=$((elapsed * 100 / cap_seconds))
+          {
+            echo "### Evaluator cap utilization"
+            echo ""
+            echo "- Agent elapsed: $((elapsed / 60))m $((elapsed % 60))s"
+            echo "- Agent cap: ${cap_minutes}m"
+            echo "- Utilization: ${percent}% (guard: 80%)"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          if [ "$elapsed" -ge "$guard_seconds" ]; then
+            echo "::warning::Evaluator agent used ${percent}% of its ${cap_minutes}-minute cap (guard: 80%). The next heavy audit on this baseline is likely to hit the wire; trim the audit workload or raise the cap in the same change instead of only moving the ceiling."
+          else
+            echo "Evaluator agent used ${percent}% of its ${cap_minutes}-minute cap (guard: 80%)."
+          fi
 
       - name: Post Quality Council result (owner PAT, never with /oc prefix)
         id: post-result
