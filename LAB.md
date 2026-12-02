@@ -2299,8 +2299,12 @@ the shallow restore and forced refspec that must fail the same fixture.
   self-heal once (`.github/scripts/schedule-selfheal.sh`) and escalate to
   the lab-health board at the cap (no inline trigger token, issue #775), so
   a crash never burns an entire cron cycle silently. Dispatch inputs reach PAT-backed shell steps only as env data,
-  and a crashed lab run never strips or pushes its branch. These rules are
-  statically enforced by R8-R11 in
+  and a crashed lab run never strips or pushes its branch. R11 also pins the
+  lab arm's exact `issue_comment`/`workflow_dispatch` trigger map, workflow
+  permissions, job gate, `runs-on`, and `timeout-minutes`, so a disabled lab
+  job, a widened trigger, a downgraded permission, or a hostile runner cannot
+  ride a green audit on the lane that owns the workflow contents write and
+  the owner-PAT steps. These rules are statically enforced by R8-R11 in
   `.github/scripts/silent-stall-audit.sh`.
 - A provider-side model retirement cannot halt the lab (issue #591): every
   arm resolves its pin against the live registry and walks the ordered
