@@ -145,6 +145,32 @@ Every subagent reports back with a concrete finding (file:line, numerical measur
 
 ---
 
+## 7.1 Bounded Infrastructure-Audit Budget (issue #873)
+
+The full silent-stall audit (`R1-R37` plus its mutation and parser fixtures) is
+the single heaviest step of an infrastructure evaluation. Issue #873 showed a
+full audit filling the old 105-minute cap exactly at the wire, losing the
+verdict and forcing a redeploy. The evaluator now runs under a 150-minute agent
+cap with a 180-minute job, and the workflow warns at 80 percent. Treat 120
+minutes as the working budget:
+
+1. Run `.github/scripts/silent-stall-audit.sh` against the PR head at most once
+   for the initial evidence, wrapped in `timeout 1800` (30 minutes). Capture
+   the whole PASS/FAIL table to a file and read it from there.
+2. Re-run the whole suite only after a batch of fixes that changes pinned
+   surfaces, not after every finding. For a single failing rule, inspect the
+   captured table and the rule body directly instead of replaying the matrix.
+3. Split the work across bounded subagents: one owns the audit run and returns
+   the PASS/FAIL table with failing rule names, another inspects the diff for
+   pin drift, and the rubric subagents work in parallel. Two subagents must
+   never run the full audit at the same time.
+4. Write `/tmp/evaluator-decision.json` and `/tmp/live-run-evidence.json` as
+   soon as the verdict is defensible, then spend any remaining time only on
+   optional depth. The verdict is the deliverable; an exhaustive tail that
+   burns the cap is a lost draw.
+
+---
+
 ## 8. Binding Mechanism & Blocking After Tester
 
 Your evaluation is a binding quality gate. The pipeline flows as:

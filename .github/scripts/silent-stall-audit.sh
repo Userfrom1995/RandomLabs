@@ -83,8 +83,9 @@
 # survived, so every arm's agent cap must leave real headroom under its job
 # cap and the macOS/Windows arms must salvage a signed partial report through
 # the strict shared poster behind a provenance banner while the fail-closed
-# verify still concludes the run red), and the R25 lab/fix/review/curator
-# agent cap-headroom guard (issue #701: after the per-OS arms were fixed, the
+# verify still concludes the run red), and the R25
+# lab/fix/review/evaluator/curator agent cap-headroom guard (issue #701: after
+# the per-OS arms were fixed, the
 # lab arm's 90-minute cap under a 120-minute job killed lab rounds 18 on #654
 # and 14 on #670, and the fix arm's 60-minute cap under a 120-minute job
 # killed three consecutive fix sessions on #693, all with no decision file
@@ -95,7 +96,11 @@
 # after the audit completed and the tracking issue was filed, so the curator
 # arm now runs 90 under 120; issue #843 lost the #837 review verdict at the
 # reviewer step's 90-minute cap under a 120-minute job, so the review arm now
-# runs 150 under 180; all mutation-self-tested), and the R26 create-issue dedupe
+# runs 150 under 180; issue #873 filled the evaluator's 105-minute cap exactly
+# at the wire on #872 while the replacement draw ran 105.1 minutes inside a
+# 105.5-minute job, so the evaluator arm now runs 150 under 180 and its
+# workflow warns at 80 percent utilization; all mutation-self-tested), and the
+# R26 create-issue dedupe
 # guard (issue #668: two concurrent per-target Maintainer ticks independently filed
 # the same finding as #665/#666 because the hardcoded create_issue handler
 # never compared titles; it now queries open issues before `gh issue create`,
@@ -134,10 +139,11 @@
 # genuine/hostile predicate cases, the freshness decision matrix, the
 # publisher post/fetch outcomes executed functionally, and the evaluator's
 # decision provenance pinned: the agent step is structurally bound (vendored
-# runner, no run/shell, exact env/with/model, prompt SHA-256, 105-minute cap),
-# the verify/evidence-gate blocks are pinned whole-region with rewrite
-# mutation self-tests, and no other step may write the decision or evidence
-# files, and the R31 agent bootstrap token-scope guard: every
+# runner, no run/shell, exact env/with/model, prompt SHA-256, 150-minute cap
+# under a 180-minute job), the verify/evidence-gate/cap-utilization blocks are
+# pinned whole-region with rewrite and threshold mutation self-tests, and no
+# other step may write the decision or evidence files, and the R31 agent
+# bootstrap token-scope guard: every
 # comment-triggered agent lane must grant issues: write, every PR-gated lane
 # must also grant pull-requests: write, and review-comment lanes must grant
 # pull-requests: write, so opencode github run can react and post its session
@@ -13576,6 +13582,10 @@ if [ ! -f "$OPENCODE_WF" ] && [ -f ".github/workflows/opencode.yml" ]; then
   OPENCODE_WF=".github/workflows/opencode.yml"
 fi
 CURATOR_WF=".github/workflows/curator.yml"
+EVAL_WF="$(dirname "$WF")/opencode-eval.yml"
+if [ ! -f "$EVAL_WF" ] && [ -f ".github/workflows/opencode-eval.yml" ]; then
+  EVAL_WF=".github/workflows/opencode-eval.yml"
+fi
 r25_expected_id="opencode"
 r25_expected_if="steps.actor_gate.outputs.run == 'true'"
 r25_check_arm "$LAB_WF" "lab" "Run opencode lab engineer agent" 150 180 "lab"
@@ -13585,17 +13595,21 @@ r25_check_arm "$OPENCODE_WF" "fix" "Run opencode fix agent" 120 180 "fix"
 r25_expected_id="review"
 r25_expected_if="steps.actor_gate.outputs.run == 'true' && steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'"
 r25_check_arm "$REVIEW_WF" "review" "Run opencode reviewer" 150 180 "review"
+r25_expected_id="evaluator"
+r25_expected_if="steps.actor_gate.outputs.run == 'true'"
+r25_check_arm "$EVAL_WF" "eval" "Run evaluator agent" 150 180 "eval"
 r25_expected_id="curator"
 r25_expected_if="steps.actor_gate.outputs.run == 'true'"
 r25_check_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator"
 r25_selftest_arm "$LAB_WF" "lab" "Run opencode lab engineer agent" 150 180 "opencode" "steps.actor_gate.outputs.run == 'true'" "lab"
 r25_selftest_arm "$OPENCODE_WF" "fix" "Run opencode fix agent" 120 180 "opencode" "steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'" "fix"
 r25_selftest_arm "$REVIEW_WF" "review" "Run opencode reviewer" 150 180 "review" "steps.actor_gate.outputs.run == 'true' && steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'" "review"
+r25_selftest_arm "$EVAL_WF" "eval" "Run evaluator agent" 150 180 "evaluator" "steps.actor_gate.outputs.run == 'true'" "eval"
 r25_selftest_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator" "steps.actor_gate.outputs.run == 'true'" "curator"
 if [ -z "$r25_bad" ]; then
-  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round)" "ok"
+  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), the evaluator agent cap is >= 150 under a job cap >= 180 (issue #873), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round, #873)" "ok"
 else
-  check "R25" "lab/fix/review/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
+  check "R25" "lab/fix/review/evaluator/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; issue #873: a 105-minute evaluator cap under 120 lost the #872 verdict exactly at the wire; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
 fi
 
 # [R26] Create-issue dedupe guard (issue #668): Maintainer concurrency is
@@ -21091,6 +21105,7 @@ r30_context_block=""
 r30_memory_block=""
 r30_verify_block=""
 r30_evidence_block=""
+r30_cap_block=""
 r30_clear_block=""
 r30_actor_block=""
 r30_configure_block=""
@@ -21315,6 +21330,7 @@ EXPECTED_REVIEW_SKIP_SHA256 = "691db2d87441431d69102de9ec83c8331c9a7a077c5a0ff23
 MAINTAINER_POST_NAME = "Post Maintainer comment"
 VERIFY_NAME = "Verify evaluator decided"
 EVIDENCE_NAME = "Enforce live-execution evidence gate"
+CAP_NAME = "Report evaluator cap utilization"
 CLEAR_NAME = "Clear runtime decision"
 MARKER_LITERAL = "eval-verdict"
 EXPECTED_CONTEXT_IF = "steps.actor_gate.outputs.run == 'true'"
@@ -21322,11 +21338,16 @@ EXPECTED_MEMORY_IF = "always() && steps.actor_gate.outputs.run == 'true' && step
 EXPECTED_AGENT_IF = "steps.actor_gate.outputs.run == 'true'"
 EXPECTED_VERIFY_IF = "always()"
 EXPECTED_EVIDENCE_IF = "always() && steps.verify-eval.outputs.has_decision == 'true'"
+EXPECTED_CAP_IF = "always()"
 EXPECTED_VERIFY_ENV = {
     "AGENT_GATE": "${{ steps.actor_gate.outputs.run }}",
     "PATH": SYSTEM_PATH,
 }
 EXPECTED_EVIDENCE_ENV = {"PATH": SYSTEM_PATH}
+EXPECTED_CAP_ENV = {
+    "EVAL_AGENT_CAP_MINUTES": "150",
+    "PATH": SYSTEM_PATH,
+}
 # Issue #713 review round 13: the evaluator executes the PR's shipped code, so
 # its App token must stay read-only for repository contents (merging requires
 # Contents write, so pull-requests write cannot merge).
@@ -21354,7 +21375,7 @@ EXPECTED_CONCURRENCY = {
 # constants pin both the staged source content and the staging step bodies.
 # A legitimate prompt or staging-step change updates the matching constant in
 # the same PR.
-EXPECTED_EVAL_PROMPT_SHA256 = "e6a67aeec6454a748e370671e209dde3619a837d0c1e34de52b6a4fbbbf7002b"
+EXPECTED_EVAL_PROMPT_SHA256 = "e720ddf31142c9a30557393d8782841063c6ad216960e8ad53001044d41fb4fd"
 EXPECTED_TEST_PROMPT_SHA256 = "65d83454318e68844eee6241bf7906d2d6fa00a8519b4f5bc801a9359ff5d7e3"
 # Issue #713 review round 9: the Tester agent's with.prompt scalar is part of
 # the gate contract too (it carries the live-execution and decision-file
@@ -21501,7 +21522,7 @@ EXPECTED_JOB_IF = (
     "!startsWith(github.event.comment.body, '/opencode eval result')"
 )
 EXPECTED_JOB_RUNS_ON = "ubuntu-latest"
-EXPECTED_JOB_TIMEOUT = 120
+EXPECTED_JOB_TIMEOUT = 180
 EXPECTED_AGENT_ENV = {
     "OPENCODE_API_KEY": "${{ secrets.OPENCODE_API_KEY }}",
     "OPENROUTER_API_KEY": "${{ secrets.OPENROUTER_API_KEY }}",
@@ -21573,6 +21594,7 @@ EVAL_STEP_NAMES = [
     "Run evaluator agent",
     "Verify evaluator decided",
     "Enforce live-execution evidence gate",
+    CAP_NAME,
     POST_NAME,
     MARKER_NAME,
     FORWARD_NAME,
@@ -21868,8 +21890,8 @@ def check_agent_step(step, sink):
         sink.append("eval.yml(agent-gate-not-exact)")
     if step.get("continue-on-error") is not True:
         sink.append("eval.yml(agent-continue-on-error-not-true)")
-    if step.get("timeout-minutes") != 105:
-        sink.append("eval.yml(agent-timeout-not-105)")
+    if step.get("timeout-minutes") != 150:
+        sink.append("eval.yml(agent-timeout-not-150)")
     if step.get("uses") != "./.github/actions/opencode-run":
         sink.append("eval.yml(agent-uses-not-opencode-run)")
     for key in ("run", "shell", "working-directory"):
@@ -21907,6 +21929,47 @@ def check_clear_step(step, output, sink):
         return
     if output:
         write("clear.run", run)
+
+
+def check_cap_utilization_step(step, output, sink):
+    if step is None:
+        return
+    # Issue #873: the utilization report is advisory. Pin the 80 percent guard
+    # arithmetic and the warning path so a raised or silenced threshold cannot
+    # stay green, and reject any fail-closed exit that would turn telemetry
+    # into a verdict blocker.
+    run = step.get("run")
+    if not isinstance(run, str) or not run.strip():
+        sink.append("eval.yml(cap-utilization-run-missing)")
+        return
+    for needle, label in (
+        (
+            "guard_seconds=$((cap_seconds * 80 / 100))",
+            "cap-utilization-guard-not-80-percent",
+        ),
+        (
+            'start="${EVAL_AGENT_START_EPOCH:-}"',
+            "cap-utilization-start-not-read",
+        ),
+        (
+            '[ "$elapsed" -ge "$guard_seconds" ]',
+            "cap-utilization-guard-not-compared",
+        ),
+        (
+            "::warning::Evaluator agent used",
+            "cap-utilization-warning-missing",
+        ),
+        (
+            "GITHUB_STEP_SUMMARY",
+            "cap-utilization-summary-missing",
+        ),
+    ):
+        if needle not in run:
+            sink.append("eval.yml(%s)" % label)
+    if re.search(r"(?m)^\s*exit\s+[1-9][0-9]*\s*$", run):
+        sink.append("eval.yml(cap-utilization-fails-closed)")
+    if output:
+        write(output, run)
 
 
 def check_plain_step(
@@ -22022,6 +22085,7 @@ def validate(doc, output, sink):
     agent = resolve(steps, AGENT_NAME, "agent", sink)
     verify = resolve(steps, VERIFY_NAME, "verify", sink)
     evidence = resolve(steps, EVIDENCE_NAME, "evidence", sink)
+    cap = resolve(steps, CAP_NAME, "cap", sink)
     clear = resolve(steps, CLEAR_NAME, "clear", sink)
     check_bind(bind, output, sink)
     # Issue #713 review round 8: the evaluator's real system prompt is staged
@@ -22076,6 +22140,29 @@ def validate(doc, output, sink):
         "evidence.run" if output else "",
         sink,
     )
+    check_plain_step(
+        cap,
+        "cap",
+        "cap-utilization",
+        EXPECTED_CAP_IF,
+        EXPECTED_CAP_ENV,
+        "cap-utilization.run" if output else "",
+        sink,
+    )
+    check_cap_utilization_step(cap, "cap-utilization.run" if output else "", sink)
+    if (
+        agent is not None
+        and evidence is not None
+        and cap is not None
+        and post is not None
+    ):
+        if not (
+            steps.index(agent)
+            < steps.index(evidence)
+            < steps.index(cap)
+            < steps.index(post)
+        ):
+            sink.append("eval.yml(cap-utilization-order)")
     check_owner_pat_step(
         prinfo, "prinfo", "pr-info", None, "prinfo.run" if output else "", sink
     )
@@ -23579,6 +23666,35 @@ if doc is not None:
         lambda d: d["jobs"]["eval"].__setitem__("timeout-minutes", 60),
         "eval-job-timeout-not-exact",
     )
+    # Issue #873: a lowered agent cap and a weakened or silenced utilization
+    # report must each fail the structural pass alone.
+    add_mutant(
+        "agent-timeout",
+        lambda d: step_at(d, AGENT_NAME).__setitem__("timeout-minutes", 105),
+        "agent-timeout-not-150",
+    )
+    add_mutant(
+        "cap-utilization-if",
+        lambda d: step_at(d, CAP_NAME).__setitem__("if", "success()"),
+        "cap-gate-not-exact",
+    )
+    add_mutant(
+        "cap-utilization-threshold",
+        lambda d: step_at(d, CAP_NAME).__setitem__(
+            "run",
+            step_at(d, CAP_NAME)["run"].replace(
+                "cap_seconds * 80 / 100", "cap_seconds * 100 / 100"
+            ),
+        ),
+        "cap-utilization-guard-not-80-percent",
+    )
+    add_mutant(
+        "cap-utilization-fail-closed",
+        lambda d: step_at(d, CAP_NAME).__setitem__(
+            "run", step_at(d, CAP_NAME)["run"] + "exit 1\n"
+        ),
+        "cap-utilization-fails-closed",
+    )
     for label, mutate, needle in mutants:
         mutant = copy.deepcopy(doc)
         local = []
@@ -24906,6 +25022,7 @@ echo "::error::Could not generate the run-bound contract nonce; refusing to star
 exit 1
 fi
 echo "LAB_RUN_NONCE=$nonce" >> "$GITHUB_ENV"
+echo "EVAL_AGENT_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 R30CLEAR
 }
 # Issue #713 review round 7: the actor gate and the runner restore execute
@@ -24996,6 +25113,41 @@ fi
 echo "Evidence gate passed: $good non-test command(s) recorded against the deliverable."
 R30EVIDENCE
 }
+# Issue #873: the 80 percent cap-utilization warning is advisory telemetry, so
+# it runs after the evidence gate on every outcome. It must read the agent
+# start epoch recorded by Clear runtime decision, compute integer minutes
+# without external tools, write a job-summary block, and never fail the run.
+r30_expected_cap_block() {
+  cat <<'R30CAP'
+set -o pipefail
+cap_minutes="${EVAL_AGENT_CAP_MINUTES:?}"
+cap_seconds=$((cap_minutes * 60))
+guard_seconds=$((cap_seconds * 80 / 100))
+start="${EVAL_AGENT_START_EPOCH:-}"
+if ! printf '%s' "$start" | grep -qE '^[0-9]+$'; then
+echo "::warning::Evaluator cap utilization is unknown: no valid agent start epoch was recorded."
+exit 0
+fi
+now=$(date +%s)
+elapsed=$((now - start))
+if [ "$elapsed" -lt 0 ]; then
+elapsed=0
+fi
+percent=$((elapsed * 100 / cap_seconds))
+{
+echo "### Evaluator cap utilization"
+echo ""
+echo "- Agent elapsed: $((elapsed / 60))m $((elapsed % 60))s"
+echo "- Agent cap: ${cap_minutes}m"
+echo "- Utilization: ${percent}% (guard: 80%)"
+} >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+if [ "$elapsed" -ge "$guard_seconds" ]; then
+echo "::warning::Evaluator agent used ${percent}% of its ${cap_minutes}-minute cap (guard: 80%). The next heavy audit on this baseline is likely to hit the wire; trim the audit workload or raise the cap in the same change instead of only moving the ceiling."
+else
+echo "Evaluator agent used ${percent}% of its ${cap_minutes}-minute cap (guard: 80%)."
+fi
+R30CAP
+}
 # Shared normalized whole-region comparison for the owner-PAT blocks. The
 # mutation self-test inside r30_owner_pin appends a decoy line and requires the
 # comparison to reject it, so a vacuous comparator cannot stay green.
@@ -25022,8 +25174,8 @@ r30_owner_pin() {
 }
 if [ ! -f "$R30_WF" ]; then
   r30_bad="${r30_bad} opencode-eval.yml(missing)"
-elif [ ! -f "$r30_struct_dir/bind.run" ] || [ ! -f "$r30_struct_dir/marker.run" ] || [ ! -f "$r30_struct_dir/post.run" ] || [ ! -f "$r30_struct_dir/forward.run" ] || [ ! -f "$r30_struct_dir/prinfo.run" ] || [ ! -f "$r30_struct_dir/context.run" ] || [ ! -f "$r30_struct_dir/memory.run" ] || [ ! -f "$r30_struct_dir/verify.run" ] || [ ! -f "$r30_struct_dir/evidence.run" ] || [ ! -f "$r30_struct_dir/clear.run" ] || [ ! -f "$r30_struct_dir/actor.run" ] || [ ! -f "$r30_struct_dir/configure.run" ] || [ ! -f "$r30_struct_dir/restore.run" ] || [ ! -f "$r30_struct_dir/pat.run" ]; then
-  r30_bad="${r30_bad} eval-or-maintainer(bind-marker-post-forward-prinfo-context-memory-verify-evidence-clear-actor-configure-restore-or-pat-step-missing-or-renamed)"
+elif [ ! -f "$r30_struct_dir/bind.run" ] || [ ! -f "$r30_struct_dir/marker.run" ] || [ ! -f "$r30_struct_dir/post.run" ] || [ ! -f "$r30_struct_dir/forward.run" ] || [ ! -f "$r30_struct_dir/prinfo.run" ] || [ ! -f "$r30_struct_dir/context.run" ] || [ ! -f "$r30_struct_dir/memory.run" ] || [ ! -f "$r30_struct_dir/verify.run" ] || [ ! -f "$r30_struct_dir/evidence.run" ] || [ ! -f "$r30_struct_dir/cap-utilization.run" ] || [ ! -f "$r30_struct_dir/clear.run" ] || [ ! -f "$r30_struct_dir/actor.run" ] || [ ! -f "$r30_struct_dir/configure.run" ] || [ ! -f "$r30_struct_dir/restore.run" ] || [ ! -f "$r30_struct_dir/pat.run" ]; then
+  r30_bad="${r30_bad} eval-or-maintainer(bind-marker-post-forward-prinfo-context-memory-verify-evidence-cap-utilization-clear-actor-configure-restore-or-pat-step-missing-or-renamed)"
 else
   r30_bind_block=$(cat "$r30_struct_dir/bind.run" 2>/dev/null || true)
   r30_marker_block=$(cat "$r30_struct_dir/marker.run" 2>/dev/null || true)
@@ -25034,6 +25186,7 @@ else
   r30_memory_block=$(cat "$r30_struct_dir/memory.run" 2>/dev/null || true)
   r30_verify_block=$(cat "$r30_struct_dir/verify.run" 2>/dev/null || true)
   r30_evidence_block=$(cat "$r30_struct_dir/evidence.run" 2>/dev/null || true)
+  r30_cap_block=$(cat "$r30_struct_dir/cap-utilization.run" 2>/dev/null || true)
   r30_clear_block=$(cat "$r30_struct_dir/clear.run" 2>/dev/null || true)
   r30_actor_block=$(cat "$r30_struct_dir/actor.run" 2>/dev/null || true)
   r30_configure_block=$(cat "$r30_struct_dir/configure.run" 2>/dev/null || true)
@@ -25217,6 +25370,37 @@ R30MEMHOOK
   r30_owner_pin verify "$r30_verify_block" "$(r30_expected_verify_block)"
   r30_owner_pin evidence "$r30_evidence_block" "$(r30_expected_evidence_block)"
   r30_owner_pin clear "$r30_clear_block" "$(r30_expected_clear_block)"
+  # Issue #873: pin the utilization report whole-region and execute it below
+  # at 76 percent and 86 percent of the 150-minute cap to prove the 80 percent
+  # warning is load-bearing. The report must stay advisory (exit 0) on both
+  # sides and must leave a job-summary block.
+  r30_owner_pin cap-utilization "$r30_cap_block" "$(r30_expected_cap_block)"
+  r30_cap_test=$(mktemp -d)
+  r30_cap_body="$r30_cap_test/body.sh"
+  r30_cap_summary="$r30_cap_test/summary.md"
+  printf '%s\n' "$r30_cap_block" > "$r30_cap_body"
+  r30_cap_below=$(env -i PATH=/usr/bin:/bin EVAL_AGENT_CAP_MINUTES=150 \
+    EVAL_AGENT_START_EPOCH=$(( $(date +%s) - 6900 )) \
+    GITHUB_STEP_SUMMARY="$r30_cap_summary" bash -e "$r30_cap_body" 2>&1 || true)
+  case "$r30_cap_below" in
+    *"::warning::Evaluator agent used"*) r30_bad="${r30_bad} eval.yml(cap-utilization-warns-below-80-percent)" ;;
+  esac
+  grep -qF 'Evaluator cap utilization' "$r30_cap_summary" 2>/dev/null || r30_bad="${r30_bad} eval.yml(cap-utilization-summary-missing-in-functional-test)"
+  r30_cap_above=$(env -i PATH=/usr/bin:/bin EVAL_AGENT_CAP_MINUTES=150 \
+    EVAL_AGENT_START_EPOCH=$(( $(date +%s) - 7800 )) \
+    GITHUB_STEP_SUMMARY="$r30_cap_summary" bash -e "$r30_cap_body" 2>&1 || true)
+  case "$r30_cap_above" in
+    *"::warning::Evaluator agent used"*) ;;
+    *) r30_bad="${r30_bad} eval.yml(cap-utilization-no-warning-at-80-percent)" ;;
+  esac
+  r30_cap_unknown=$(env -i PATH=/usr/bin:/bin EVAL_AGENT_CAP_MINUTES=150 \
+    EVAL_AGENT_START_EPOCH=not-a-number \
+    GITHUB_STEP_SUMMARY="$r30_cap_summary" bash -e "$r30_cap_body" 2>&1 || true)
+  case "$r30_cap_unknown" in
+    *"cap utilization is unknown"*) ;;
+    *) r30_bad="${r30_bad} eval.yml(cap-utilization-unknown-start-not-reported)" ;;
+  esac
+  rm -rf "$r30_cap_test"
   r30_verify_mut="${r30_verify_block}"$'\n          echo '\''{"action":"approve-eval","score":9.9}'\'' > /tmp/evaluator-decision.json'
   r30_block_exact "$r30_verify_mut" "$(r30_expected_verify_block)" && r30_bad="${r30_bad} eval.yml(verify-self-test-decision-rewrite-not-caught)"
   r30_evidence_mut="${r30_evidence_block}"$'\n          echo '\''{"scope":"infra","checks":["validation"]}'\'' > /tmp/live-run-evidence.json'
@@ -26231,7 +26415,7 @@ R30_POST_MOCK
   fi
 fi
 if [ -z "$r30_bad" ]; then
-  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, and the 105-minute cap, the Clear runtime decision, Verify evaluator decided, and Enforce live-execution evidence gate run blocks pinned whole-region line-exact with decision and evidence rewrite mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the workflow name and concurrency policy are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issue #713)" "ok"
+  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the workflow name and concurrency policy are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
 else
   check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings)" "bad"
 fi
