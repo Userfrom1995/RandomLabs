@@ -1118,7 +1118,10 @@ def raw_top_key_values(text):
     # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
     # accepts it, so the raw-key pin must reject the directive explicitly or a
     # lane GitHub refuses to run stays green.
-    if re.search(r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$", text):
+    if re.search(
+        r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$",
+        text.lstrip("\ufeff"),
+    ):
         return None
     node = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(node, yaml.MappingNode):
@@ -23818,7 +23821,10 @@ def raw_top_key_values(text):
     # Issue #812 review round 12: the official workflow parser rejects a
     # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
     # accepts it, so the raw-key pin must reject the directive explicitly.
-    if re.search(r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$", text):
+    if re.search(
+        r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$",
+        text.lstrip("\ufeff"),
+    ):
         return None
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
