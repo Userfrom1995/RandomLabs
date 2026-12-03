@@ -1108,6 +1108,72 @@ def lab_trigger(document):
     return document.get(True) if True in document else document.get("on")
 
 
+GITHUB_BOOL_SCALARS = {"true", "True", "TRUE", "false", "False", "FALSE"}
+YAML11_ONLY_NUMBER_RE = re.compile(
+    r"(?:^[+-]?0[0-7]+$)"
+    r"|(?:^[+-]0[xX][0-9a-fA-F]+$)"
+    r"|(?:^[+-]?0[bB][01]+$)"
+)
+YAML11_LINE_BREAK_RE = re.compile(r"[\r\n\x85\u2028\u2029]")
+
+
+def has_yaml11_directive(text):
+    # Issue #812 review round 13: PyYAML treats NEL (U+0085), LS (U+2028),
+    # and PS (U+2029) as line breaks, so a `%YAML 1.1` directive after one of
+    # them (or after a BOM plus one) bypassed the old `(?m)^` anchor. Split
+    # on every YAML line break and match each line, so every directive shape
+    # the official parser rejects is caught.
+    for line in YAML11_LINE_BREAK_RE.split(text.lstrip("\ufeff")):
+        if re.fullmatch(r"%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?", line):
+            return True
+    return False
+
+
+def raw_scalar_spellings(node, trail=()):
+    # Issue #812 review round 13: PyYAML resolves YAML 1.1-only spellings such
+    # as `off`, `yes`, `3:00`, `1_80`, and `2:30` to the same Python values
+    # as the canonical `false`, `true`, and decimal integers, but GitHub's
+    # workflow parser rejects those spellings or reads a leading-zero octal
+    # as decimal. Reject exactly the spellings where the two parsers diverge,
+    # while keeping every spelling GitHub accepts (true/false in any case,
+    # plain or signed decimal, unsigned hex, octal, and floats).
+    problems = []
+    if isinstance(node, yaml.ScalarNode):
+        if node.style is None:
+            trail_text = ":".join(str(part) for part in trail)
+            value = node.value
+            if node.tag == "tag:yaml.org,2002:bool":
+                if value not in GITHUB_BOOL_SCALARS:
+                    problems.append(trail_text)
+            elif node.tag in (
+                "tag:yaml.org,2002:int",
+                "tag:yaml.org,2002:float",
+            ):
+                if (
+                    "_" in value
+                    or ":" in value
+                    or YAML11_ONLY_NUMBER_RE.fullmatch(value)
+                ):
+                    problems.append(trail_text)
+    elif isinstance(node, yaml.SequenceNode):
+        for index, child in enumerate(node.value):
+            problems.extend(raw_scalar_spellings(child, trail + (index,)))
+    elif isinstance(node, yaml.MappingNode):
+        for key_node, value_node in node.value:
+            key = key_node.value if isinstance(key_node, yaml.ScalarNode) else "<key>"
+            problems.extend(raw_scalar_spellings(value_node, trail + (key,)))
+    return problems
+
+
+def raw_document_node(text):
+    if has_yaml11_directive(text):
+        return None
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    return node
+
+
 def raw_top_key_values(text):
     # Issue #812 quality gate round 11: PyYAML resolves `on`, `On`, `true`,
     # and `yes` all to boolean True, but GitHub's workflow parser accepts only
@@ -1117,14 +1183,10 @@ def raw_top_key_values(text):
     # Issue #812 review round 12: the official workflow parser rejects a
     # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
     # accepts it, so the raw-key pin must reject the directive explicitly or a
-    # lane GitHub refuses to run stays green.
-    if re.search(
-        r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$",
-        text.lstrip("\ufeff"),
-    ):
-        return None
-    node = yaml.compose(text, Loader=yaml.SafeLoader)
-    if not isinstance(node, yaml.MappingNode):
+    # lane GitHub refuses to run stays green. The guard now matches every YAML
+    # line-break form (see has_yaml11_directive).
+    node = raw_document_node(text)
+    if node is None:
         return None
     return [key_node.value for key_node, _ in node.value]
 
@@ -1134,12 +1196,20 @@ try:
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     doc = yaml.load(text, Loader=StrictLoader)
-    raw_keys = raw_top_key_values(text)
+    raw_root = raw_document_node(text)
+    raw_keys = (
+        [key_node.value for key_node, _ in raw_root.value]
+        if raw_root is not None
+        else None
+    )
 except Exception as exc:
     sys.stdout.write(" lab.yml(yaml-parse-error:%s)" % exc)
     raise SystemExit(0)
 
 out = []
+if raw_root is not None:
+    for raw_trail in raw_scalar_spellings(raw_root):
+        out.append(" lab-yaml11-scalar-not-exact:%s" % raw_trail)
 jobs = doc.get("jobs") if isinstance(doc, dict) else None
 if isinstance(doc, dict):
     if normalized_top_keys(doc) != EXPECTED_LAB_WORKFLOW_KEYS:
@@ -1470,7 +1540,22 @@ else
   r11_mutant32=$(mktemp 2>/dev/null || true)
   r11_mutant33=$(mktemp 2>/dev/null || true)
   r11_mutant34=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ] || [ -z "$r11_mutant34" ]; then
+  r11_mutant35=$(mktemp 2>/dev/null || true)
+  r11_mutant36=$(mktemp 2>/dev/null || true)
+  r11_mutant37=$(mktemp 2>/dev/null || true)
+  r11_mutant38=$(mktemp 2>/dev/null || true)
+  r11_mutant39=$(mktemp 2>/dev/null || true)
+  r11_mutant40=$(mktemp 2>/dev/null || true)
+  r11_mutant41=$(mktemp 2>/dev/null || true)
+  r11_mutant42=$(mktemp 2>/dev/null || true)
+  r11_mutant43=$(mktemp 2>/dev/null || true)
+  r11_mutant44=$(mktemp 2>/dev/null || true)
+  r11_mutant45=$(mktemp 2>/dev/null || true)
+  r11_mutant46=$(mktemp 2>/dev/null || true)
+  r11_mutant47=$(mktemp 2>/dev/null || true)
+  r11_mutant48=$(mktemp 2>/dev/null || true)
+  r11_mutant49=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ] || [ -z "$r11_mutant34" ] || [ -z "$r11_mutant35" ] || [ -z "$r11_mutant36" ] || [ -z "$r11_mutant37" ] || [ -z "$r11_mutant38" ] || [ -z "$r11_mutant39" ] || [ -z "$r11_mutant40" ] || [ -z "$r11_mutant41" ] || [ -z "$r11_mutant42" ] || [ -z "$r11_mutant43" ] || [ -z "$r11_mutant44" ] || [ -z "$r11_mutant45" ] || [ -z "$r11_mutant46" ] || [ -z "$r11_mutant47" ] || [ -z "$r11_mutant48" ] || [ -z "$r11_mutant49" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -2159,6 +2244,86 @@ R11DIRECTIVE
     r11_directive_result=$(r11_check_lab_wf "$r11_mutant34")
     printf '%s' "$r11_directive_result" | grep -qF 'lab-trigger-key-not-exact' \
       || r11_bad="${r11_bad} lab.yml(lab-trigger-directive-not-caught)"
+    # Issue #812 review round 13: PyYAML treats NEL, LS, and PS as line
+    # breaks, so a `%YAML 1.1` directive after one of them (or after a BOM,
+    # or an otherwise leading break) bypassed the old `(?m)^` anchor while
+    # GitHub's parser rejected the document. Every line-break form must red
+    # the raw-key pin.
+    r11_write_directive_variant() {
+      python3 -I - "$LAB_WF" "$1" "$2" "${3:-0}" "${4:-0}" <<'R11DIRECTIVEBREAK'
+import sys
+
+kind = sys.argv[3]
+leading = sys.argv[4] == "1"
+bom = sys.argv[5] == "1"
+sep = {
+    "nel": "\x85",
+    "ls": "\u2028",
+    "ps": "\u2029",
+    "cr": "\r",
+    "crlf": "\r\n",
+}[kind]
+text = open(sys.argv[1], encoding="utf-8").read()
+prefix = ("\ufeff" if bom else "") + (sep if leading else "") + "%YAML 1.1"
+open(sys.argv[2], "w", encoding="utf-8").write(
+    prefix + sep + "---" + sep + text
+)
+R11DIRECTIVEBREAK
+    }
+    r11_write_directive_variant "$r11_mutant40" nel
+    r11_write_directive_variant "$r11_mutant41" ls
+    r11_write_directive_variant "$r11_mutant42" ps
+    r11_write_directive_variant "$r11_mutant43" nel 1
+    r11_write_directive_variant "$r11_mutant44" nel 0 1
+    r11_write_directive_variant "$r11_mutant45" cr
+    r11_write_directive_variant "$r11_mutant46" crlf
+    for r11_directive_break in 40 41 42 43 44 45 46; do
+      eval "r11_break_target=\${r11_mutant$r11_directive_break}"
+      r11_break_result=$(r11_check_lab_wf "$r11_break_target")
+      printf '%s' "$r11_break_result" | grep -qF 'lab-trigger-key-not-exact' \
+        || r11_bad="${r11_bad} lab.yml(lab-directive-line-break-$r11_directive_break-not-caught)"
+    done
+    # Issue #812 review round 13: PyYAML resolves YAML 1.1-only scalar
+    # spellings (`off`, `yes`, `3:00`, `1_80`, `2:30`) to the same Python
+    # values as the canonical spellings, but GitHub's parser rejects them.
+    # Each alias must red the parser-divergence pin even though the parsed
+    # value pins stay green.
+    sed '0,/cancel-in-progress: false/s//cancel-in-progress: off/' "$LAB_WF" > "$r11_mutant35"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant35")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-off-not-caught)"
+    sed '0,/required: true/s//required: yes/' "$LAB_WF" > "$r11_mutant36"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant36")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-yes-not-caught)"
+    sed '0,/timeout-minutes: 180/s//timeout-minutes: 3:00/' "$LAB_WF" > "$r11_mutant37"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant37")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-sexagesimal-not-caught)"
+    sed '0,/timeout-minutes: 180/s//timeout-minutes: 1_80/' "$LAB_WF" > "$r11_mutant38"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant38")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-underscore-not-caught)"
+    sed '0,/timeout-minutes: 150/s//timeout-minutes: 2:30/' "$LAB_WF" > "$r11_mutant39"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant39")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-step-sexagesimal-not-caught)"
+    # PyYAML reads a leading-zero octal as an int while GitHub reads the same
+    # digits as decimal, so `0264` can satisfy an exact 180 pin on a workflow
+    # GitHub runs with 264. The parser-divergence pin must red it.
+    sed '0,/timeout-minutes: 180/s//timeout-minutes: 0264/' "$LAB_WF" > "$r11_mutant47"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant47")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-scalar-octal-not-caught)"
+    # Positive controls: GitHub accepts uppercase boolean casing and unsigned
+    # hex, and PyYAML reads them as the same pinned values. The parser-
+    # divergence pin must not reject these accepted spellings.
+    sed '0,/cancel-in-progress: false/s//cancel-in-progress: FALSE/' "$LAB_WF" > "$r11_mutant48"
+    [ -z "$(r11_check_lab_wf "$r11_mutant48")" ] \
+      || r11_bad="${r11_bad} lab.yml(lab-accepted-bool-casing-rejected)"
+    sed '0,/timeout-minutes: 180/s//timeout-minutes: 0xB4/' "$LAB_WF" > "$r11_mutant49"
+    [ -z "$(r11_check_lab_wf "$r11_mutant49")" ] \
+      || r11_bad="${r11_bad} lab.yml(lab-accepted-hex-timeout-rejected)"
     # Issue #812 review round 6 B1: the checker used to run non-isolated
     # Python, so a repo-root yaml.py or hashlib.py could shadow the real
     # module and return a benign document (or satisfy every hash pin). The
@@ -2182,13 +2347,13 @@ R11DIRECTIVE
         || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-hashlib)"
       rm -rf "$r11_shadow_dir"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33" "$r11_mutant34"
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33" "$r11_mutant34" "$r11_mutant35" "$r11_mutant36" "$r11_mutant37" "$r11_mutant38" "$r11_mutant39" "$r11_mutant40" "$r11_mutant41" "$r11_mutant42" "$r11_mutant43" "$r11_mutant44" "$r11_mutant45" "$r11_mutant46" "$r11_mutant47" "$r11_mutant48" "$r11_mutant49"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key (a %YAML 1.1 directive is rejected too), and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a %YAML 1.1 directive, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key (a %YAML 1.1 directive is rejected after any YAML line break, including NEL, LS, and PS), and every unquoted boolean or numeric scalar must use a spelling GitHub parses the same way (so off, yes, 3:00, 1_80, 2:30, 0264, and binary or signed-hex forms are rejected, while true/false casing, decimal, unsigned hex, octal, and float spellings stay green), and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a %YAML 1.1 directive, a YAML 1.1 scalar alias, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) or a %YAML 1.1 directive satisfies PyYAML's parse while GitHub's parser rejects the workflow, so the lane can never run)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) or a %YAML 1.1 directive satisfies PyYAML's parse while GitHub's parser rejects the workflow, so the lane can never run; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, so the lane can never run)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -23340,6 +23505,15 @@ EXPECTED_TEST_JOB_IF = (
 )
 EXPECTED_TEST_JOB_RUNS_ON = "ubuntu-latest"
 EXPECTED_TEST_JOB_TIMEOUT = 120
+# Issue #812 review round 13: the test and review workflow concurrency maps
+# were value-unpinned, so `cancel-in-progress: off` or a changed group stayed
+# green while the official parser rejects the YAML 1.1 spelling. Pin both maps
+# exactly; the raw scalar guard also rejects the alias spelling itself.
+EXPECTED_TEST_CONCURRENCY = {
+    "group": "opencode-test-${{ github.event.issue.number }}",
+    "queue": "max",
+    "cancel-in-progress": False,
+}
 EXPECTED_TEST_PERMISSIONS = {
     "contents": "write",
     "pull-requests": "write",
@@ -23348,6 +23522,11 @@ EXPECTED_TEST_PERMISSIONS = {
 EXPECTED_REVIEW_JOB_IF = "startsWith(github.event.comment.body, '/oc review')"
 EXPECTED_REVIEW_JOB_RUNS_ON = "ubuntu-latest"
 EXPECTED_REVIEW_JOB_TIMEOUT = 180
+EXPECTED_REVIEW_CONCURRENCY = {
+    "group": "opencode-review-${{ github.event.issue.number }}",
+    "queue": "max",
+    "cancel-in-progress": False,
+}
 # Issue #812 review round 9: the trigger map was key-set only, so changing the
 # event type silently stalled the lane while the audit stayed green. Pin the
 # exact issue_comment trigger for the PR-gated arms.
@@ -23808,6 +23987,15 @@ StrictLoader.add_constructor(
 )
 
 
+GITHUB_BOOL_SCALARS = {"true", "True", "TRUE", "false", "False", "FALSE"}
+YAML11_ONLY_NUMBER_RE = re.compile(
+    r"(?:^[+-]?0[0-7]+$)"
+    r"|(?:^[+-]0[xX][0-9a-fA-F]+$)"
+    r"|(?:^[+-]?0[bB][01]+$)"
+)
+YAML11_LINE_BREAK_RE = re.compile(r"[\r\n\x85\u2028\u2029]")
+
+
 class TriggerDoc(dict):
     # Issue #812 quality gate round 11: keep the composed top-level key values
     # beside the parsed mapping so the validator can require the literal `on`
@@ -23815,22 +24003,76 @@ class TriggerDoc(dict):
     # boolean True, but GitHub's workflow parser accepts only the literal
     # `on`; without the raw keys the parsed trigger map pin is a false PASS.
     raw_top_keys = None
+    raw_scalars = None
 
 
-def raw_top_key_values(text):
-    # Issue #812 review round 12: the official workflow parser rejects a
-    # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
-    # accepts it, so the raw-key pin must reject the directive explicitly.
-    if re.search(
-        r"(?m)^%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?$",
-        text.lstrip("\ufeff"),
-    ):
+def has_yaml11_directive(text):
+    # Issue #812 review round 13: PyYAML treats NEL (U+0085), LS (U+2028),
+    # and PS (U+2029) as line breaks, so a `%YAML 1.1` directive after one of
+    # them (or after a BOM plus one) bypassed the old `(?m)^` anchor. Split
+    # on every YAML line break and match each line, so every directive shape
+    # the official parser rejects is caught.
+    for line in YAML11_LINE_BREAK_RE.split(text.lstrip("\ufeff")):
+        if re.fullmatch(r"%YAML[ \t]+1\.1(?:[ \t]*(?:#.*)?)?", line):
+            return True
+    return False
+
+
+def raw_scalar_spellings(node, trail=()):
+    # Issue #812 review round 13: PyYAML resolves YAML 1.1-only spellings such
+    # as `off`, `yes`, `3:00`, `1_80`, and `2:30` to the same Python values
+    # as the canonical `false`, `true`, and decimal integers, but GitHub's
+    # workflow parser rejects those spellings or reads a leading-zero octal
+    # as decimal. Reject exactly the spellings where the two parsers diverge,
+    # while keeping every spelling GitHub accepts (true/false in any case,
+    # plain or signed decimal, unsigned hex, octal, and floats).
+    problems = []
+    if isinstance(node, yaml.ScalarNode):
+        if node.style is None:
+            trail_text = ":".join(str(part) for part in trail)
+            value = node.value
+            if node.tag == "tag:yaml.org,2002:bool":
+                if value not in GITHUB_BOOL_SCALARS:
+                    problems.append(trail_text)
+            elif node.tag in (
+                "tag:yaml.org,2002:int",
+                "tag:yaml.org,2002:float",
+            ):
+                if (
+                    "_" in value
+                    or ":" in value
+                    or YAML11_ONLY_NUMBER_RE.fullmatch(value)
+                ):
+                    problems.append(trail_text)
+    elif isinstance(node, yaml.SequenceNode):
+        for index, child in enumerate(node.value):
+            problems.extend(raw_scalar_spellings(child, trail + (index,)))
+    elif isinstance(node, yaml.MappingNode):
+        for key_node, value_node in node.value:
+            key = key_node.value if isinstance(key_node, yaml.ScalarNode) else "<key>"
+            problems.extend(raw_scalar_spellings(value_node, trail + (key,)))
+    return problems
+
+
+def raw_document_node(text):
+    if has_yaml11_directive(text):
         return None
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
     except Exception:
         return None
     if not isinstance(node, yaml.MappingNode):
+        return None
+    return node
+
+
+def raw_top_key_values(text):
+    # Issue #812 review round 12: the official workflow parser rejects a
+    # `%YAML 1.1` directive (`raw.indexOf is not a function`) while PyYAML
+    # accepts it, so the raw-key pin must reject the directive explicitly.
+    # The guard now matches every YAML line-break form.
+    node = raw_document_node(text)
+    if node is None:
         return None
     return [key_node.value for key_node, _ in node.value]
 
@@ -23841,9 +24083,26 @@ def load(path):
     doc = yaml.load(text, Loader=StrictLoader)
     if isinstance(doc, dict):
         wrapped = TriggerDoc(doc)
-        wrapped.raw_top_keys = raw_top_key_values(text)
+        raw_root = raw_document_node(text)
+        wrapped.raw_top_keys = (
+            [key_node.value for key_node, _ in raw_root.value]
+            if raw_root is not None
+            else None
+        )
+        wrapped.raw_scalars = (
+            raw_scalar_spellings(raw_root) if raw_root is not None else None
+        )
         return wrapped
     return doc
+
+
+def check_raw_scalars(doc, label, sink):
+    problems = getattr(doc, "raw_scalars", None)
+    if problems is None:
+        sink.append("%s(raw-scalars-unavailable)" % label)
+        return
+    for trail in problems:
+        sink.append("%s(yaml11-scalar-not-exact:%s)" % (label, trail))
 
 
 def trigger_key_is_literal(doc):
@@ -23867,13 +24126,37 @@ def raw_trigger_variant(path, replacement, name):
     return target
 
 
-def raw_directive_variant(path, name):
+def raw_directive_variant(path, name, sep="\n", leading="", bom=""):
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     target = os.path.join(STRUCT, name)
     with open(target, "w", encoding="utf-8") as handle:
-        handle.write("%YAML 1.1\n---\n" + text)
+        handle.write(bom + leading + "%YAML 1.1" + sep + "---" + sep + text)
     return target
+
+
+def raw_replace_variant(path, replacements, name):
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    for old, new in replacements:
+        if old not in text:
+            raise RuntimeError("raw replacement target not found: %s" % old)
+        text = text.replace(old, new, 1)
+    target = os.path.join(STRUCT, name)
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return target
+
+
+def raw_variant_catches(path, validator, needle, sink, label):
+    try:
+        variant_doc = load(path)
+        local = []
+        validator(variant_doc, local)
+        if not any(needle in problem for problem in local):
+            sink.append(label)
+    except Exception:
+        sink.append(label)
 
 
 def write(name, value):
@@ -24246,6 +24529,7 @@ def validate(doc, output, sink):
     if not isinstance(doc, dict):
         sink.append("eval.yml(yaml-not-mapping)")
         return
+    check_raw_scalars(doc, "eval.yml", sink)
     top_keys = set(doc)
     if True in top_keys:
         top_keys.discard(True)
@@ -24816,6 +25100,7 @@ def validate_test(doc, sink):
     if not isinstance(doc, dict):
         sink.append("test.yml(yaml-not-mapping)")
         return
+    check_raw_scalars(doc, "test.yml", sink)
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not isinstance(jobs.get("test"), dict):
         sink.append("test.yml(test-job-missing)")
@@ -24829,6 +25114,8 @@ def validate_test(doc, sink):
     check_arm_surface(
         doc, "test", TEST_WORKFLOW_KEYS, TEST_JOB_KEYS, "test.yml", sink
     )
+    if doc.get("concurrency") != EXPECTED_TEST_CONCURRENCY:
+        sink.append("test.yml(workflow-concurrency-not-exact)")
     test_job = jobs["test"]
     if test_job.get("if") != EXPECTED_TEST_JOB_IF:
         sink.append("test.yml(test-job-if-not-exact)")
@@ -25031,6 +25318,10 @@ def validate_test(doc, sink):
 
 
 def validate_review(doc, sink):
+    # Issue #812 review round 13: reject YAML 1.1-only scalar spellings in the
+    # review workflow before the parsed value pins can mask them.
+    if isinstance(doc, dict):
+        check_raw_scalars(doc, "review.yml", sink)
     # Issue #713 review round 10: opencode-review.yml runs first in the gate
     # chain and was the one PR-head arm with no validator at all. The same
     # staged gate, unconditional runner restore, and project-config opt-out
@@ -25065,6 +25356,8 @@ def validate_review(doc, sink):
     check_arm_surface(
         doc, "review", REVIEW_WORKFLOW_KEYS, REVIEW_JOB_KEYS, "review.yml", sink
     )
+    if doc.get("concurrency") != EXPECTED_REVIEW_CONCURRENCY:
+        sink.append("review.yml(workflow-concurrency-not-exact)")
     review_job = jobs["review"]
     if review_job.get("if") != EXPECTED_REVIEW_JOB_IF:
         sink.append("review.yml(review-job-if-not-exact)")
@@ -25233,6 +25526,7 @@ def validate_maintainer(doc, sink):
     if not isinstance(doc, dict):
         sink.append("maintainer.yml(yaml-not-mapping)")
         return
+    check_raw_scalars(doc, "maintainer.yml", sink)
     if not trigger_key_is_literal(doc):
         sink.append("maintainer.yml(trigger-key-not-exact)")
     jobs = doc.get("jobs")
@@ -26065,6 +26359,74 @@ if doc is not None:
             )
     except Exception:
         problems.append("eval.yml(structural-self-test-trigger-directive)")
+    # Issue #812 review round 13: NEL, LS, and PS are YAML line breaks to
+    # PyYAML, so the directive can follow one of them (or a BOM) and bypass a
+    # `^`-anchored guard while GitHub's parser still rejects the document.
+    for raw_label, sep, leading, bom in (
+        ("nel", "\x85", "", ""),
+        ("ls", "\u2028", "", ""),
+        ("ps", "\u2029", "", ""),
+        ("leading-nel", "\x85", "\x85", ""),
+        ("bom-nel", "\x85", "", "\ufeff"),
+        ("cr", "\r", "", ""),
+        ("crlf", "\r\n", "", ""),
+    ):
+        raw_path = raw_directive_variant(
+            ".github/workflows/opencode-eval.yml",
+            "eval-raw-directive-%s.yml" % raw_label,
+            sep=sep,
+            leading=leading,
+            bom=bom,
+        )
+        raw_variant_catches(
+            raw_path,
+            lambda d, s: validate(d, False, s),
+            "eval.yml(trigger-key-not-exact)",
+            problems,
+            "eval.yml(structural-self-test-trigger-directive-%s)" % raw_label,
+        )
+    # Issue #812 review round 13: YAML 1.1-only scalar spellings resolve to
+    # the pinned Python values under PyYAML but are rejected by GitHub, so
+    # each alias must red the parser-divergence pin.
+    for raw_label, old, new in (
+        ("off", "cancel-in-progress: false", "cancel-in-progress: off"),
+        ("sexagesimal", "timeout-minutes: 180", "timeout-minutes: 3:00"),
+        ("underscore", "timeout-minutes: 150", "timeout-minutes: 1_50"),
+    ):
+        raw_path = raw_replace_variant(
+            ".github/workflows/opencode-eval.yml",
+            ((old, new),),
+            "eval-raw-scalar-%s.yml" % raw_label,
+        )
+        raw_variant_catches(
+            raw_path,
+            lambda d, s: validate(d, False, s),
+            "yaml11-scalar-not-exact",
+            problems,
+            "eval.yml(structural-self-test-scalar-%s)" % raw_label,
+        )
+    # Positive control: GitHub accepts uppercase boolean casing and unsigned
+    # hex, and PyYAML reads them as the same pinned values. The parser-
+    # divergence pin must not reject these accepted spellings.
+    raw_path = raw_replace_variant(
+        ".github/workflows/opencode-eval.yml",
+        (
+            ("cancel-in-progress: false", "cancel-in-progress: FALSE"),
+            ("timeout-minutes: 180", "timeout-minutes: 0xB4"),
+        ),
+        "eval-raw-scalar-positive.yml",
+    )
+    try:
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate(raw_doc, False, raw_local)
+        if raw_local:
+            problems.append(
+                "eval.yml(structural-self-test-scalar-positive:%s)"
+                % ",".join(raw_local)
+            )
+    except Exception:
+        problems.append("eval.yml(structural-self-test-scalar-positive)")
 
 # Issue #713 review round 8: the Tester prompt is staged the same way (the
 # Tester approval is an eval prerequisite), and the maintainer comment poster
@@ -26113,6 +26475,20 @@ if test_doc is not None:
                     "permissions", "write-all"
                 ),
                 "test.yml(test-permissions-not-exact)",
+            ),
+            (
+                "workflow-concurrency-group",
+                lambda d: d["concurrency"].__setitem__(
+                    "group", "opencode-test-shared"
+                ),
+                "test.yml(workflow-concurrency-not-exact)",
+            ),
+            (
+                "workflow-concurrency-cancel",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", True
+                ),
+                "test.yml(workflow-concurrency-not-exact)",
             ),
         ):
             test_job_mutant = copy.deepcopy(test_doc)
@@ -26379,6 +26755,44 @@ if test_doc is not None:
             )
     except Exception:
         problems.append("test.yml(structural-self-test-trigger-directive)")
+    for raw_label, sep, leading, bom in (
+        ("nel", "\x85", "", ""),
+        ("ls", "\u2028", "", ""),
+        ("ps", "\u2029", "", ""),
+        ("leading-nel", "\x85", "\x85", ""),
+        ("bom-nel", "\x85", "", "\ufeff"),
+        ("cr", "\r", "", ""),
+        ("crlf", "\r\n", "", ""),
+    ):
+        raw_path = raw_directive_variant(
+            TEST_WF,
+            "test-raw-directive-%s.yml" % raw_label,
+            sep=sep,
+            leading=leading,
+            bom=bom,
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_test,
+            "test.yml(trigger-key-not-exact)",
+            problems,
+            "test.yml(structural-self-test-trigger-directive-%s)" % raw_label,
+        )
+    for raw_label, old, new in (
+        ("off", "cancel-in-progress: false", "cancel-in-progress: off"),
+        ("sexagesimal", "timeout-minutes: 120", "timeout-minutes: 2:00"),
+        ("underscore", "timeout-minutes: 90", "timeout-minutes: 9_0"),
+    ):
+        raw_path = raw_replace_variant(
+            TEST_WF, ((old, new),), "test-raw-scalar-%s.yml" % raw_label
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_test,
+            "yaml11-scalar-not-exact",
+            problems,
+            "test.yml(structural-self-test-scalar-%s)" % raw_label,
+        )
 
 try:
     review_doc = load(REVIEW_WF)
@@ -26417,6 +26831,20 @@ if review_doc is not None:
                     "timeout-minutes", 1
                 ),
                 "review.yml(review-job-timeout-not-exact)",
+            ),
+            (
+                "workflow-concurrency-group",
+                lambda d: d["concurrency"].__setitem__(
+                    "group", "opencode-review-shared"
+                ),
+                "review.yml(workflow-concurrency-not-exact)",
+            ),
+            (
+                "workflow-concurrency-cancel",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", True
+                ),
+                "review.yml(workflow-concurrency-not-exact)",
             ),
         ):
             review_job_mutant = copy.deepcopy(review_doc)
@@ -26802,6 +27230,44 @@ if review_doc is not None:
             )
     except Exception:
         problems.append("review.yml(structural-self-test-trigger-directive)")
+    for raw_label, sep, leading, bom in (
+        ("nel", "\x85", "", ""),
+        ("ls", "\u2028", "", ""),
+        ("ps", "\u2029", "", ""),
+        ("leading-nel", "\x85", "\x85", ""),
+        ("bom-nel", "\x85", "", "\ufeff"),
+        ("cr", "\r", "", ""),
+        ("crlf", "\r\n", "", ""),
+    ):
+        raw_path = raw_directive_variant(
+            REVIEW_WF,
+            "review-raw-directive-%s.yml" % raw_label,
+            sep=sep,
+            leading=leading,
+            bom=bom,
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_review,
+            "review.yml(trigger-key-not-exact)",
+            problems,
+            "review.yml(structural-self-test-trigger-directive-%s)" % raw_label,
+        )
+    for raw_label, old, new in (
+        ("off", "cancel-in-progress: false", "cancel-in-progress: off"),
+        ("sexagesimal", "timeout-minutes: 180", "timeout-minutes: 3:00"),
+        ("underscore", "timeout-minutes: 150", "timeout-minutes: 1_50"),
+    ):
+        raw_path = raw_replace_variant(
+            REVIEW_WF, ((old, new),), "review-raw-scalar-%s.yml" % raw_label
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_review,
+            "yaml11-scalar-not-exact",
+            problems,
+            "review.yml(structural-self-test-scalar-%s)" % raw_label,
+        )
 
 try:
     maintainer_doc = load(MAINTAINER_WF)
@@ -26846,6 +27312,47 @@ if maintainer_doc is not None:
             )
     except Exception:
         problems.append("maintainer.yml(structural-self-test-trigger-directive)")
+    for raw_label, sep, leading, bom in (
+        ("nel", "\x85", "", ""),
+        ("ls", "\u2028", "", ""),
+        ("ps", "\u2029", "", ""),
+        ("leading-nel", "\x85", "\x85", ""),
+        ("bom-nel", "\x85", "", "\ufeff"),
+        ("cr", "\r", "", ""),
+        ("crlf", "\r\n", "", ""),
+    ):
+        raw_path = raw_directive_variant(
+            MAINTAINER_WF,
+            "maintainer-raw-directive-%s.yml" % raw_label,
+            sep=sep,
+            leading=leading,
+            bom=bom,
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_maintainer,
+            "maintainer.yml(trigger-key-not-exact)",
+            problems,
+            "maintainer.yml(structural-self-test-trigger-directive-%s)"
+            % raw_label,
+        )
+    for raw_label, old, new in (
+        ("off", "cancel-in-progress: false", "cancel-in-progress: off"),
+        ("required-off", "required: false", "required: off"),
+        ("yes", "required: false", "required: yes"),
+        ("sexagesimal", "timeout-minutes: 75", "timeout-minutes: 1:15"),
+        ("underscore", "timeout-minutes: 60", "timeout-minutes: 6_0"),
+    ):
+        raw_path = raw_replace_variant(
+            MAINTAINER_WF, ((old, new),), "maintainer-raw-scalar-%s.yml" % raw_label
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_maintainer,
+            "yaml11-scalar-not-exact",
+            problems,
+            "maintainer.yml(structural-self-test-scalar-%s)" % raw_label,
+        )
     try:
         maintainer_mutant = copy.deepcopy(maintainer_doc)
         for step in maintainer_mutant["jobs"]["maintainer"]["steps"]:
@@ -29017,9 +29524,9 @@ R30_POST_MOCK
   fi
 fi
 if [ -z "$r30_bad" ]; then
-  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive are rejected), the workflow name and concurrency policy are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
+  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive after any YAML line break, including NEL, LS, and PS, are rejected), every unquoted boolean or numeric scalar must use a spelling GitHub parses the same way (so off, yes, 3:00, 1_80, 2:30, 0264, and binary or signed-hex forms are rejected, while true/false casing, decimal, unsigned hex, octal, and float spellings stay green), the workflow name and the exact eval, test, and review concurrency maps are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
 else
-  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green)" "bad"
+  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, and the test/review concurrency maps are now value-pinned so a re-grouped or aliased queue reds)" "bad"
 fi
 
 # [R31] Agent bootstrap token scope guard (issue #743): `opencode github run`
