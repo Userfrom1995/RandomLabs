@@ -1109,12 +1109,54 @@ def lab_trigger(document):
 
 
 GITHUB_BOOL_SCALARS = {"true", "True", "TRUE", "false", "False", "FALSE"}
+SCHEMA_BOOL_KEYS = {
+    "required",
+    "continue-on-error",
+    "cancel-in-progress",
+    "persist-credentials",
+}
 YAML11_ONLY_NUMBER_RE = re.compile(
     r"(?:^[+-]?0[0-7]+$)"
     r"|(?:^[+-]0[xX][0-9a-fA-F]+$)"
     r"|(?:^[+-]?0[bB][01]+$)"
 )
 YAML11_LINE_BREAK_RE = re.compile(r"[\r\n\x85\u2028\u2029]")
+
+
+def strict_equal(actual, expected):
+    # Issue #812 review round 15: Python treats 0 == False and 1 == True, so
+    # a type-blind value pin accepted `required: 0` and `cancel-in-progress:
+    # 0` for their boolean expected values. Compare types recursively so an
+    # int, string, or float can never satisfy a boolean pin.
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return set(actual) == set(expected) and all(
+            strict_equal(actual[key], expected[key]) for key in expected
+        )
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            strict_equal(actual_item, expected_item)
+            for actual_item, expected_item in zip(actual, expected)
+        )
+    return actual == expected
+
+
+def schema_bool_problems(value, trail=()):
+    # Issue #812 review round 15: a boolean schema field parsed from `0`, `1`,
+    # or a quoted string is not a boolean to GitHub even when Python compares
+    # it equal. Report every such field by path so the pin cannot be satisfied
+    # by a type-confused scalar.
+    problems = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key in SCHEMA_BOOL_KEYS and type(child) is not bool:
+                problems.append(":".join(str(part) for part in trail + (key,)))
+            problems.extend(schema_bool_problems(child, trail + (key,)))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            problems.extend(schema_bool_problems(child, trail + (index,)))
+    return problems
 
 
 def has_yaml11_directive(text):
@@ -1139,22 +1181,25 @@ def raw_scalar_spellings(node, trail=()):
     # plain or signed decimal, unsigned hex, octal, and floats).
     problems = []
     if isinstance(node, yaml.ScalarNode):
-        if node.style is None:
-            trail_text = ":".join(str(part) for part in trail)
-            value = node.value
-            if node.tag == "tag:yaml.org,2002:bool":
-                if value not in GITHUB_BOOL_SCALARS:
-                    problems.append(trail_text)
-            elif node.tag in (
-                "tag:yaml.org,2002:int",
-                "tag:yaml.org,2002:float",
+        # Issue #812 review round 15: an explicit `!!bool "no"` tag resolves
+        # to the same Python False as the canonical spelling, but the old
+        # style guard skipped every quoted scalar. Inspect the resolved tag
+        # regardless of style so only GitHub-accepted spellings pass.
+        trail_text = ":".join(str(part) for part in trail)
+        value = node.value
+        if node.tag == "tag:yaml.org,2002:bool":
+            if value not in GITHUB_BOOL_SCALARS:
+                problems.append(trail_text)
+        elif node.tag in (
+            "tag:yaml.org,2002:int",
+            "tag:yaml.org,2002:float",
+        ):
+            if (
+                "_" in value
+                or ":" in value
+                or YAML11_ONLY_NUMBER_RE.fullmatch(value)
             ):
-                if (
-                    "_" in value
-                    or ":" in value
-                    or YAML11_ONLY_NUMBER_RE.fullmatch(value)
-                ):
-                    problems.append(trail_text)
+                problems.append(trail_text)
     elif isinstance(node, yaml.SequenceNode):
         for index, child in enumerate(node.value):
             problems.extend(raw_scalar_spellings(child, trail + (index,)))
@@ -1212,15 +1257,17 @@ if raw_root is not None:
         out.append(" lab-yaml11-scalar-not-exact:%s" % raw_trail)
 jobs = doc.get("jobs") if isinstance(doc, dict) else None
 if isinstance(doc, dict):
+    for bool_trail in schema_bool_problems(doc):
+        out.append(" lab-schema-bool-not-exact:%s" % bool_trail)
     if normalized_top_keys(doc) != EXPECTED_LAB_WORKFLOW_KEYS:
         out.append(" lab-workflow-keys-changed")
     if raw_keys is None or raw_keys.count("on") != 1:
         out.append(" lab-trigger-key-not-exact")
     if doc.get("name") != EXPECTED_LAB_WORKFLOW_NAME:
         out.append(" lab-workflow-name-not-exact")
-    if doc.get("concurrency") != EXPECTED_LAB_CONCURRENCY:
+    if not strict_equal(doc.get("concurrency"), EXPECTED_LAB_CONCURRENCY):
         out.append(" lab-workflow-concurrency-not-exact")
-    if lab_trigger(doc) != EXPECTED_LAB_TRIGGER:
+    if not strict_equal(lab_trigger(doc), EXPECTED_LAB_TRIGGER):
         out.append(" lab-trigger-not-exact")
     if doc.get("permissions") != EXPECTED_LAB_PERMISSIONS:
         out.append(" lab-workflow-permissions-not-exact")
@@ -1555,7 +1602,13 @@ else
   r11_mutant47=$(mktemp 2>/dev/null || true)
   r11_mutant48=$(mktemp 2>/dev/null || true)
   r11_mutant49=$(mktemp 2>/dev/null || true)
-  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ] || [ -z "$r11_mutant34" ] || [ -z "$r11_mutant35" ] || [ -z "$r11_mutant36" ] || [ -z "$r11_mutant37" ] || [ -z "$r11_mutant38" ] || [ -z "$r11_mutant39" ] || [ -z "$r11_mutant40" ] || [ -z "$r11_mutant41" ] || [ -z "$r11_mutant42" ] || [ -z "$r11_mutant43" ] || [ -z "$r11_mutant44" ] || [ -z "$r11_mutant45" ] || [ -z "$r11_mutant46" ] || [ -z "$r11_mutant47" ] || [ -z "$r11_mutant48" ] || [ -z "$r11_mutant49" ]; then
+  r11_mutant50=$(mktemp 2>/dev/null || true)
+  r11_mutant51=$(mktemp 2>/dev/null || true)
+  r11_mutant52=$(mktemp 2>/dev/null || true)
+  r11_mutant53=$(mktemp 2>/dev/null || true)
+  r11_mutant54=$(mktemp 2>/dev/null || true)
+  r11_mutant55=$(mktemp 2>/dev/null || true)
+  if [ -z "$r11_mutant" ] || [ -z "$r11_mutant2" ] || [ -z "$r11_mutant3" ] || [ -z "$r11_mutant4" ] || [ -z "$r11_mutant5" ] || [ -z "$r11_mutant6" ] || [ -z "$r11_mutant7" ] || [ -z "$r11_mutant8" ] || [ -z "$r11_mutant9" ] || [ -z "$r11_mutant10" ] || [ -z "$r11_mutant11" ] || [ -z "$r11_mutant12" ] || [ -z "$r11_mutant13" ] || [ -z "$r11_mutant14" ] || [ -z "$r11_mutant15" ] || [ -z "$r11_mutant16" ] || [ -z "$r11_mutant17" ] || [ -z "$r11_mutant18" ] || [ -z "$r11_mutant19" ] || [ -z "$r11_mutant20" ] || [ -z "$r11_mutant21" ] || [ -z "$r11_mutant22" ] || [ -z "$r11_mutant23" ] || [ -z "$r11_mutant24" ] || [ -z "$r11_mutant25" ] || [ -z "$r11_mutant26" ] || [ -z "$r11_mutant27" ] || [ -z "$r11_mutant28" ] || [ -z "$r11_mutant29" ] || [ -z "$r11_mutant30" ] || [ -z "$r11_mutant31" ] || [ -z "$r11_mutant32" ] || [ -z "$r11_mutant33" ] || [ -z "$r11_mutant34" ] || [ -z "$r11_mutant35" ] || [ -z "$r11_mutant36" ] || [ -z "$r11_mutant37" ] || [ -z "$r11_mutant38" ] || [ -z "$r11_mutant39" ] || [ -z "$r11_mutant40" ] || [ -z "$r11_mutant41" ] || [ -z "$r11_mutant42" ] || [ -z "$r11_mutant43" ] || [ -z "$r11_mutant44" ] || [ -z "$r11_mutant45" ] || [ -z "$r11_mutant46" ] || [ -z "$r11_mutant47" ] || [ -z "$r11_mutant48" ] || [ -z "$r11_mutant49" ] || [ -z "$r11_mutant50" ] || [ -z "$r11_mutant51" ] || [ -z "$r11_mutant52" ] || [ -z "$r11_mutant53" ] || [ -z "$r11_mutant54" ] || [ -z "$r11_mutant55" ]; then
     r11_bad="${r11_bad} lab.yml(mutation-sandbox-unavailable)"
   else
     # Deletion: the edit line is gone.
@@ -2324,6 +2377,36 @@ R11DIRECTIVEBREAK
     sed '0,/timeout-minutes: 180/s//timeout-minutes: 0xB4/' "$LAB_WF" > "$r11_mutant49"
     [ -z "$(r11_check_lab_wf "$r11_mutant49")" ] \
       || r11_bad="${r11_bad} lab.yml(lab-accepted-hex-timeout-rejected)"
+    # Issue #812 review round 15: Python's 0 == False let an int satisfy the
+    # boolean `required` pin, and a quoted explicit `!!bool` tag hid a
+    # non-canonical spelling behind the old style guard. Each shape must red
+    # its named diagnostic while canonical tagged spellings stay accepted.
+    sed '0,/required: false/s//required: 0/' "$LAB_WF" > "$r11_mutant50"
+    r11_schema_result=$(r11_check_lab_wf "$r11_mutant50")
+    printf '%s' "$r11_schema_result" | grep -qF 'lab-schema-bool-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-schema-bool-int-not-caught)"
+    printf '%s' "$r11_schema_result" | grep -qF 'lab-trigger-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-trigger-int-bool-not-caught)"
+    sed '0,/required: false/s//required: !!bool "no"/' "$LAB_WF" > "$r11_mutant51"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant51")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-quoted-bool-tag-no-not-caught)"
+    sed '0,/continue-on-error: true/s//continue-on-error: !!bool "yes"/' "$LAB_WF" > "$r11_mutant52"
+    r11_scalar_result=$(r11_check_lab_wf "$r11_mutant52")
+    printf '%s' "$r11_scalar_result" | grep -qF 'lab-yaml11-scalar-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-agent-quoted-bool-tag-yes-not-caught)"
+    sed '0,/continue-on-error: true/s//continue-on-error: 1/' "$LAB_WF" > "$r11_mutant53"
+    r11_schema_result=$(r11_check_lab_wf "$r11_mutant53")
+    printf '%s' "$r11_schema_result" | grep -qF 'agent-step-not-continue-on-error' \
+      || r11_bad="${r11_bad} lab.yml(lab-agent-int-continue-not-caught)"
+    printf '%s' "$r11_schema_result" | grep -qF 'lab-schema-bool-not-exact' \
+      || r11_bad="${r11_bad} lab.yml(lab-agent-int-continue-schema-not-caught)"
+    sed '0,/required: false/s//required: !!bool "false"/' "$LAB_WF" > "$r11_mutant54"
+    [ -z "$(r11_check_lab_wf "$r11_mutant54")" ] \
+      || r11_bad="${r11_bad} lab.yml(lab-accepted-quoted-bool-false-rejected)"
+    sed '0,/continue-on-error: true/s//continue-on-error: !!bool "TRUE"/' "$LAB_WF" > "$r11_mutant55"
+    [ -z "$(r11_check_lab_wf "$r11_mutant55")" ] \
+      || r11_bad="${r11_bad} lab.yml(lab-accepted-quoted-bool-TRUE-rejected)"
     # Issue #812 review round 6 B1: the checker used to run non-isolated
     # Python, so a repo-root yaml.py or hashlib.py could shadow the real
     # module and return a benign document (or satisfy every hash pin). The
@@ -2347,13 +2430,13 @@ R11DIRECTIVEBREAK
         || r11_bad="${r11_bad} lab.yml(r11-checker-not-isolated-hashlib)"
       rm -rf "$r11_shadow_dir"
     fi
-    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33" "$r11_mutant34" "$r11_mutant35" "$r11_mutant36" "$r11_mutant37" "$r11_mutant38" "$r11_mutant39" "$r11_mutant40" "$r11_mutant41" "$r11_mutant42" "$r11_mutant43" "$r11_mutant44" "$r11_mutant45" "$r11_mutant46" "$r11_mutant47" "$r11_mutant48" "$r11_mutant49"
+    rm -f "$r11_mutant" "$r11_mutant2" "$r11_mutant3" "$r11_mutant4" "$r11_mutant5" "$r11_mutant6" "$r11_mutant7" "$r11_mutant8" "$r11_mutant9" "$r11_mutant10" "$r11_mutant11" "$r11_mutant12" "$r11_mutant13" "$r11_mutant14" "$r11_mutant15" "$r11_mutant16" "$r11_mutant17" "$r11_mutant18" "$r11_mutant19" "$r11_mutant20" "$r11_mutant21" "$r11_mutant22" "$r11_mutant23" "$r11_mutant24" "$r11_mutant25" "$r11_mutant26" "$r11_mutant27" "$r11_mutant28" "$r11_mutant29" "$r11_mutant30" "$r11_mutant31" "$r11_mutant32" "$r11_mutant33" "$r11_mutant34" "$r11_mutant35" "$r11_mutant36" "$r11_mutant37" "$r11_mutant38" "$r11_mutant39" "$r11_mutant40" "$r11_mutant41" "$r11_mutant42" "$r11_mutant43" "$r11_mutant44" "$r11_mutant45" "$r11_mutant46" "$r11_mutant47" "$r11_mutant48" "$r11_mutant49" "$r11_mutant50" "$r11_mutant51" "$r11_mutant52" "$r11_mutant53" "$r11_mutant54" "$r11_mutant55"
   fi
 fi
 if [ -z "$r11_bad" ]; then
-  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key (a %YAML 1.1 directive is rejected after any YAML line break, including NEL, LS, and PS), and every unquoted boolean or numeric scalar must use a spelling GitHub parses the same way (so off, yes, 3:00, 1_80, 2:30, 0264, and binary or signed-hex forms are rejected, while true/false casing, decimal, unsigned hex, octal, and float spellings stay green), and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a %YAML 1.1 directive, a YAML 1.1 scalar alias, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
+  check "R11" "lab.yml strip and push PAT steps are gated on the written decision file (crashed runs never push), and the push step applies the agent-authored PR body/title to an existing PR through a bot-token gh pr edit under the same linkage guard, so a corrected delegation ledger is never stranded on the create-only path; the pins run in an isolated interpreter (python3 -I -, so a repo-root yaml or hashlib shadow cannot green the checker or its mutation generators) and parse the workflow with the strict duplicate-key-rejecting loader, read jobs.lab.steps, pin the exact 12-step name sequence and the whole effective mapping of every non-agent step (so no pre-gate run, Clear if/shell, or post-gate run can be rewritten without a red) plus the exact Clear/gate/Verify/strip/push run scalars (strict LF split with control-break rejection, so CR/LS/PS obfuscation cannot hide an in-shell exit), pin the lab workflow name, singleton job set, and concurrency map plus the lab workflow and job key surfaces, the literal on trigger key (a %YAML 1.1 directive is rejected after any YAML line break, including NEL, LS, and PS), and every tagged boolean or numeric scalar must use a spelling GitHub parses the same way, including quoted explicit tags (so off, yes, 3:00, 1_80, 2:30, 0264, binary or signed-hex forms, and quoted !!bool no/yes spellings are rejected, while true/false casing, decimal, unsigned hex, octal, float, and canonical tagged spellings stay green), every boolean schema field must parse as a bool, the exact lab trigger and concurrency maps are compared type-strictly (so required: 0 and cancel-in-progress: 0 cannot satisfy a boolean pin), and the exact lab trigger map, workflow permissions, job if, runs-on, and timeout values (so a renamed workflow, an extra sibling job, a re-grouped queue, a disabled job, a YAML 1.1 boolean trigger alias such as On: or true:, a %YAML 1.1 directive, a YAML 1.1 scalar alias, a widened trigger, a downgraded permission, or a hostile runner cannot ride a green audit), require the exact gated if scalar (a substring or an appended || true cannot loosen it), scan every lab step for whitespace-collapsed gh pr edit invocations as defense in depth (the step allowlist is the security boundary), require every pre-gate decision-file mention to be a read, with Clear pinned to exactly rm -f, Verify pinned whole-scalar, and the agent step envelope with its exact top-level key set, exact env map, with key set, and prompt SHA-256 pinned (a forged verdict file, an early BASH_ENV write, or an early prompt write cannot pass the gate), and pin the body assignment set across the whole push run, so a decoy job, a job-level block scalar, a reordered linkage guard, a post-edit body rewrite, a gutted strip, or a renamed step cannot shadow the real contract (issues #807, #812)" "ok"
 else
-  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) or a %YAML 1.1 directive satisfies PyYAML's parse while GitHub's parser rejects the workflow, so the lane can never run; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, so the lane can never run)" "bad"
+  check "R11" "post-agent PAT gate missing:${r11_bad} (issue #422 residual: an ungated always() push ships partial state from crashed runs; issue #807 review round 1: create-only metadata strands the PR body; issue #812 review round 2: CR/control-break obfuscation, a substring if, a double-spaced owner-PAT edit, a pre-gate forged decision file, an unpinned Clear or Verify run, an unpinned strip run, a post-edit body rewrite, or a step rename silently weakens the resumed-PR metadata contract; issue #812 quality gate: an unpinned pre-gate run plus a skipped or no-op Clear can forge a decision for a crashed run; issue #812 review round 5: an unpinned agent env or prompt can write the decision before the agent and survive a crash; issue #812 review round 10: an unpinned lab trigger, job gate, permissions, runs-on, or timeout can silently skip, widen, or redirect the owner-PAT lab lane; issue #812 review round 11: an unpinned workflow name, job set, or concurrency map can rename the lane out of failure triage, add a sibling job with the lab lane authority, or re-group its queue; issue #812 review round 12: a YAML 1.1 boolean trigger alias (true: or On:) or a %YAML 1.1 directive satisfies PyYAML's parse while GitHub's parser rejects the workflow, so the lane can never run; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, so the lane can never run; issue #812 review round 15: a type-blind trigger or concurrency comparison let required: 0 and cancel-in-progress: 0 satisfy boolean pins, a quoted explicit !!bool tag with a no/yes spelling bypassed the style guard, and an int continue-on-error rode the agent pin)" "bad"
 fi
 
 # [R12] Actor write gate (issue #428): every /oc-gated agent workflow (any
@@ -23527,6 +23610,78 @@ EXPECTED_REVIEW_CONCURRENCY = {
     "queue": "max",
     "cancel-in-progress": False,
 }
+# Issue #812 review round 15: the maintainer trigger map had no exact value
+# pin, so `required: 0` (Python 0 == False) and a changed event list stayed
+# green. Pin every trigger value with the type-strict comparator.
+EXPECTED_MAINTAINER_TRIGGER = {
+    "schedule": [{"cron": "*/20 * * * *"}],
+    "workflow_dispatch": {
+        "inputs": {
+            "pr_number": {
+                "description": "PR to focus on (optional)",
+                "required": False,
+                "type": "string",
+            },
+            "issue_number": {
+                "description": "Issue to focus on (optional)",
+                "required": False,
+                "type": "string",
+            },
+            "quota_recovery": {
+                "description": (
+                    "Internal: quota-wall recovery attempt number "
+                    "(do not set manually)"
+                ),
+                "required": False,
+                "type": "string",
+            },
+            "reason": {
+                "description": (
+                    "Why this run was triggered (e.g. approve: PR #N)"
+                ),
+                "required": False,
+                "type": "string",
+            },
+        }
+    },
+    "issue_comment": {"types": ["created"]},
+    "issues": {"types": ["opened"]},
+    "pull_request": {"types": ["opened", "closed"]},
+    "workflow_run": {
+        "workflows": [
+            "auditor",
+            "Deploy static site to GitHub Pages",
+            "Lab Engineer",
+            "opencode-review",
+            "opencode-pr-trigger",
+            "opencode-test",
+            "opencode-peros-test",
+            "ideate",
+            "opencode",
+            "opencode-recover",
+            "poolduel-m1",
+            "poolduel-m2",
+            "poolduel-m9",
+            "poolduel-m10-soak",
+            "curator",
+            "opencode-eval",
+            "tor-cli",
+            "pet-release",
+            "maze-chase-release",
+        ],
+        "types": ["completed"],
+    },
+}
+# Issue #812 review round 15: pin every step that carries continue-on-error to
+# its exact boolean value, and reject the key on any other step. An int 1 or a
+# false value silently changes whether a failed agent or helper stops the lane.
+EXPECTED_TEST_CONTINUE_ON_ERROR = {"Run opencode tester": True}
+EXPECTED_REVIEW_CONTINUE_ON_ERROR = {"Run opencode reviewer": True}
+EXPECTED_MAINTAINER_CONTINUE_ON_ERROR = {
+    "Get opencode version": True,
+    "Run Maintainer agent": True,
+    "Approve held CI runs (PR or repo-wide sweep)": True,
+}
 # Issue #812 review round 9: the trigger map was key-set only, so changing the
 # event type silently stalled the lane while the audit stayed green. Pin the
 # exact issue_comment trigger for the PR-gated arms.
@@ -23994,6 +24149,53 @@ YAML11_ONLY_NUMBER_RE = re.compile(
     r"|(?:^[+-]?0[bB][01]+$)"
 )
 YAML11_LINE_BREAK_RE = re.compile(r"[\r\n\x85\u2028\u2029]")
+SCHEMA_BOOL_KEYS = {
+    "required",
+    "continue-on-error",
+    "cancel-in-progress",
+    "persist-credentials",
+}
+
+
+def strict_equal(actual, expected):
+    # Issue #812 review round 15: Python treats 0 == False and 1 == True, so
+    # a type-blind value pin accepted `required: 0` and `cancel-in-progress:
+    # 0` for their boolean expected values. Compare types recursively so an
+    # int, string, or float can never satisfy a boolean pin.
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return set(actual) == set(expected) and all(
+            strict_equal(actual[key], expected[key]) for key in expected
+        )
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            strict_equal(actual_item, expected_item)
+            for actual_item, expected_item in zip(actual, expected)
+        )
+    return actual == expected
+
+
+def schema_bool_problems(value, trail=()):
+    # Issue #812 review round 15: a boolean schema field parsed from `0`, `1`,
+    # or a quoted string is not a boolean to GitHub even when Python compares
+    # it equal. Report every such field by path so the pin cannot be satisfied
+    # by a type-confused scalar.
+    problems = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key in SCHEMA_BOOL_KEYS and type(child) is not bool:
+                problems.append(":".join(str(part) for part in trail + (key,)))
+            problems.extend(schema_bool_problems(child, trail + (key,)))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            problems.extend(schema_bool_problems(child, trail + (index,)))
+    return problems
+
+
+def check_schema_bools(doc, label, sink):
+    for trail in schema_bool_problems(doc):
+        sink.append("%s(schema-bool-not-exact:%s)" % (label, trail))
 
 
 class TriggerDoc(dict):
@@ -24028,22 +24230,25 @@ def raw_scalar_spellings(node, trail=()):
     # plain or signed decimal, unsigned hex, octal, and floats).
     problems = []
     if isinstance(node, yaml.ScalarNode):
-        if node.style is None:
-            trail_text = ":".join(str(part) for part in trail)
-            value = node.value
-            if node.tag == "tag:yaml.org,2002:bool":
-                if value not in GITHUB_BOOL_SCALARS:
-                    problems.append(trail_text)
-            elif node.tag in (
-                "tag:yaml.org,2002:int",
-                "tag:yaml.org,2002:float",
+        # Issue #812 review round 15: an explicit `!!bool "no"` tag resolves
+        # to the same Python False as the canonical spelling, but the old
+        # style guard skipped every quoted scalar. Inspect the resolved tag
+        # regardless of style so only GitHub-accepted spellings pass.
+        trail_text = ":".join(str(part) for part in trail)
+        value = node.value
+        if node.tag == "tag:yaml.org,2002:bool":
+            if value not in GITHUB_BOOL_SCALARS:
+                problems.append(trail_text)
+        elif node.tag in (
+            "tag:yaml.org,2002:int",
+            "tag:yaml.org,2002:float",
+        ):
+            if (
+                "_" in value
+                or ":" in value
+                or YAML11_ONLY_NUMBER_RE.fullmatch(value)
             ):
-                if (
-                    "_" in value
-                    or ":" in value
-                    or YAML11_ONLY_NUMBER_RE.fullmatch(value)
-                ):
-                    problems.append(trail_text)
+                problems.append(trail_text)
     elif isinstance(node, yaml.SequenceNode):
         for index, child in enumerate(node.value):
             problems.extend(raw_scalar_spellings(child, trail + (index,)))
@@ -24137,10 +24342,19 @@ def raw_directive_variant(path, name, sep="\n", leading="", bom=""):
 
 def raw_replace_variant(path, replacements, name):
     with open(path, encoding="utf-8") as handle:
-        text = handle.read()
+        original = handle.read()
+    text = original
     for old, new in replacements:
         if old not in text:
-            raise RuntimeError("raw replacement target not found: %s" % old)
+            # Issue #812 review round 15: a baseline that no longer carries
+            # the fixture anchor must fail the audit by name, not abort the
+            # checker with an uncaught RuntimeError that hides every later
+            # R30 result behind a misleading shell diagnostic.
+            problems.append(
+                "raw-replacement-anchor-missing:%s:%s" % (name, old)
+            )
+            text = original
+            break
         text = text.replace(old, new, 1)
     target = os.path.join(STRUCT, name)
     with open(target, "w", encoding="utf-8") as handle:
@@ -24530,6 +24744,7 @@ def validate(doc, output, sink):
         sink.append("eval.yml(yaml-not-mapping)")
         return
     check_raw_scalars(doc, "eval.yml", sink)
+    check_schema_bools(doc, "eval.yml", sink)
     top_keys = set(doc)
     if True in top_keys:
         top_keys.discard(True)
@@ -24538,7 +24753,7 @@ def validate(doc, output, sink):
         sink.append("eval.yml(workflow-keys-not-exact)")
     if not trigger_key_is_literal(doc):
         sink.append("eval.yml(trigger-key-not-exact)")
-    if arm_trigger(doc) != EXPECTED_ARM_TRIGGER:
+    if not strict_equal(arm_trigger(doc), EXPECTED_ARM_TRIGGER):
         sink.append("eval.yml(trigger-not-exact)")
     for planted in ("defaults", "env"):
         if planted in doc:
@@ -24565,7 +24780,7 @@ def validate(doc, output, sink):
     # cannot drop queued eval runs.
     if doc.get("name") != EXPECTED_WORKFLOW_NAME:
         sink.append("eval.yml(workflow-name-not-opencode-eval)")
-    if doc.get("concurrency") != EXPECTED_CONCURRENCY:
+    if not strict_equal(doc.get("concurrency"), EXPECTED_CONCURRENCY):
         sink.append("eval.yml(workflow-concurrency-not-exact)")
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or set(jobs) != {"eval"}:
@@ -25101,6 +25316,7 @@ def validate_test(doc, sink):
         sink.append("test.yml(yaml-not-mapping)")
         return
     check_raw_scalars(doc, "test.yml", sink)
+    check_schema_bools(doc, "test.yml", sink)
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not isinstance(jobs.get("test"), dict):
         sink.append("test.yml(test-job-missing)")
@@ -25114,7 +25330,7 @@ def validate_test(doc, sink):
     check_arm_surface(
         doc, "test", TEST_WORKFLOW_KEYS, TEST_JOB_KEYS, "test.yml", sink
     )
-    if doc.get("concurrency") != EXPECTED_TEST_CONCURRENCY:
+    if not strict_equal(doc.get("concurrency"), EXPECTED_TEST_CONCURRENCY):
         sink.append("test.yml(workflow-concurrency-not-exact)")
     test_job = jobs["test"]
     if test_job.get("if") != EXPECTED_TEST_JOB_IF:
@@ -25132,6 +25348,13 @@ def validate_test(doc, sink):
     ]
     if actual_step_names != EXPECTED_TEST_STEP_NAMES:
         sink.append("test.yml(step-sequence-not-exact)")
+    actual_continue = {
+        step.get("name"): step.get("continue-on-error")
+        for step in steps
+        if isinstance(step, dict) and "continue-on-error" in step
+    }
+    if not strict_equal(actual_continue, EXPECTED_TEST_CONTINUE_ON_ERROR):
+        sink.append("test.yml(continue-on-error-steps-not-exact)")
     validate_arm(
         doc,
         "test.yml",
@@ -25298,6 +25521,8 @@ def validate_test(doc, sink):
         # to read the staged copy. Pin that reference, so a workflow edit
         # cannot point the Tester back at the PR-controlled prompt.
         agent_step = steps[agent[0]]
+        if agent_step.get("continue-on-error") is not True:
+            sink.append("test.yml(agent-step-not-continue-on-error)")
         agent_with = agent_step.get("with")
         agent_prompt = agent_with.get("prompt") if isinstance(agent_with, dict) else None
         if (
@@ -25322,6 +25547,7 @@ def validate_review(doc, sink):
     # review workflow before the parsed value pins can mask them.
     if isinstance(doc, dict):
         check_raw_scalars(doc, "review.yml", sink)
+        check_schema_bools(doc, "review.yml", sink)
     # Issue #713 review round 10: opencode-review.yml runs first in the gate
     # chain and was the one PR-head arm with no validator at all. The same
     # staged gate, unconditional runner restore, and project-config opt-out
@@ -25356,8 +25582,15 @@ def validate_review(doc, sink):
     check_arm_surface(
         doc, "review", REVIEW_WORKFLOW_KEYS, REVIEW_JOB_KEYS, "review.yml", sink
     )
-    if doc.get("concurrency") != EXPECTED_REVIEW_CONCURRENCY:
+    if not strict_equal(doc.get("concurrency"), EXPECTED_REVIEW_CONCURRENCY):
         sink.append("review.yml(workflow-concurrency-not-exact)")
+    actual_continue = {
+        step.get("name"): step.get("continue-on-error")
+        for step in steps
+        if isinstance(step, dict) and "continue-on-error" in step
+    }
+    if not strict_equal(actual_continue, EXPECTED_REVIEW_CONTINUE_ON_ERROR):
+        sink.append("review.yml(continue-on-error-steps-not-exact)")
     review_job = jobs["review"]
     if review_job.get("if") != EXPECTED_REVIEW_JOB_IF:
         sink.append("review.yml(review-job-if-not-exact)")
@@ -25492,6 +25725,8 @@ def validate_review(doc, sink):
             elif not (checkouts[0] < stage_index < actors[0] < agent_index):
                 sink.append("review.yml(prompt-stage-order)")
             agent = steps[agent_index]
+            if agent.get("continue-on-error") is not True:
+                sink.append("review.yml(agent-step-not-continue-on-error)")
             agent_env = agent.get("env")
             if (
                 not isinstance(agent_env, dict)
@@ -25527,8 +25762,11 @@ def validate_maintainer(doc, sink):
         sink.append("maintainer.yml(yaml-not-mapping)")
         return
     check_raw_scalars(doc, "maintainer.yml", sink)
+    check_schema_bools(doc, "maintainer.yml", sink)
     if not trigger_key_is_literal(doc):
         sink.append("maintainer.yml(trigger-key-not-exact)")
+    if not strict_equal(arm_trigger(doc), EXPECTED_MAINTAINER_TRIGGER):
+        sink.append("maintainer.yml(trigger-not-exact)")
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not isinstance(jobs.get("maintainer"), dict):
         sink.append("maintainer.yml(maintainer-job-missing)")
@@ -25547,6 +25785,22 @@ def validate_maintainer(doc, sink):
     ]
     if actual_step_names != EXPECTED_MAINTAINER_STEP_NAMES:
         sink.append("maintainer.yml(step-sequence-not-exact)")
+    actual_continue = {
+        step.get("name"): step.get("continue-on-error")
+        for step in steps
+        if isinstance(step, dict) and "continue-on-error" in step
+    }
+    if not strict_equal(actual_continue, EXPECTED_MAINTAINER_CONTINUE_ON_ERROR):
+        sink.append("maintainer.yml(continue-on-error-steps-not-exact)")
+    agent_hits = [
+        step
+        for step in steps
+        if isinstance(step, dict) and step.get("name") == "Run Maintainer agent"
+    ]
+    if len(agent_hits) == 1 and (
+        agent_hits[0].get("continue-on-error") is not True
+    ):
+        sink.append("maintainer.yml(agent-step-not-continue-on-error)")
     # Issue #713 review round 11: an extra job is an extra execution surface,
     # and a job named like the maintainer one is not needed. Pin the job set
     # and the action surface (only the reviewed checkout and cache actions)
@@ -25703,7 +25957,8 @@ def validate_maintainer(doc, sink):
                 "maintainer.yml(owner-pat-step-env-not-exact:%s)" % pinned_name
             )
         if "continue-on-error" in pinned and (
-            pinned_step.get("continue-on-error") != pinned["continue-on-error"]
+            pinned_step.get("continue-on-error")
+            is not pinned["continue-on-error"]
         ):
             sink.append(
                 "maintainer.yml(owner-pat-step-continue-not-exact:%s)"
@@ -26405,6 +26660,41 @@ if doc is not None:
             problems,
             "eval.yml(structural-self-test-scalar-%s)" % raw_label,
         )
+    # Issue #812 review round 15: an int 0 in a boolean schema field and a
+    # quoted boolean string must each red the schema pin, and the int must
+    # also red the type-strict concurrency pin.
+    for raw_label, old, new, needle in (
+        (
+            "schema-bool-int",
+            "cancel-in-progress: false",
+            "cancel-in-progress: 0",
+            "eval.yml(schema-bool-not-exact",
+        ),
+        (
+            "concurrency-int",
+            "cancel-in-progress: false",
+            "cancel-in-progress: 0",
+            "eval.yml(workflow-concurrency-not-exact)",
+        ),
+        (
+            "schema-bool-string",
+            "persist-credentials: true",
+            'persist-credentials: "true"',
+            "eval.yml(schema-bool-not-exact",
+        ),
+    ):
+        raw_path = raw_replace_variant(
+            ".github/workflows/opencode-eval.yml",
+            ((old, new),),
+            "eval-raw-schema-%s.yml" % raw_label,
+        )
+        raw_variant_catches(
+            raw_path,
+            lambda d, s: validate(d, False, s),
+            needle,
+            problems,
+            "eval.yml(structural-self-test-schema-%s)" % raw_label,
+        )
     # Positive control: GitHub accepts uppercase boolean casing and unsigned
     # hex, and PyYAML reads them as the same pinned values. The parser-
     # divergence pin must not reject these accepted spellings.
@@ -26490,6 +26780,20 @@ if test_doc is not None:
                 ),
                 "test.yml(workflow-concurrency-not-exact)",
             ),
+            (
+                "workflow-concurrency-int",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", 0
+                ),
+                "test.yml(workflow-concurrency-not-exact)",
+            ),
+            (
+                "workflow-concurrency-schema-string",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", "false"
+                ),
+                "test.yml(schema-bool-not-exact",
+            ),
         ):
             test_job_mutant = copy.deepcopy(test_doc)
             test_job_local = []
@@ -26501,6 +26805,36 @@ if test_doc is not None:
                 continue
             if not any(needle in problem for problem in test_job_local):
                 problems.append("test.yml(structural-self-test-%s)" % label)
+        # Issue #812 review round 15: every step carrying continue-on-error is
+        # pinned to an exact True, so an int 1, a false, or an extra step with
+        # the key must fail the real validator by name.
+        for label, value, needle in (
+            (
+                "continue-int",
+                1,
+                "test.yml(continue-on-error-steps-not-exact)",
+            ),
+            (
+                "continue-false",
+                False,
+                "test.yml(continue-on-error-steps-not-exact)",
+            ),
+            (
+                "continue-agent-int",
+                1,
+                "test.yml(agent-step-not-continue-on-error)",
+            ),
+        ):
+            test_continue_mutant = copy.deepcopy(test_doc)
+            for step in test_continue_mutant["jobs"]["test"]["steps"]:
+                if isinstance(step, dict) and step.get("id") == "test":
+                    step["continue-on-error"] = value
+            test_continue_local = []
+            validate_test(test_continue_mutant, test_continue_local)
+            if not any(needle in problem for problem in test_continue_local):
+                problems.append(
+                    "test.yml(structural-self-test-%s)" % label
+                )
         test_job_set_mutant = copy.deepcopy(test_doc)
         test_job_set_mutant["jobs"]["audit-extra"] = {
             "permissions": "write-all",
@@ -26793,6 +27127,54 @@ if test_doc is not None:
             problems,
             "test.yml(structural-self-test-scalar-%s)" % raw_label,
         )
+    # Issue #812 review round 15: the type-strict concurrency pin, the schema
+    # boolean pin, and the quoted explicit bool-tag guard must each be
+    # load-bearing on the tester workflow.
+    for raw_label, old, new, needle in (
+        (
+            "schema-bool",
+            "cancel-in-progress: false",
+            "cancel-in-progress: 0",
+            "test.yml(schema-bool-not-exact",
+        ),
+        (
+            "continue-tag-yes",
+            "continue-on-error: true",
+            'continue-on-error: !!bool "yes"',
+            "test.yml(yaml11-scalar-not-exact",
+        ),
+    ):
+        raw_path = raw_replace_variant(
+            TEST_WF, ((old, new),), "test-raw-schema-%s.yml" % raw_label
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_test,
+            needle,
+            problems,
+            "test.yml(structural-self-test-schema-%s)" % raw_label,
+        )
+    raw_path = raw_replace_variant(
+        TEST_WF,
+        (
+            (
+                "cancel-in-progress: false",
+                'cancel-in-progress: !!bool "false"',
+            ),
+        ),
+        "test-raw-schema-positive.yml",
+    )
+    try:
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_test(raw_doc, raw_local)
+        if raw_local:
+            problems.append(
+                "test.yml(structural-self-test-schema-positive:%s)"
+                % ",".join(raw_local)
+            )
+    except Exception:
+        problems.append("test.yml(structural-self-test-schema-positive)")
 
 try:
     review_doc = load(REVIEW_WF)
@@ -26846,6 +27228,20 @@ if review_doc is not None:
                 ),
                 "review.yml(workflow-concurrency-not-exact)",
             ),
+            (
+                "workflow-concurrency-int",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", 0
+                ),
+                "review.yml(workflow-concurrency-not-exact)",
+            ),
+            (
+                "workflow-concurrency-schema-string",
+                lambda d: d["concurrency"].__setitem__(
+                    "cancel-in-progress", "false"
+                ),
+                "review.yml(schema-bool-not-exact",
+            ),
         ):
             review_job_mutant = copy.deepcopy(review_doc)
             review_job_local = []
@@ -26857,6 +27253,38 @@ if review_doc is not None:
                 continue
             if not any(needle in problem for problem in review_job_local):
                 problems.append("review.yml(structural-self-test-%s)" % label)
+        # Issue #812 review round 15: every review step carrying
+        # continue-on-error is pinned to an exact True, so an int 1, a false,
+        # or an extra step with the key must fail by name.
+        for label, value, needle in (
+            (
+                "continue-int",
+                1,
+                "review.yml(continue-on-error-steps-not-exact)",
+            ),
+            (
+                "continue-false",
+                False,
+                "review.yml(continue-on-error-steps-not-exact)",
+            ),
+            (
+                "continue-agent-int",
+                1,
+                "review.yml(agent-step-not-continue-on-error)",
+            ),
+        ):
+            review_continue_mutant = copy.deepcopy(review_doc)
+            for step in review_continue_mutant["jobs"]["review"]["steps"]:
+                if isinstance(step, dict) and step.get("id") == "review":
+                    step["continue-on-error"] = value
+            review_continue_local = []
+            validate_review(review_continue_mutant, review_continue_local)
+            if not any(
+                needle in problem for problem in review_continue_local
+            ):
+                problems.append(
+                    "review.yml(structural-self-test-%s)" % label
+                )
         review_job_set_mutant = copy.deepcopy(review_doc)
         review_job_set_mutant["jobs"]["audit-extra"] = {
             "permissions": "write-all",
@@ -27268,6 +27696,54 @@ if review_doc is not None:
             problems,
             "review.yml(structural-self-test-scalar-%s)" % raw_label,
         )
+    # Issue #812 review round 15: the type-strict concurrency pin, the schema
+    # boolean pin, and the quoted explicit bool-tag guard must each be
+    # load-bearing on the reviewer workflow.
+    for raw_label, old, new, needle in (
+        (
+            "schema-bool",
+            "cancel-in-progress: false",
+            "cancel-in-progress: 0",
+            "review.yml(schema-bool-not-exact",
+        ),
+        (
+            "continue-tag-yes",
+            "continue-on-error: true",
+            'continue-on-error: !!bool "yes"',
+            "review.yml(yaml11-scalar-not-exact",
+        ),
+    ):
+        raw_path = raw_replace_variant(
+            REVIEW_WF, ((old, new),), "review-raw-schema-%s.yml" % raw_label
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_review,
+            needle,
+            problems,
+            "review.yml(structural-self-test-schema-%s)" % raw_label,
+        )
+    raw_path = raw_replace_variant(
+        REVIEW_WF,
+        (
+            (
+                "cancel-in-progress: false",
+                'cancel-in-progress: !!bool "false"',
+            ),
+        ),
+        "review-raw-schema-positive.yml",
+    )
+    try:
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_review(raw_doc, raw_local)
+        if raw_local:
+            problems.append(
+                "review.yml(structural-self-test-schema-positive:%s)"
+                % ",".join(raw_local)
+            )
+    except Exception:
+        problems.append("review.yml(structural-self-test-schema-positive)")
 
 try:
     maintainer_doc = load(MAINTAINER_WF)
@@ -27353,6 +27829,128 @@ if maintainer_doc is not None:
             problems,
             "maintainer.yml(structural-self-test-scalar-%s)" % raw_label,
         )
+    # Issue #812 review round 15: the maintainer trigger map is now pinned
+    # type-strictly, so an int 0, a quoted explicit bool tag with a YAML 1.1
+    # spelling, and a quoted boolean string must each red by name. A
+    # canonical tagged false stays accepted.
+    for raw_label, old, new, needle in (
+        (
+            "required-int",
+            "required: false",
+            "required: 0",
+            "maintainer.yml(trigger-not-exact)",
+        ),
+        (
+            "required-int-schema",
+            "required: false",
+            "required: 0",
+            "maintainer.yml(schema-bool-not-exact",
+        ),
+        (
+            "required-tag-no",
+            "required: false",
+            'required: !!bool "no"',
+            "maintainer.yml(yaml11-scalar-not-exact",
+        ),
+        (
+            "required-string",
+            "required: false",
+            'required: "false"',
+            "maintainer.yml(schema-bool-not-exact",
+        ),
+    ):
+        raw_path = raw_replace_variant(
+            MAINTAINER_WF,
+            ((old, new),),
+            "maintainer-raw-schema-%s.yml" % raw_label,
+        )
+        raw_variant_catches(
+            raw_path,
+            validate_maintainer,
+            needle,
+            problems,
+            "maintainer.yml(structural-self-test-schema-%s)" % raw_label,
+        )
+    raw_path = raw_replace_variant(
+        MAINTAINER_WF,
+        (("required: false", 'required: !!bool "false"'),),
+        "maintainer-raw-schema-positive.yml",
+    )
+    try:
+        raw_doc = load(raw_path)
+        raw_local = []
+        validate_maintainer(raw_doc, raw_local)
+        if raw_local:
+            problems.append(
+                "maintainer.yml(structural-self-test-schema-positive:%s)"
+                % ",".join(raw_local)
+            )
+    except Exception:
+        problems.append("maintainer.yml(structural-self-test-schema-positive)")
+    # Issue #812 review round 15: every maintainer step carrying
+    # continue-on-error is pinned to an exact True. An int 1 or a false on
+    # the helper, the agent, or the pinned owner-PAT step must fail by name,
+    # and the pinned-step comparison must use identity rather than ==.
+    for label, step_name, value, needle in (
+        (
+            "continue-helper-int",
+            "Get opencode version",
+            1,
+            "maintainer.yml(continue-on-error-steps-not-exact)",
+        ),
+        (
+            "continue-helper-false",
+            "Get opencode version",
+            False,
+            "maintainer.yml(continue-on-error-steps-not-exact)",
+        ),
+        (
+            "continue-agent-int",
+            "Run Maintainer agent",
+            1,
+            "maintainer.yml(continue-on-error-steps-not-exact)",
+        ),
+        (
+            "continue-agent-int-direct",
+            "Run Maintainer agent",
+            1,
+            "maintainer.yml(agent-step-not-continue-on-error)",
+        ),
+        (
+            "continue-agent-false",
+            "Run Maintainer agent",
+            False,
+            "maintainer.yml(continue-on-error-steps-not-exact)",
+        ),
+        (
+            "continue-pinned-int",
+            "Approve held CI runs (PR or repo-wide sweep)",
+            1,
+            "maintainer.yml(owner-pat-step-continue-not-exact:"
+            "Approve held CI runs (PR or repo-wide sweep))",
+        ),
+        (
+            "continue-pinned-false",
+            "Approve held CI runs (PR or repo-wide sweep)",
+            False,
+            "maintainer.yml(owner-pat-step-continue-not-exact:"
+            "Approve held CI runs (PR or repo-wide sweep))",
+        ),
+    ):
+        maintainer_continue_mutant = copy.deepcopy(maintainer_doc)
+        for step in maintainer_continue_mutant["jobs"]["maintainer"]["steps"]:
+            if isinstance(step, dict) and step.get("name") == step_name:
+                step["continue-on-error"] = value
+        maintainer_continue_local = []
+        validate_maintainer(
+            maintainer_continue_mutant, maintainer_continue_local
+        )
+        if not any(
+            needle in problem for problem in maintainer_continue_local
+        ):
+            problems.append(
+                "maintainer.yml(structural-self-test-%s)" % label
+            )
     try:
         maintainer_mutant = copy.deepcopy(maintainer_doc)
         for step in maintainer_mutant["jobs"]["maintainer"]["steps"]:
@@ -29524,9 +30122,9 @@ R30_POST_MOCK
   fi
 fi
 if [ -z "$r30_bad" ]; then
-  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive after any YAML line break, including NEL, LS, and PS, are rejected), every unquoted boolean or numeric scalar must use a spelling GitHub parses the same way (so off, yes, 3:00, 1_80, 2:30, 0264, and binary or signed-hex forms are rejected, while true/false casing, decimal, unsigned hex, octal, and float spellings stay green), the workflow name and the exact eval, test, and review concurrency maps are pinned, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
+  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive after any YAML line break, including NEL, LS, and PS, are rejected), every tagged boolean or numeric scalar must use a spelling GitHub parses the same way, including quoted explicit tags (so off, yes, 3:00, 1_80, 2:30, 0264, binary or signed-hex forms, and quoted !!bool no/yes spellings are rejected, while true/false casing, decimal, unsigned hex, octal, float, and canonical tagged spellings stay green), every boolean schema field must parse as a bool, the workflow name and the exact eval, test, and review concurrency maps and the exact maintainer trigger map are pinned with type-strict comparison (so required: 0 and cancel-in-progress: 0 cannot satisfy a boolean pin), and every test, review, and maintainer step carrying continue-on-error is pinned to an exact true with identity comparison on the pinned owner-PAT step, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27) (issues #713, #873)" "ok"
 else
-  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, and the test/review concurrency maps are now value-pinned so a re-grouped or aliased queue reds)" "bad"
+  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, and the test/review concurrency maps are now value-pinned so a re-grouped or aliased queue reds; issue #812 review round 15: type-blind comparisons let required: 0 and cancel-in-progress: 0 satisfy boolean pins, quoted explicit !!bool no/yes spellings bypassed the style guard, the maintainer trigger map was unpinned, and test/review/maintainer continue-on-error steps (including the pinned owner-PAT step) were unpinned or compared with !=)" "bad"
 fi
 
 # [R31] Agent bootstrap token scope guard (issue #743): `opencode github run`
