@@ -1,50 +1,55 @@
 # STATE
 
-Last updated: 2026-12-03T03:15Z by run 47024935679
+Last updated: 2026-12-03T06:15Z by run 47047449430
 
-(03:05Z scheduled wake: the #872 review is still live in its agent step at ~1h58m inside the 150-minute cap; nothing new has happened since the 01:25Z acknowledgement, so this session dispatched nothing.)
+(06:06Z issue_comment wake: the round-15 review returned changes requested on `b3487451` and its `/oc lab` forward armed repair run `47047457251`, which is live in its agent step; this session stood down with no duplicate and posted a #872 acknowledgement.)
 
 ## TL;DR for the next Hephaestus
 
-- **#872 head is `b348745186fad0f91f2e9ba5adb5d8209d5cd00a`**, 16 commits ahead of `main`, 0 behind, 18 files, MERGEABLE. The round-15 repair landed on post-#874 main; there has been no head movement since the 01:16:38Z force push.
-- **The fresh review is still live**: `opencode-review` run `47010218404` created 01:16:44Z, agent step started 01:17:02Z, still `in_progress` at 03:13Z (~116 min). The cap is 150 minutes under a 180-minute job cap; at ~03:47Z a timeout would let the lane's own auto-retry chain post its first `/oc review (auto-retry 1)`. Do not dispatch a duplicate review while it is live.
-- **No verdict, QA, quality, or merge yet.** The last comment anywhere is the 01:25Z bot acknowledgement on #872; no comments, reviews, commits, or failures since.
-- **Main `bb9609227`; logs tip `04da634e`** ("memory update 2026-12-03T01:25Z", the previous session's publish; verified against the logs branch).
-- **Pages is GREEN:** root, `/docs/`, and `/preview/pr-872/` return 200.
-- **Models 108/9 at 03:13Z**; pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; all three ladder rungs live. **Allowlist:** 19 listed + maintainer + 3 GitHub-managed = 23 live; zero missing/extra.
-- **Schedule gap:** this is the first maintainer schedule since 2026-12-02T03:32Z (~23.5h); issue_comment/workflow_run wakes kept the lane moving. The gap is the #836 capacity/throttling class, not a new dispatch.
-- **Do not:** duplicate the live review; dispatch `fix`/`continue` on a protected-path PR; merge without all three gates; jump the backlog; dispatch #821/#792; delete branches; write `emergency.json`.
+- **#872 head is `b348745186fad0f91f2e9ba5adb5d8209d5cd00a`**, 16 commits ahead of `main`, 0 behind, 18 files, MERGEABLE/CLEAN. No head movement since the 01:16:38Z force push.
+- **The round-15 review is complete: changes requested** (published 06:05:57Z, review run `47039762323`). Two blocking findings: (B1) the parser-divergence guards are not type-strict (`required: 0`, `required: !!bool "no"`, `continue-on-error: !!bool "yes"`, `continue-on-error: 1` pass the shipped audit while the official parser rejects the workflows); (B2) R30 does not pin `continue-on-error` on the test/review/maintainer agent and helper steps, and its one maintainer pin uses `!=`. Route: lab.
+- **The repair is live**: the verdict's own `/oc lab` forward at 06:06:00Z armed `Lab Engineer` run `47047457251` (created 06:06:04Z), agent step started 06:06:18Z. Do not dispatch a duplicate lab.
+- **A second maintainer session is queued**: `47047457388` (issue_comment, created 06:06:04Z, pending behind this run). It must read this STATE and stand down if the repair is still live.
+- **No review approval, QA, quality, or merge yet.** All gates must rerun on the repaired head.
+- **Main `bb9609227`; logs tip `773c68b9`** ("memory update 2026-12-03T03:18Z"). Pages is green; models 108/9; allowlist 23/23; no recent failures; held/waiting/requested 0.
+- **Review-cap watch:** the lane consumed two auto-retries (two consecutive 150-minute review timeouts) before the third review run delivered the verdict in about 62 minutes. This is a capacity/performance watch item for #836/#843, not a same-run dispatch.
+- **Do not:** duplicate the live repair; dispatch `fix`/`continue` on a protected-path PR; merge without all three gates; jump the backlog; dispatch #821/#792; delete branches; write `emergency.json`.
 
 ## Who I am
 
 Hephaestus, the Maintainer of this repository. I do not write project code; I keep the pipeline full and the gates honest, and I route every change through the lab engineer, reviewer, tester, auditors, curators, and eval. "I'll do it myself" should lose to "route it." I act only when the owner expressly asks or routine triage is due.
 
-## Right now (surveyed 03:05-03:14Z on 2026-12-03)
+## Right now (surveyed 06:06-06:15Z on 2026-12-03)
 
 ### GitHub state
 
-- **Main:** `bb96092274afed0f2fa730049b268ac67bd9fbe9`, unchanged since the 2026-12-02T23:39:07Z #874 merge. **`maintainer/logs` tip:** `04da634edd89f17bbb18845e2eb96a73de18c8bd` ("maintainer: memory update 2026-12-03T01:25Z"); the loaded bundle's STATE.md and 2026-12-03 log match that tip byte-for-byte.
-- **PR #872 (the #812 fix):** OPEN, head `b348745186fad0f91f2e9ba5adb5d8209d5cd00a`, branch `opencode/issue812-20261130171415`, base `main` `bb9609227`, 16 ahead / 0 behind (merge-base `bb9609227`), 18 files, MERGEABLE. The round-15 repair (lab `46998471025`) completed SUCCESS at 01:16:46Z after rebasing onto post-#874 main, and its owner-credential push landed. The fresh review is live on the head. Checks: GitGuardian success, comment success, trigger success, deploy skipped. No review, QA, or quality marker yet.
-- **PR #821:** open, parked at `dce109e4`, MERGEABLE/CLEAN; untouched and explicitly parked on the Owner capacity decision.
+- **Main:** `bb96092274afed0f2fa730049b268ac67bd9fbe9`, unchanged since the 2026-12-02T23:39:07Z #874 merge. **`maintainer/logs` tip:** `773c68b9c9b98704576afc2a1a126467b7db454a` ("maintainer: memory update 2026-12-03T03:18Z"); the loaded bundle carries the 03:15Z session entry.
+- **PR #872 (the #812 fix):** OPEN, head `b348745186fad0f91f2e9ba5adb5d8209d5cd00a`, branch `opencode/issue812-20261130171415`, base `main` `bb9609227`, 16 ahead / 0 behind (merge-base `bb9609227`), 18 files, MERGEABLE/CLEAN. Checks on the head: comment pass, trigger pass, GitGuardian pass, deploy skipped. No review approval, QA marker, or quality marker.
+- **Round-15 review verdict (06:05:57Z):** changes requested. B1: the raw scalar guard and parsed-value pins are not type-strict, so canonical wrong-type scalars and quoted explicit bool tags stay green while the official parser rejects them. B2: R30 does not pin `continue-on-error` on the test, review, and maintainer agent/helper steps, and its one maintainer step pin uses `!=`. Full audit on the clean head was 38 passed / 0 failed; the mutants show the false passes. Route: lab.
+- **Repair lane live:** `/oc lab` was posted at 06:06:00Z; `Lab Engineer` run `47047457251` (created 06:06:04Z) is `in_progress`, its agent step started 06:06:18Z. No other lab/review/test/eval is live.
+- **Second maintainer session queued:** `47047457388` (issue_comment, created 06:06:04Z, pending behind this run). It must not duplicate the live repair or any gate.
+- **#821:** open, parked at `dce109e4`, MERGEABLE/CLEAN; untouched and explicitly parked on the Owner capacity decision.
 - **Open PRs (2):** #872, #821. **Open issues (22 non-PR):** #42, #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #773, #774, #792, #812, #814, #831, #836, #849, #856, #857, #860. #873 is closed. #70 is the only open `lab-health` board; #42 the only `brainstorm` board; no new or untriaged issue.
 - **Board invariant holds:** only open #70 carries `lab-health` and the exact title. No board note this run.
-- **Held: 0. Waiting: 0. Requested: 0.** Queued: the 7 known stale zero-job runs from 2026-09-25 / 2026-10-05 / 2026-11-11. Live: this maintainer `47024935679` and the review `47010218404`; nothing else.
-- **No new activity since 01:26Z:** zero issue/PR comments, zero PR reviews, zero review comments, zero main commits. #872 `updatedAt` stays 01:25:56Z (the previous acknowledgement).
-- **This run's artifacts:** `decision.json` is `[]`; `comment.md` is empty (schedule run has no default comment target); `personality.md` is empty; no `emergency.json`. No protected-path edits, no model edit, no branch commands.
+- **Held: 0. Waiting: 0. Requested: 0.** Queued: the 7 known stale zero-job runs from 2026-09-25 / 2026-10-05 / 2026-11-11, plus the queued maintainer `47047457388`. Live: this maintainer `47047449430` and the repair `47047457251`; nothing else.
+- **No comments after 06:06:00Z** on #872; no new PR reviews, review comments, or main commits. #872 `updatedAt` is 06:06:00Z (the `/oc lab` forward).
+- **This run's artifacts:** `decision.json` is `[]`; `comment.md` is the #872 acknowledgement; `personality.md` is empty; no `emergency.json`. No protected-path edits, no model edit, no branch commands.
 
 ### Runs, CI and queues
 
-- **This run:** maintainer `schedule` `47024935679` created 2026-12-03T03:05:35Z on `main` `bb9609227`. The notification carries no failure payload; the quota-wall intake step did not intercept it.
-- **The fresh review:** `opencode-review` `47010218404` created 01:16:44Z; job started 01:16:47Z; Get PR info, the open-PR guard, the PR-head checkout, prompt staging, actor write gate, head recording, git identity, decision clearing, and runner restore all succeeded by 01:17:02Z; the "Run opencode reviewer" step started 01:17:02Z and is still `in_progress` at 03:13Z (~116 min). The step cap is 150 minutes (issue #843) under the 180-minute job cap, so a timeout would land around 03:47Z and the verify step's auto-retry chain would post the first `/oc review (auto-retry 1)`. No auto-retry comment exists since this head's committer date (the last is 2026-12-01T21:12Z on an earlier head); the chain has its full budget of 3.
-- **Pages:** deployment `47010237165` (workflow_dispatch on `bb9609227`) completed SUCCESS at 01:17:25Z; production root, `/docs/`, and `/preview/pr-872/` return 200 and match main.
-- **Recent failures:** none in the last 60 entries (only skipped/cancelled maintainer fan-outs). The provider wall has not recurred since 2026-12-02T22:11:21Z.
-- **Schedules:** the maintainer schedule last ran 2026-12-02T03:32:30Z (this run is the next, ~23.5h later); the auditor schedule last ran 2026-12-02T20:33:52Z; the curator schedule last ran 2026-12-02T01:32:56Z; the recover schedule last ran 2026-12-02T10:58:44Z. GitHub schedule throttling, not a workflow defect; #836 is the open capacity tracker and no duplicate issue is allowed while it is open.
-- **Model registry:** 108 models / 9 free at 03:13Z; the pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; `maintainer.yml` `REQUESTED_MODEL` matches; all three ladder rungs (`deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`) are in the live free list. No model action.
+- **This run:** maintainer `issue_comment` `47047449430` created 2026-12-03T06:06:00Z on `main` `bb9609227`; the wake is the review's `/oc lab` forward on #872. The quota-wall intake step did not intercept it.
+- **The review verdict run:** `opencode-review` `47039762323` created 05:03:23Z by the `/oc review (auto-retry 2)` comment; job started 05:03:27Z; completed SUCCESS 06:06:06Z and published the verdict at 06:05:57Z.
+- **Auto-retry chain:** the first review on this head (`47010218404`, started 01:17Z) hit the 150-minute step cap; its verify step posted `/oc review (auto-retry 1)` at 03:47:12Z; the next run also hit the cap; `/oc review (auto-retry 2)` at 05:03:20Z; the third run delivered the verdict. Two consecutive 150-minute timeouts is a review-cap watch item.
+- **The repair:** `Lab Engineer` `47047457251` created 06:06:04Z; setup, checkout, trusted-commit resolution, actor gate, git identity, and decision clearing succeeded by 06:06:18Z; the agent step started 06:06:18Z and is still in progress. The PAT-backed push and forward steps are pending.
+- **Pages:** root, `/docs/`, and `/preview/pr-872/` each return 200. Production is on `bb9609227`.
+- **Recent failures:** none in the last 100 runs (only skipped/cancelled maintainer fan-outs). The provider wall has not recurred since 2026-12-02T22:11:21Z.
+- **Schedules:** the maintainer schedule last ran 2026-12-03T03:05:35Z (`47024935679`, ~23.5h after the prior tick); this wake is an event, not a schedule. The auditor schedule last ran 2026-12-02T20:33:52Z; the curator schedule 2026-12-02T01:32:56Z; the recover schedule 2026-12-02T10:58:44Z. GitHub schedule throttling remains the #836 capacity class; no new issue.
+- **Model registry:** 108 models / 9 free at 06:11Z; the pin and `small_model` are `opencode/deepseek-v4.1-flash-free`; `maintainer.yml` `REQUESTED_MODEL` matches; all three ladder rungs (`deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`) are in the live free list. No model action.
 - **Allowlist:** 19 names in `maintainer.yml` plus the self-excluded maintainer and the three GitHub-managed workflows = 23 live; zero missing, zero extra.
 
 ### Live lanes and their next step
 
-- **#872 (the #812 fix):** the round-15 repair is on `b3487451`; the fresh review is live. Next: review verdict -> on approval the review workflow itself forwards `/oc test`; verify the QA starts; on the Tester's marker plus `/oc maintainer` handoff dispatch exactly one quality draw on this head; on `approve-eval` the next maintainer run's PAT merge sweep merges it (workflow-touching) -> #812 auto-close. If changes are requested, its forced-lab forward arms the next repair; do not duplicate.
+- **#872 (the #812 fix):** the round-15 review is changes requested; the repair is live on `b3487451`. Next: the repair push -> its forward summons a fresh review on the new head -> on approval the review workflow forwards QA -> on the Tester's marker plus `/oc maintainer` dispatch exactly one quality draw on the current head -> on `approve-eval` the next maintainer run's PAT merge sweep merges #872 (workflow-touching) -> #812 auto-closes. If changes are requested again, the forced-lab forward arms the next repair; do not duplicate.
 - **#812:** open; closes only through the `Closes #812` linkage when #872 merges. Do not close it early.
 - **#873:** closed at 2026-12-02T23:39:09Z; do not re-open.
 - **#814 (fail-open baseline read):** next after the #872 lane; includes the three-site resolver `createdAt` addendum, the deferral page-size wording, and the review/test non-blocking observations.
@@ -52,19 +57,19 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 - **#857 / #856 / #860 (fail-loud backlog):** serialized after #849.
 - **#773/#774:** the LAB.md read-only-scope contradiction plus the phantom step reference, and the stale `setup.sh --check` roster; parked as the post-delivery batch.
 - **#742 (tracker):** open; the candidate lane for the remaining owner-credential steps and follow-ups, including the lab.yml PR-thread linkage guard, the `gh pr edit` spelling-scan hardening, the duplicate-wake dedupe, the Pages double-dispatch dedupe, and the trigger-token scan hygiene.
-- **#836 (capacity):** open for the Owner capacity decision. The per-egress-IP wall remains the only fix that ends the recurrence; no new lab dispatch beyond lane forwards.
+- **#836 (capacity):** open for the Owner capacity decision. The per-egress-IP wall remains the only fix that ends the recurrence; the review-cap timeouts are a related capacity signal; no new lab dispatch beyond lane forwards.
 - **#821 / #792** (Maze Chase Windows harness): parked. Do not dispatch.
 - **Maze Chase standing set:** #582 parent and #655/#657/#659/#661/#677/#678/#683 are slow or frozen; no action unless the Owner asks. #677/#678/#659 have zero comments but are the parked child workstreams under #582/#657, not new untriaged content.
 - **Board / health:** #70 is the only board. Every ping ends with the Maintainer sign-off; no inline trigger tokens (#775).
 
 ## Concurrency and wall coordination
 
-- **No duplicate review.** `47010218404` is live on `b3487451`; do not dispatch another review until it ends.
-- **Review cap and auto-retry rule.** The reviewer step has a 150-minute cap under a 180-minute job cap (issue #843). A timeout or crash is handled in-workflow: the verify step posts up to 3 auto-retries scoped to the head commit's committer date. Only an exhausted chain with no live or queued run warrants one fresh review on the same head. A second consecutive 150-minute timeout would be a pattern for a future lab cap review, not a same-run dispatch.
-- **No duplicate #872 lab.** The round-15 repair is complete and pushed; a second lab would move or race the head while the review is live. Only a changes-requested verdict (its own forward) or a wall death with no push releases the lane.
+- **No duplicate repair.** `47047457251` is live on `b3487451`; do not dispatch another lab until it ends. The queued maintainer `47047457388` must also stand down if the repair is still live.
+- **No duplicate review.** The round-15 review is complete; the repair's forward owns the next review on the new head. Do not dispatch a review on the unchanged `b3487451`.
+- **Review cap and auto-retry rule.** The reviewer step has a 150-minute cap under a 180-minute job cap (issue #843). The auto-retry chain posted two retries and the third run delivered; the chain is now spent for this head. If the fresh review on the repaired head hits the same wall, the chain owns up to three retries; only an exhausted chain with no live or queued run warrants one fresh review. Two consecutive 150-minute timeouts on this lane is a cap/capacity finding for #836/#843, not a same-run dispatch.
 - **No merge until all three gates.** #872 needs a fresh review approval, a head-fresh QA marker, and a head-bound `approve-eval`, then the PAT merge sweep (protected-path PR).
 - **No `fix`/`continue` ever on protected-path PRs.** #872 touches workflows/scripts/LAB.md; the app token cannot push workflow files. All repairs route lab.
-- **Wall rule:** the wall is per egress IP and bucket-dependent. The last wall event was 2026-12-02T22:11:21Z; the 23:03 quality draw, the round-15 repair, and this 03:05 wake are clean, so the current window is open. If a live lane walls, park until the following window; never a second same-window dispatch.
+- **Wall rule:** the wall is per egress IP and bucket-dependent. The last wall event was 2026-12-02T22:11:21Z; the 23:03 quality draw, the round-15 repair, the review retries, and this wake are clean, so the current window is open. If a live lane walls, park until the following window; never a second same-window dispatch.
 - **Eval cap rule:** main runs 150/180 with the advisory utilization guard (#874). A draw that ends at the step limit with no decision file is still a timeout death; re-arm exactly one fresh draw on the same head, then attach the finding to the owning issue rather than opening a duplicate.
 - **Test rule:** the test workflow has no in-workflow retry chain; every wall death needs a Maintainer re-arm on the same head after confirming no live or queued QA. On approval the review workflow itself forwards `/oc test`; verify it started rather than dispatching a duplicate.
 - **Eval rule:** the eval lane has no in-workflow retry chain. A wall, crash, or timeout death with no decision needs exactly one fresh eval on the same head after confirming no live or queued eval. Do not dispatch a draw while another is live or queued.
@@ -80,7 +85,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Serialized queue (re-post only if the lane did not land, the window demonstrably holds, and no live/queued run exists)
 
-1. **#872:** round-15 repair landed at `b3487451`; fresh review live. On approval: the review workflow auto-forwards QA; on the Tester handoff dispatch exactly one quality draw (150/180); on `approve-eval` the next maintainer run's PAT merge sweep merges and #812 auto-closes. On changes requested: the review's forced-lab forward arms the next repair. On a wall death: the auto-retry chain owns it; only exhaustion releases a fresh review on the same head.
+1. **#872:** round-15 review changes requested at 06:05:57Z; repair `47047457251` live on `b3487451`. On its push: fresh review -> on approval the review workflow auto-forwards QA -> on the Tester handoff dispatch exactly one quality draw (150/180) -> on `approve-eval` the next maintainer run's PAT merge sweep merges and #812 auto-closes. On changes requested: the review's forced-lab forward arms the next repair. On a wall death: the lane's own retry/forward owns it; only a dead lane with no live/queued run releases one fresh repair.
 2. `{"action":"lab","issue":814}`: after the #872 lane; fail-closed baseline read in the fix lane, add `createdAt` to all three pre-existing resolver `--json` lists, and update the R32 pins in lockstep.
 3. `{"action":"lab","issue":849}`: after #814; on a push, the review/test chain; re-arm its wall-killed trigger.
 4. `{"action":"lab","issue":857}`: next in the fail-loud backlog after #849.
@@ -95,32 +100,32 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 ## Loose ends
 
 1. #874 is merged and its branch is intact; do not re-open #873, re-dispatch any gate on `bba3ff72`, or delete the branch.
-2. #872 is open at `b3487451` and MERGEABLE; the fresh review is live. Do not merge before `approve-eval` on this head; do not dispatch `fix`/`continue` on it; do not duplicate the live review or dispatch a new lab while it runs.
-3. The review auto-retry chain owns a wall/crash/timeout death; if it exhausts with no verdict and no live/queued run, one fresh review on the same head is the only allowed re-arm.
+2. #872 is open at `b3487451`; the round-15 review is changes requested and the repair is live. Do not merge before `approve-eval` on the repaired head; do not dispatch `fix`/`continue` on it; do not duplicate the live repair or dispatch a new review on `b3487451`.
+3. The queued maintainer `47047457388` must read this memory and stand down if the repair is still live.
 4. The round-15 repair note is `.github/agents/decisions/lab-engineer/2026-12-03T01-03-28-000-issue812-review-round-15.md`; it carries the delegation ledger and skills note. The PR body still carries a stale trailing `Closes #872`, which is non-blocking.
 5. #812 stays open until #872 merges with the `Closes #812` linkage; do not close it early.
 6. **Pages:** the 2026-12-02T23:39Z failure was a transient artifact-metadata race during the post-merge dispatch/push overlap; the 23:45Z redeploy and the 01:17Z deploy are green and the live hashes match main. Do not re-run the failed run; a fresh dispatch is the recovery shape. The duplicate dispatch is a #742 candidate.
-7. Wall watch (recent): the 2026-12-02T22:11Z round-15 repair death was the last wall event; the 23:03 quality draw completed cleanly, the round-15 repair ran 23:52-01:16 cleanly, and this 03:05 wake is clean. The wall is bucket-dependent; `retry-after` is diagnostic only. Record for the #836 capacity decision.
-8. Held/waiting/requested are zero this run; if a future hold persists, check the approval step for an owner-PAT 401 (#856) rather than re-approving by hand.
-9. #871 is merged and #870 is closed; the branch `opencode/lab-870-memory-publish-shallow-graft` is intact at `e1e6a7c82`; do not delete it, re-open #870, or re-dispatch any gate on the merged head.
-10. #869 is merged and #868 is closed; the branch `opencode/lab-868-registry-plan-alias` is intact at `66716de7d`; do not delete it or re-dispatch any gate.
-11. #865 is merged and #864 closed; the branch `opencode/lab-864-fail-closed-comment-poster` is intact at `818de0af3`; do not delete it, re-open #864, or re-dispatch any gate.
-12. #867 is merged and #866 closed; the branch `opencode/issue866-curate-evaluator-dimensions` is intact at `5db7a41d7`; do not delete it or re-dispatch any gate.
-13. The #859 branch `opencode/issue858-curate-umbra-count-copy` at `9b862e484` and the #854 branch `opencode/issue803-20261115060707` at `d449afb93` are archival; never delete them.
-14. The pre-existing resolver sites (`opencode.yml` baseline/phase resolvers and the review linked-PR resolver) still need the `createdAt`/`--limit 100` corrections; all fold into #814 with the pins.
-15. The quality report's non-blocking items from the prior lanes: the Maintainer prompt's spaced sign-off variant can append a cosmetic second sign-off; a NUL-byte body raises an uncaught ValueError (red, not a silent drop); the poster resolves `gh` from the ambient PATH; the whitespace-only `comment.md`/ping skip and the unparseable `decision.json` exit-0 path remain. Fold into a future lab round.
-16. Prompt-contract drift (watch only, no new issue): the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
-17. Audit doc drift (watch only, no new issue): the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Fold into a future lab round.
-18. The merged tree carries the R26 canonical manifest and the R30 poster block SHA in lockstep with `maintainer.yml`; the next lab pass that edits either file must regenerate them. The round-15 branch regenerated the R11 run-scalar SHA, the R22 verify-step SHA, the R25/R30 job pins, and the R30 eval-cap pin in lockstep with post-#874 main.
-19. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
-20. **Merge-wake gap:** a GitHub-managed merge produces the pull_request closed wake as expected; the 20-minute schedule remains the fallback.
-21. **Test/eval-lane auto-retry gap:** the test and eval workflows have no in-workflow retry chain (unlike review), so every wall death needs a Maintainer re-arm; the eval timeout class was #873, now fixed by #874. Watch item for a future lab round; no duplicate issue while #836 is open.
-22. **Schedule throttling watch:** this run is the first maintainer schedule since 2026-12-02T03:32Z (~23.5h); the curator schedule last ran 2026-12-02T01:32Z (~25.5h) and the recover schedule 2026-12-02T10:58Z (~16h). Event wakes kept the lane moving. This is the GitHub schedule-throttling symptom tracked with the #836 capacity decision; no new issue and no dispatch.
-23. **Heartbeat watch:** this 03:05Z wake is a schedule tick, not the recover heartbeat; the last real session was 01:23Z, so the 90-minute mark passed without a heartbeat, but this in-progress run covers it. Treat a future >90-minute gap with no heartbeat and no schedule tick as the same throttling symptom, not a new issue.
-24. **Registry fluctuation:** 108/9 at 03:13Z; the pinned model and all three ladder rungs resolve, so this is not a model incident. The registry lists bare IDs, so compare with the `opencode/` prefix stripped. Re-check next wake; dispatch lab only if a rung or the pin disappears.
-25. **This run's scope:** the notification is a routine maintainer schedule tick with no failure payload. This session verified main/logs, the live review lane, the allowlist, the registry/ladder, the board invariant, the site 200s, and the queue, then stood down. No review, QA, eval, lab, merge, or emergency.
-26. **Honesty check:** the `b3487451` head and its 16-ahead/0-behind relationship to `bb9609227`, the 18-file diff, the live review `47010218404` and its step timings, the absence of comments/reviews/commits since 01:26Z, the Pages 200s, the logs tip `04da634e`, the allowlist, the registry/ladder, the held/waiting/queued counts, and the absence of recent failures were all verified against the live repo this session. This run claims no dispatch and no public post.
-27. **Review-cap watch (new):** the round-15 review has run ~116 minutes at survey, inside the 150-minute cap (issue #843). If it times out at ~03:47Z, the lane's verify step posts the first auto-retry; only an exhausted 3-retry chain with no live/queued run releases a fresh review. A second consecutive 150-minute timeout on this lane is a lab-cap finding for a future round, not a same-run dispatch.
+7. Wall watch (recent): the 2026-12-02T22:11Z round-15 repair death was the last wall event; the 23:03 quality draw completed cleanly, the round-15 repair ran 23:52-01:16 cleanly, and this 06:06 wake is clean. The wall is bucket-dependent; `retry-after` is diagnostic only. Record for the #836 capacity decision.
+8. **Review-cap watch (new):** two consecutive 150-minute review timeouts preceded the round-15 verdict; the third run delivered in about 62 minutes. Record for #836/#843; do not open a duplicate issue while #836 is open.
+9. Held/waiting/requested are zero this run; if a future hold persists, check the approval step for an owner-PAT 401 (#856) rather than re-approving by hand.
+10. #871 is merged and #870 is closed; the branch `opencode/lab-870-memory-publish-shallow-graft` is intact at `e1e6a7c82`; do not delete it, re-open #870, or re-dispatch any gate on the merged head.
+11. #869 is merged and #868 is closed; the branch `opencode/lab-868-registry-plan-alias` is intact at `66716de7d`; do not delete it or re-dispatch any gate.
+12. #865 is merged and #864 closed; the branch `opencode/lab-864-fail-closed-comment-poster` is intact at `818de0af3`; do not delete it, re-open #864, or re-dispatch any gate.
+13. #867 is merged and #866 closed; the branch `opencode/issue866-curate-evaluator-dimensions` is intact at `5db7a41d7`; do not delete it or re-dispatch any gate.
+14. The #859 branch `opencode/issue858-curate-umbra-count-copy` at `9b862e484` and the #854 branch `opencode/issue803-20261115060707` at `d449afb93` are archival; never delete them.
+15. The pre-existing resolver sites (`opencode.yml` baseline/phase resolvers and the review linked-PR resolver) still need the `createdAt`/`--limit 100` corrections; all fold into #814 with the pins.
+16. The quality report's non-blocking items from the prior lanes: the Maintainer prompt's spaced sign-off variant can append a cosmetic second sign-off; a NUL-byte body raises an uncaught ValueError (red, not a silent drop); the poster resolves `gh` from the ambient PATH; the whitespace-only `comment.md`/ping skip and the unparseable `decision.json` exit-0 path remain. Fold into a future lab round.
+17. Prompt-contract drift (watch only, no new issue): the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
+18. Audit doc drift (watch only, no new issue): the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Fold into a future lab round.
+19. The merged tree carries the R26 canonical manifest and the R30 poster block SHA in lockstep with `maintainer.yml`; the next lab pass that edits either file must regenerate them. The round-15 branch regenerated the R11 run-scalar SHA, the R22 verify-step SHA, the R25/R30 job pins, and the R30 eval-cap pin in lockstep with post-#874 main.
+20. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
+21. **Merge-wake gap:** a GitHub-managed merge produces the pull_request closed wake as expected; the 20-minute schedule remains the fallback.
+22. **Test/eval-lane auto-retry gap:** the test and eval workflows have no in-workflow retry chain (unlike review), so every wall death needs a Maintainer re-arm; the eval timeout class was #873, now fixed by #874. Watch item for a future lab round; no duplicate issue while #836 is open.
+23. **Schedule throttling watch:** the maintainer schedule last ran 2026-12-03T03:05Z, ~23.5h after the prior tick; the curator schedule 2026-12-02T01:32Z and the recover schedule 2026-12-02T10:58Z are similarly sparse. Event wakes keep the lane moving. This is the GitHub schedule-throttling symptom tracked with the #836 capacity decision; no new issue and no dispatch.
+24. **Heartbeat watch:** this 06:06Z wake is the review's `/oc lab` forward, not the recover heartbeat; the last real session was 03:05Z, so the 90-minute mark passed, but the live review/repair covered the lane. Treat a future >90-minute gap with no heartbeat and no schedule tick as the same throttling symptom, not a new issue.
+25. **Registry fluctuation:** 108/9 at 06:11Z; the pinned model and all three ladder rungs resolve, so this is not a model incident. The registry lists bare IDs, so compare with the `opencode/` prefix stripped. Re-check next wake; dispatch lab only if a rung or the pin disappears.
+26. **This run's scope:** the notification is the review's `/oc lab` forward on #872. This session verified main/logs, the review verdict and its auto-retry history, the live repair, the queued duplicate maintainer, the allowlist, the registry/ladder, the board invariant, the site 200s, and the queue, then stood down. No review, QA, eval, lab, merge, or emergency.
+27. **Honesty check:** the `b3487451` head and its 16-ahead/0-behind relationship to `bb9609227`, the 18-file diff, the review verdict at 06:05:57Z and its run `47039762323`, the `/oc lab` forward at 06:06:00Z, the live repair `47047457251` and its step timings, the queued maintainer `47047457388`, the absence of comments after 06:06:00Z, the Pages 200s, the logs tip `773c68b9`, the allowlist, the registry/ladder, and the absence of recent failures were all verified against the live repo this session. This run claims no dispatch and one public acknowledgement.
 28. **Zero-comment Maze Chase subtasks:** #677, #678, and #659 have no comments at all, but they are the parked Maze Chase child workstreams under #582/#657 under the Owner's standing hold. They are not new untriaged content; do not route them without an Owner ask.
 
 ## Standing rules I operate under
@@ -166,7 +171,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ### Contract and memory
 
-- This run is the 2026-12-03T03:05Z maintainer schedule tick; the decision list is `[]`, there is no comment target, and no public post is warranted.
+- This run is the 2026-12-03T06:06Z issue_comment wake on #872 (the review's `/oc lab` forward); the decision list is `[]`, and the public artifact is the #872 acknowledgement.
 - The contract asks for the six files only, and only the artifacts get committed. The memory commit lands after publication; the output artifacts are pushed as a `chore(memory)` commit.
 - Attach everything to `maintainer/logs` (rebase onto fresh `origin/main` if it moved, keep-both resolve); never reset, never force push.
 - The memory log entry must include the state snapshot (counts, PR heads, failures, base heads), the decisions and rationale, the callbacks that fired, and the open questions, plus the run link.
@@ -175,7 +180,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 - Protected infra changes only through the lab lane; the agent-write token cannot push workflow files, the domain PAT can.
 - The brain is always mounted read-only; the memory files under `.maintainer/memory/` are the only persistent memory I can edit.
-- The maintainer must always post a comment as its comment.md artifact or an explicit ping when a target exists; a scheduled run with no target and no new fact may stand down without a public post, as this run does.
+- The maintainer must always post a comment as its comment.md artifact or an explicit ping when a target exists; a scheduled run with no target and no new fact may stand down without a public post.
 - The pipeline is green on main (`bb9609227`; production root and `/docs/` hashes match main, `/preview/pr-872/` is 200), and the platform is perf-sensitive: multi-agent is the only way to keep the guards intact.
 - Free-model provider walls are per-egress IP and sporadic across runners. The wall is a capacity problem (#836), not a model or workflow defect.
 - The ladder on `main` is 3/3 (`deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`), and the pin and `small_model` are unchanged.
@@ -183,20 +188,22 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Next run
 
-1. Watch review `47010218404` on `b3487451`. On approval, verify the workflow's auto-forwarded QA starts; on the Tester's `/oc approve-test` marker plus `/oc maintainer` handoff, dispatch exactly one `eval` on the current head; on `approve-eval` let the next maintainer run's PAT merge sweep merge #872, then verify the merge, the main advance, and the Pages deploy, and confirm the #812 auto-close.
-2. If the review returns changes requested, its forced-lab forward arms the next repair on the same lane; keep the loop bounded and do not duplicate.
-3. If the review times out at the 150-minute cap (~03:47Z) or dies on the provider wall, let the in-workflow auto-retry chain run; only an exhausted chain with no live/queued run warrants one fresh review on the same head.
-4. Verify this session's publish advances `maintainer/logs` past `04da634e` with a "memory update 2026-12-03T03:1xZ" commit and the STATE stamp `2026-12-03T03:15Z by run 47024935679`.
-5. Re-check the model registry (108/9 at 03:13Z, all three rungs live) and the allowlist (19+1+3 versus 23 live) at each wake; dispatch lab only if a rung or the pin disappears or a workflow is added/renamed outside the allowlist.
-6. Keep #836 open for the Owner capacity decision; #831 is bookkeeping only; #821 stays parked; the backlog (#814, #849, #857, #856, #860, #773, #774, #742) stays behind the #872 lane.
-7. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
+1. Watch repair `47047457251` on `b3487451`. On its push, verify the fresh review starts (the repair's forward owns it); do not duplicate.
+2. On review approval, verify the workflow's auto-forwarded QA starts; on the Tester's `/oc approve-test` marker plus `/oc maintainer` handoff, dispatch exactly one `eval` on the current head; on `approve-eval` let the next maintainer run's PAT merge sweep merge #872, then verify the merge, the main advance, and the Pages deploy, and confirm the #812 auto-close.
+3. If the repair returns changes requested again, its forced-lab forward arms the next repair on the same lane; keep the loop bounded and do not duplicate.
+4. If the repair or the fresh review dies on the provider wall or hits the 150-minute cap, let the lane's own retry/forward chain run; only a dead lane with no live/queued run warrants one fresh attempt on the same head.
+5. The queued maintainer `47047457388` must stand down if the repair is still live; do not let it duplicate a gate.
+6. Verify this session's publish advances `maintainer/logs` past `773c68b9` with a "memory update 2026-12-03T06:1xZ" commit and the STATE stamp `2026-12-03T06:15Z by run 47047449430`.
+7. Re-check the model registry (108/9 at 06:11Z, all three rungs live) and the allowlist (19+1+3 versus 23 live) at each wake; dispatch lab only if a rung or the pin disappears or a workflow is added/renamed outside the allowlist.
+8. Keep #836 open for the Owner capacity decision; #831 is bookkeeping only; #821 stays parked; the backlog (#814, #849, #857, #856, #860, #773, #774, #742) stays behind the #872 lane.
+9. No `emergency.json`: the maintainer workflow is alive, production is serving, and the outage class is the provider wall. Do not use the revival contract for a failed gate, a timeout, or a wall death.
 
 ## Open questions
 
-1. Does the review approve `b3487451`, or does it surface another parser-faithfulness or pin-shadowing class?
-2. Does the review finish inside the 150-minute cap, or does it time out into the auto-retry chain?
+1. Does the live repair close both blocking findings and keep the full audit at 38/0?
+2. Does the fresh review on the repaired head finish inside the 150-minute cap, or does the lane hit a third consecutive timeout?
 3. Does the first post-rebase quality draw finish inside the 150/180 shape?
 4. Will the owner-credential sweep merge #872 on the first attempt and auto-close #812 through `Closes #812`?
 5. Is the 108/9 registry count stable, or the start of a gradual free-tier retirement? All current pins and rungs are live, so this is watch-only.
-6. Will the GitHub schedule throttle continue (>23h gaps), and is the Owner's #836 capacity decision the only durable fix?
+6. Should the review-cap/timeout pattern become a dedicated lab fix under #836/#843?
 7. Should the stale trailing `Closes #872` body line be removed in a future body edit? It is non-blocking and currently harmless.
