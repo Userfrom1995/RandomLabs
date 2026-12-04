@@ -32896,6 +32896,13 @@ esac
 # matrix, drives the real forward gate from the actual result and outputs, runs
 # the real forward body only when that gate allows it, and mutation-self-tests
 # removal of the success clause.
+#
+# Issue #814 review closes two seams in the baseline fix: the fail-closed
+# capture is gated on the actor gate so a denied trigger stays a clean skip
+# (the #428 contract) instead of reddening the job and summoning failure
+# triage, and the verify's BASELINE_HEAD and AGENT_GATE env mappings are pinned
+# to their step outputs so a rewired constant cannot restore the false push or
+# the owner-authored auto-retry through the env seam.
 r32_out=$(python3 -I - <<'PY'
 import copy
 import json
@@ -32933,7 +32940,7 @@ PEROS_REPO = "RandomLabs/RandomLabs"
 PEROS_PR_URL = "https://github.com/RandomLabs/RandomLabs/pull/781"
 FIX_AGENT_IF = "steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'"
 FIX_VERIFY_IF = "always() && steps.fix_guard.outputs.open == 'true'"
-FIX_BASELINE_IF = "steps.fix_guard.outputs.open == 'true'"
+FIX_BASELINE_IF = "steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'"
 FIX_FORWARD_IF = (
     "always() && steps.actor_gate.outputs.run == 'true'"
     " && steps.fix_guard.outputs.open == 'true'"
@@ -34157,6 +34164,20 @@ def simulate_fix(doc, problems):
             },
             (False, False, False, False, False, False),
         ),
+        # Issue #814 review: a denied trigger must stay a clean skip. The
+        # fail-closed baseline cannot run before the actor gate (a failed read
+        # there would red the job and summon failure triage), while the verify
+        # still runs its denial branch and exits 0.
+        "denied": (
+            {
+                "actor": "false",
+                "open": "true",
+                "retry": "false",
+                "skip_forward": "false",
+                "verify_success": "true",
+            },
+            (False, False, True, False, False, False),
+        ),
         "open": (
             {
                 "actor": "true",
@@ -34562,6 +34583,16 @@ def validate_opencode(doc, problems):
         # CI-gated override cannot make the mid-run-close hard stop dead.
         if norm_pinned_lines(run_of(verify)) != list(FIX_VERIFY_BODY):
             problems.append("fix-verify(body-not-exact)")
+        # Issue #814 review: the baseline and actor-gate env mappings are the
+        # only link between the fail-closed capture, the denial branch, and the
+        # verify body. A rewired constant would pass every body pin and restore
+        # the #814 false push (or the owner-authored auto-retry on a denied
+        # trigger) through the env seam.
+        verify_env = verify.get("env") if isinstance(verify.get("env"), dict) else {}
+        if verify_env.get("BASELINE_HEAD") != "${{ steps.baseline.outputs.head_before }}":
+            problems.append("fix-verify(baseline-env-not-bound)")
+        if verify_env.get("AGENT_GATE") != "${{ steps.actor_gate.outputs.run }}":
+            problems.append("fix-verify(agent-gate-env-not-bound)")
     forward = exactly_one(steps, FIX_FORWARD, "fix-forward", problems)
     if forward is not None:
         if if_of(forward) != FIX_FORWARD_IF:
@@ -35087,14 +35118,22 @@ MUTANTS = (
     (
         "fix-agent-gate",
         OPENCODE,
-        "        if: " + FIX_AGENT_IF + "\n",
-        "        if: steps.actor_gate.outputs.run == 'true'\n",
+        "      - name: Run opencode fix agent\n        id: opencode\n        if: " + FIX_AGENT_IF + "\n",
+        "      - name: Run opencode fix agent\n        id: opencode\n        if: steps.actor_gate.outputs.run == 'true'\n",
     ),
     (
         "fix-baseline-gate",
         OPENCODE,
         "      - name: Capture baseline\n        id: baseline\n        if: " + FIX_BASELINE_IF + "\n",
         "      - name: Capture baseline\n        id: baseline\n",
+    ),
+    # Issue #814 review: the fail-closed baseline must stay behind the actor
+    # gate so a denied trigger cannot red the job and summon failure triage.
+    (
+        "fix-baseline-actor-gate",
+        OPENCODE,
+        "      - name: Capture baseline\n        id: baseline\n        if: " + FIX_BASELINE_IF + "\n",
+        "      - name: Capture baseline\n        id: baseline\n        if: steps.fix_guard.outputs.open == 'true'\n",
     ),
     (
         "fix-verify-gate",
@@ -35161,6 +35200,25 @@ MUTANTS = (
         '            exit 1\n'
         '          fi\n',
         "",
+    ),
+    # Issue #814 review: the verify's baseline and actor-gate env mappings are
+    # the only link between the capture, the denial branch, and the guard. A
+    # rewired constant must fail the static env pin.
+    (
+        "fix-verify-baseline-env",
+        OPENCODE,
+        "          AGENT_GATE: ${{ steps.actor_gate.outputs.run }}\n"
+        "          BASELINE_HEAD: ${{ steps.baseline.outputs.head_before }}\n",
+        "          AGENT_GATE: ${{ steps.actor_gate.outputs.run }}\n"
+        '          BASELINE_HEAD: "fixture-baseline"\n',
+    ),
+    (
+        "fix-verify-agent-gate-env",
+        OPENCODE,
+        "          AGENT_GATE: ${{ steps.actor_gate.outputs.run }}\n"
+        "          BASELINE_HEAD: ${{ steps.baseline.outputs.head_before }}\n",
+        '          AGENT_GATE: "true"\n'
+        "          BASELINE_HEAD: ${{ steps.baseline.outputs.head_before }}\n",
     ),
     (
         "fix-strip-gate",
@@ -35584,10 +35642,10 @@ PY
 )
 case "$r32_out" in
   OK)
-    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, and reverting the capture to the swallowed read or removing the empty-baseline guard fails this rule alone)" "ok"
+    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, the baseline step is actor-gated so a denied trigger stays a clean skip while the verify denial branch runs, the verify BASELINE_HEAD and AGENT_GATE env mappings are pinned to their source outputs, and reverting the capture to the swallowed read, removing the empty-baseline guard, dropping the actor gate, or rewiring either env fails this rule alone)" "ok"
     ;;
   *)
-    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head; the pre-fix unguarded shapes are the regression)" "bad"
+    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head, the fail-closed baseline could red a denied trigger, and the verify baseline and actor-gate env mappings could be rewired to constants; the pre-fix unguarded shapes are the regression)" "bad"
     ;;
 esac
 

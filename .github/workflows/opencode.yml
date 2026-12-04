@@ -1594,9 +1594,11 @@ jobs:
           echo "open=true" >> "$GITHUB_OUTPUT"
           echo "Target #$pr is OPEN; proceeding with FIX mode."
 
+      # Issue #814 review: a denied trigger must stay a clean skip (issue
+      # #428), so the fail-closed capture cannot run before the actor gate.
       - name: Capture baseline
         id: baseline
-        if: steps.fix_guard.outputs.open == 'true'
+        if: steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
