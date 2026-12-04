@@ -51,7 +51,7 @@ instead of adding another downstream check.
   copy, restoring `|| echo ""` fails the read-failure and empty-head baseline
   fixtures, and removing the empty-baseline guard fails the baseline-failure
   verify fixture.
-- No em dashes and no `Co-authored-by:` trailers were introduced.
+- No em dashes and no owner co-author trailers were introduced.
 
 ## Delegation ledger
 
