@@ -1601,7 +1601,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pr="${{ github.event.issue.number }}"
-          head_before=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid' 2>/dev/null || echo "")
+          # Issue #814: fail the baseline read closed. A nonzero gh status used
+          # to be swallowed as an empty baseline, and the verify then accepted
+          # any non-empty head as a push, forwarding an unchanged head to
+          # /oc review (the #810 failure class through the baseline read).
+          head_before=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid') || {
+            echo "::error::Could not read the head of PR #$pr at baseline; refusing to verify a push without a baseline (issue #814)."
+            exit 1
+          }
+          if [ -z "$head_before" ]; then
+            echo "::error::PR #$pr returned an empty head OID at baseline; refusing to verify a push without a baseline (issue #814)."
+            exit 1
+          fi
           echo "head_before=$head_before" >> "$GITHUB_OUTPUT"
 
       - name: Run opencode fix agent
@@ -1708,7 +1719,14 @@ jobs:
           # apply. An empty commit still changes the head OID, so this counts as
           # a successful push.
           head_after=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid' 2>/dev/null)
-          if [ -n "$head_after" ] && [ "$head_after" != "$BASELINE_HEAD" ]; then
+          # Issue #814: an empty baseline means the baseline capture failed, so
+          # no head comparison can prove this session pushed. Fail loudly
+          # instead of treating any non-empty head as a push.
+          if [ -z "$BASELINE_HEAD" ]; then
+            echo "::error::No baseline head captured for PR #$pr; refusing to verify a push against an empty baseline (issue #814)."
+            exit 1
+          fi
+          if [ -n "$BASELINE_HEAD" ] && [ -n "$head_after" ] && [ "$head_after" != "$BASELINE_HEAD" ]; then
             echo "Fix pushed (PR head moved: $BASELINE_HEAD -> $head_after)"
             exit 0
           fi

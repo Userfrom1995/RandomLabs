@@ -263,6 +263,10 @@ Public Surface / Web Track:                                              │
     and up to 3 auto-retries (`/oc fix (auto-retry N)`). The `/oc review`
     handoff requires a successful verify, so the cap and the
     retry-enumeration failure never forward an unchanged head (issue #810).
+    The baseline head read fails closed (a nonzero `gh pr view` or an empty
+    head aborts the lane) and the verify refuses an empty baseline, so a
+    failed baseline read can never turn a successful head read into a false
+    push (issue #814).
   - an exact `/oc architect` or `/oc plan` → ARCHITECT mode: drafts architectural blueprints.
   - an exact `/oc research` → RESEARCH mode: produces mathematical/algorithmic specs.
   - an exact `/oc lab` → LAB mode: implements lab infrastructure, fixes workflows, creates agents, and manages models.
