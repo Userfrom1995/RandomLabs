@@ -143,6 +143,13 @@ jobs:
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Clear runtime decision
+        env:
+          BASH_ENV: /dev/null
+          ENV: /dev/null
+          LD_AUDIT: ""
+          LD_LIBRARY_PATH: ""
+          LD_PRELOAD: ""
+          PATH: /usr/bin:/bin
         run: |
           rm -f /tmp/random-lab-decision.json /tmp/live-run-evidence.json
           nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
@@ -154,6 +161,13 @@ jobs:
 
       - name: Restore the vendored runner when the checked-out head predates it
         id: restore-runner
+        env:
+          BASH_ENV: /dev/null
+          ENV: /dev/null
+          LD_AUDIT: ""
+          LD_LIBRARY_PATH: ""
+          LD_PRELOAD: ""
+          PATH: /usr/bin:/bin
         run: |
           set -o pipefail
           # Local `uses: ./.github/actions/opencode-run` resolves against this
@@ -278,6 +292,11 @@ jobs:
         timeout-minutes: 90
         uses: ./.github/actions/opencode-run
         env:
+          BASH_ENV: /dev/null
+          ENV: /dev/null
+          LD_AUDIT: ""
+          LD_LIBRARY_PATH: ""
+          LD_PRELOAD: ""
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}

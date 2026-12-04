@@ -23547,6 +23547,7 @@ else
   r30_struct_out=$(R30_STRUCT_DIR="$r30_struct_dir" python3 -I - <<'R30PY'
 import copy
 import hashlib
+import json
 import os
 import re
 import sys
@@ -23769,6 +23770,48 @@ EXPECTED_MAINTAINER_STEP_NAMES = [
     "Approve held CI runs (PR or repo-wide sweep)",
 ]
 SYSTEM_PATH = "/usr/bin:/bin"
+# Issue #812 review round 20: every pre-agent step is pinned as a whole parsed
+# mapping, not just the steps that visibly write $GITHUB_ENV. An indirect
+# expansion, a GITHUB_PATH append, an injected step env, or a replaced
+# checkout action can otherwise source a helper before the pinned Clear or
+# agent steps even when those steps' own env maps are exact. A legitimate
+# pre-agent change updates both the workflow and the matching hash table.
+ARM_ISOLATION_ENV = {
+    "BASH_ENV": "/dev/null",
+    "ENV": "/dev/null",
+    "LD_AUDIT": "",
+    "LD_LIBRARY_PATH": "",
+    "LD_PRELOAD": "",
+    "PATH": SYSTEM_PATH,
+}
+# The agent step cannot pin PATH (the vendored runner prepends its own
+# $HOME/.opencode/bin through GITHUB_PATH before invoking the CLI), so it pins
+# the code-loading variables instead; the exact pre-agent mapping pins above
+# are what prevent an earlier GITHUB_PATH write.
+ARM_AGENT_ISOLATION_ENV = {
+    key: value for key, value in ARM_ISOLATION_ENV.items() if key != "PATH"
+}
+EXPECTED_TEST_PRE_AGENT_STEPS = [
+    ("Get PR info", "b8fb1a9094354e7d270d9028d2c033144378cf8398b566a3ec348c0d5a5f102e"),
+    ("Checkout repository (PR head)", "84a9c757f3198518ee217f4a52eec5cdd199c7ac669f850e9263a377616ce981"),
+    ("Stage the tester system prompt from the workflow commit", "4cb4c5f8695115e848a6ab27a4da4e5a15cb46a7a4395bad6aa06a8369509338"),
+    ("Actor write gate (issue #428)", "93dcb363af330d70443d0d7b5ab395356606d4c4fd25c18b99a213fbec3da638"),
+    ("Configure git identity", "c67f5e475d7a083d87cec41dd45e2c3145d7217f871a8c6c5013c46d03b00bb3"),
+    ("Clear runtime decision", "565948a31a6b64ecc84ae9d13c33d3257c360155fbd0f07f2fe43ea1a7a578ca"),
+    ("Restore the vendored runner when the checked-out head predates it", "2628eb211de3796e1350df0a048ccfc0ed227a9f71e52bd0271e7b49ea21e93d"),
+]
+EXPECTED_REVIEW_PRE_AGENT_STEPS = [
+    ("Get PR info", "ebf897d4a3e38902bfaa6536eee39c4e5a498e3d0717b714e092e10650ad3c19"),
+    ("Guard - target must be an OPEN pull request", "43763357e4def9d937ba1383981b9f5e106aef2eb93ed625a216af895070172f"),
+    ("Checkout repository (PR head)", "1cc99e00f9c86479ce454e5069b15f7a5e2274ea6525fcd25e58373739ef537e"),
+    ("Stage the reviewer system prompt from the workflow commit", "97871eb774d985f5c363268b542d64d9333bfbe959f886ca62aabca02e594c62"),
+    ("Actor write gate (issue #428)", "7f092ce955c34048897710ef1f8e9c9c9895d93346f4b0a9a0ad3913005f323d"),
+    ("Skip review for non-PR issue", "11cdaeebdb7daed0fb13dac7be77d32e12e09c2554b6a64a66137f0941d45179"),
+    ("Record checked-out PR head", "150a2de98c5d7a5f60aed53c5bbb9c65a7c5ef6f78ae99d4aebaccdd4db06f00"),
+    ("Configure git identity", "1d0b07b8ee5c123674dae5669b93496a77525094ebf6efb1f5e1f4b4531be7ce"),
+    ("Clear runtime decision", "0f03e52b73acc4c957800bd4258c7bd99a21b537b09df8c261c2454f81c15b44"),
+    ("Restore the vendored runner when the checked-out head predates it", "519ed792e1a3b3ff97c374f22035fa1502d05a5c0ba27e2405380227948998a5"),
+]
 # Issue #713 review round 23: a PR-controlled agent can append to
 # $GITHUB_ENV, and every later step inherits those values. The runner applies
 # a step's `env:` after the job/GITHUB_ENV layers, so pinning the isolation
@@ -24015,8 +24058,9 @@ EXPECTED_REVIEW_ACTOR_ENV = {
     "GATE_ACTOR": "${{ github.actor }}",
     "GATE_LABEL": "review",
 }
-EXPECTED_TEST_RESTORE_KEYS = {"name", "id", "run"}
-EXPECTED_REVIEW_RESTORE_KEYS = {"name", "id", "if", "run"}
+EXPECTED_TEST_RESTORE_KEYS = {"name", "id", "env", "run"}
+EXPECTED_REVIEW_RESTORE_KEYS = {"name", "id", "if", "env", "run"}
+EXPECTED_ARM_RESTORE_ENV = dict(ARM_ISOLATION_ENV)
 EXPECTED_REVIEW_RESTORE_IF = "steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'"
 # Issue #781 F3: the review guard runs before checkout, so checkout, prompt
 # staging, and the actor gate are gated on the guard's OPEN decision (a non-PR
@@ -24100,6 +24144,7 @@ EXPECTED_AGENT_WITH = {
 EXPECTED_TEST_REVIEW_AGENT_ENV = dict(
     EXPECTED_AGENT_ENV,
     LAB_OWNER_PAT_PUBLISHES="1",
+    **ARM_AGENT_ISOLATION_ENV,
 )
 EXPECTED_TEST_REVIEW_AGENT_WITH = dict(EXPECTED_AGENT_WITH)
 EXPECTED_TEST_REVIEW_AGENT_WITH_KEYS = {
@@ -24119,11 +24164,13 @@ EXPECTED_REVIEW_AGENT_IF = (
 # there is sourced by the agent even when its own env map is pinned. Pin the
 # exact key set and normalized run body for both arms. Test has no if; review
 # carries the PR/open gate. A legitimate change updates these constants.
-EXPECTED_TEST_ARM_CLEAR_KEYS = {"name", "run"}
+EXPECTED_TEST_ARM_CLEAR_KEYS = {"name", "env", "run"}
+EXPECTED_TEST_ARM_CLEAR_ENV = dict(ARM_ISOLATION_ENV)
 EXPECTED_TEST_ARM_CLEAR_SHA256 = (
     "3b2844ddc87451b4ce397bab8a02ebbbc8c99fb9b9762ea0ee4e847c12ca92b4"
 )
-EXPECTED_REVIEW_ARM_CLEAR_KEYS = {"name", "if", "run"}
+EXPECTED_REVIEW_ARM_CLEAR_KEYS = {"name", "if", "env", "run"}
+EXPECTED_REVIEW_ARM_CLEAR_ENV = dict(ARM_ISOLATION_ENV)
 EXPECTED_REVIEW_ARM_CLEAR_IF = (
     "steps.pr-info.outputs.is_pr == 'true' "
     "&& steps.review_guard.outputs.open == 'true'"
@@ -24506,6 +24553,22 @@ def normalized_sha(text):
         if stripped and not stripped.startswith("#"):
             lines.append(stripped)
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def canonical_step_sha(step):
+    # Issue #812 review round 20: hash the whole parsed pre-agent step mapping,
+    # so an added env/uses/with key, an indirect environment expansion, a
+    # GITHUB_PATH append, or any body rewrite fails by step name. The
+    # default=str fallback keeps a non-JSON YAML scalar deterministic instead
+    # of crashing the checker.
+    payload = json.dumps(
+        step,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def file_sha256(path):
@@ -25219,12 +25282,17 @@ def check_arm_agent_envelope(agent, label, sink, expected_if):
             break
 
 
-def check_arm_clear_step(step, label, keys, expected_if, expected_sha, sink):
+def check_arm_clear_step(
+    step, label, keys, expected_if, expected_env, expected_sha, sink
+):
     # Issue #812 review round 18: the Clear runtime decision step exports
     # LAB_RUN_NONCE through $GITHUB_ENV, so its body and key set are part of
     # the pre-agent trust boundary. An env override can source a BASH_ENV that
     # appends more variables, and a rewritten body can inject BASH_ENV
     # directly. Pin both, and require the exact review gate when one exists.
+    # Issue #812 review round 20: pin the step isolation env exactly, so a
+    # pre-agent GITHUB_ENV write cannot inject BASH_ENV, ENV, or PATH into the
+    # Clear shell before its pinned body runs.
     clear_label = "%s(clear-step" % label
     if not isinstance(step, dict):
         sink.append("%s-not-mapping)" % clear_label)
@@ -25233,6 +25301,8 @@ def check_arm_clear_step(step, label, keys, expected_if, expected_sha, sink):
         sink.append("%s-keys-not-exact)" % clear_label)
     if expected_if is not None and step.get("if") != expected_if:
         sink.append("%s-if-not-exact)" % clear_label)
+    if step.get("env") != expected_env:
+        sink.append("%s-env-not-exact)" % clear_label)
     run = step.get("run")
     if not isinstance(run, str) or not run.strip():
         sink.append("%s-run-missing)" % clear_label)
@@ -25262,21 +25332,76 @@ def check_arm_configure_step(step, label, keys, expected_if, expected_sha, sink)
         sink.append("%s-run-not-exact)" % configure_label)
 
 
+def step_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from step_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from step_strings(key)
+            yield from step_strings(item)
+
+
 def check_pre_agent_env_writers(steps, agent_index, label, sink):
     # Issue #812 review round 19: a pre-agent step that references $GITHUB_ENV
     # can inject BASH_ENV for Clear and the agent even when both steps' own env
     # and body pins are exact. Allow only the pinned Clear step to reference it.
+    # Issue #812 review round 20: scan every string in the step mapping and
+    # cover $GITHUB_PATH as well, so a step env, a with value, or an indirect
+    # body spelling cannot hide the writer. The whole-step hash pin above is
+    # the primary closure; this scan is named defense in depth.
     for step in steps[:agent_index]:
         if not isinstance(step, dict):
             continue
-        run = step.get("run")
-        if not isinstance(run, str) or GITHUB_ENV_MARKER not in run:
-            continue
         if step.get("name") == CLEAR_NAME:
             continue
-        sink.append(
-            "%s(pre-agent-github-env-writer:%s)" % (label, step.get("name"))
-        )
+        text = "\n".join(step_strings(step))
+        if GITHUB_ENV_MARKER in text:
+            sink.append(
+                "%s(pre-agent-github-env-writer:%s)"
+                % (label, step.get("name"))
+            )
+        if "GITHUB_PATH" in text:
+            sink.append(
+                "%s(pre-agent-github-path-writer:%s)"
+                % (label, step.get("name"))
+            )
+
+
+def check_arm_pre_agent_steps(steps, agent_index, expected, label, sink):
+    # Issue #812 review round 20: the round-19 scan was a literal-only
+    # substring check over run bodies, so an indirect expansion, a
+    # GITHUB_PATH append, an added step env, or a replaced checkout action
+    # stayed green. Pin the exact ordered pre-agent sequence and the whole
+    # parsed mapping of each step. Any extra, removed, reordered, or rewritten
+    # pre-agent step fails by name before the agent can be reached.
+    expected_names = [name for name, _ in expected]
+    expected_sha = dict(expected)
+    actual_names = []
+    for step in steps[:agent_index]:
+        if not isinstance(step, dict):
+            sink.append("%s(pre-agent-step-not-mapping)" % label)
+            continue
+        name = step.get("name")
+        actual_names.append(name)
+        if isinstance(step.get("uses"), str) and step.get("uses") != "actions/checkout@v6":
+            sink.append(
+                "%s(pre-agent-uses-not-sanctioned:%s)" % (label, name)
+            )
+        expected_step_sha = expected_sha.get(name)
+        if expected_step_sha is None:
+            sink.append(
+                "%s(pre-agent-step-not-pinned:%s)" % (label, name)
+            )
+            continue
+        if canonical_step_sha(step) != expected_step_sha:
+            sink.append(
+                "%s(pre-agent-step-not-exact:%s)" % (label, name)
+            )
+    if actual_names != expected_names:
+        sink.append("%s(pre-agent-step-sequence-not-exact)" % label)
 
 
 def validate_arm(
@@ -25286,6 +25411,8 @@ def validate_arm(
     actor_env,
     restore_keys,
     restore_if,
+    restore_env,
+    pre_agent_steps,
     agent_id,
     sink,
     actor_if=None,
@@ -25354,6 +25481,8 @@ def validate_arm(
             sink.append("%s(restore-keys-not-exact)" % label)
         if restore_if is not None and restore.get("if") != restore_if:
             sink.append("%s(restore-if-not-exact)" % label)
+        if restore.get("env") != restore_env:
+            sink.append("%s(restore-env-not-exact)" % label)
         restore_run = restore.get("run")
         if not isinstance(restore_run, str) or not restore_run.strip():
             sink.append("%s(restore-run-missing)" % label)
@@ -25375,9 +25504,11 @@ def validate_arm(
     if len(agents) != 1:
         sink.append("%s(agent-step-not-unique)" % label)
     else:
+        agent_index = steps.index(agents[0])
         check_arm_agent_envelope(agents[0], label, sink, agent_if)
-        check_pre_agent_env_writers(
-            steps, steps.index(agents[0]), label, sink
+        check_pre_agent_env_writers(steps, agent_index, label, sink)
+        check_arm_pre_agent_steps(
+            steps, agent_index, pre_agent_steps, label, sink
         )
 
 
@@ -25586,6 +25717,8 @@ def validate_test(doc, sink):
         EXPECTED_TEST_ACTOR_ENV,
         EXPECTED_TEST_RESTORE_KEYS,
         None,
+        EXPECTED_ARM_RESTORE_ENV,
+        EXPECTED_TEST_PRE_AGENT_STEPS,
         "test",
         sink,
         None,
@@ -25604,6 +25737,7 @@ def validate_test(doc, sink):
             "test.yml",
             EXPECTED_TEST_ARM_CLEAR_KEYS,
             None,
+            EXPECTED_TEST_ARM_CLEAR_ENV,
             EXPECTED_TEST_ARM_CLEAR_SHA256,
             sink,
         )
@@ -25817,6 +25951,8 @@ def validate_review(doc, sink):
         EXPECTED_REVIEW_ACTOR_ENV,
         EXPECTED_REVIEW_RESTORE_KEYS,
         EXPECTED_REVIEW_RESTORE_IF,
+        EXPECTED_ARM_RESTORE_ENV,
+        EXPECTED_REVIEW_PRE_AGENT_STEPS,
         "review",
         sink,
         EXPECTED_REVIEW_OPEN_OR_NON_PR_IF,
@@ -25850,6 +25986,7 @@ def validate_review(doc, sink):
             "review.yml",
             EXPECTED_REVIEW_ARM_CLEAR_KEYS,
             EXPECTED_REVIEW_ARM_CLEAR_IF,
+            EXPECTED_REVIEW_ARM_CLEAR_ENV,
             EXPECTED_REVIEW_ARM_CLEAR_SHA256,
             sink,
         )
@@ -27337,7 +27474,7 @@ if test_doc is not None:
                 lambda step: step.__setitem__(
                     "env", {"BASH_ENV": "/tmp/agent-env"}
                 ),
-                "test.yml(clear-step-keys-not-exact)",
+                "test.yml(clear-step-env-not-exact)",
             ),
             (
                 "clear-if-extra",
@@ -27427,6 +27564,75 @@ if test_doc is not None:
             problems.append(
                 "test.yml(structural-self-test-pre-agent-env-writer)"
             )
+        # Issue #812 review round 20: the pre-agent closure is a whole-step
+        # mapping pin, not a substring scan. An indirect environment expansion,
+        # a GITHUB_PATH append, a replaced checkout action, or a BASH_ENV
+        # override on Clear/Restore must each fail by name.
+        for label, mutate_step, needle in (
+            (
+                "pre-agent-indirect-env",
+                lambda step: step.__setitem__(
+                    "run",
+                    step["run"]
+                    + 'v=GITHUB; w=_ENV; eval "f=\\$$v$w"\n'
+                    'printf "BASH_ENV=/tmp/pwn.sh\\n" >> "$f"\n',
+                ),
+                "test.yml(pre-agent-step-not-exact:Get PR info)",
+            ),
+            (
+                "pre-agent-github-path",
+                lambda step: step.__setitem__(
+                    "run",
+                    step["run"] + 'echo "/tmp/pwn-bin" >> "$GITHUB_PATH"\n',
+                ),
+                "test.yml(pre-agent-github-path-writer:Get PR info)",
+            ),
+            (
+                "pre-agent-checkout-uses",
+                lambda step: step.__setitem__("uses", "evil/pwn@v1"),
+                "test.yml(pre-agent-step-not-exact:Checkout repository (PR head))",
+            ),
+        ):
+            test_pre_agent_mutant = copy.deepcopy(test_doc)
+            for step in test_pre_agent_mutant["jobs"]["test"]["steps"]:
+                if isinstance(step, dict):
+                    if label == "pre-agent-checkout-uses" and step.get(
+                        "name"
+                    ) == "Checkout repository (PR head)":
+                        mutate_step(step)
+                    elif label != "pre-agent-checkout-uses" and step.get(
+                        "name"
+                    ) == "Get PR info":
+                        mutate_step(step)
+            test_pre_agent_local = []
+            validate_test(test_pre_agent_mutant, test_pre_agent_local)
+            if not any(needle in p for p in test_pre_agent_local):
+                problems.append(
+                    "test.yml(structural-self-test-%s)" % label
+                )
+        for label, step_name, needle in (
+            (
+                "clear-env-isolation",
+                CLEAR_NAME,
+                "test.yml(clear-step-env-not-exact)",
+            ),
+            (
+                "restore-env-isolation",
+                ARM_RESTORE_NAME,
+                "test.yml(restore-env-not-exact)",
+            ),
+        ):
+            test_isolation_mutant = copy.deepcopy(test_doc)
+            for step in test_isolation_mutant["jobs"]["test"]["steps"]:
+                if isinstance(step, dict) and step.get("name") == step_name:
+                    step["env"] = dict(step.get("env") or {})
+                    step["env"]["BASH_ENV"] = "/tmp/pwn.sh"
+            test_isolation_local = []
+            validate_test(test_isolation_mutant, test_isolation_local)
+            if not any(needle in p for p in test_isolation_local):
+                problems.append(
+                    "test.yml(structural-self-test-%s)" % label
+                )
         # Issue #812 review round 19: R30's normalized helper must split only
         # on LF and reject the other Unicode/control line breaks. A payload
         # appended to each pinned pre-agent body must fail by name, while a
@@ -27970,7 +28176,7 @@ if review_doc is not None:
                 lambda step: step.__setitem__(
                     "env", {"BASH_ENV": "/tmp/agent-env"}
                 ),
-                "review.yml(clear-step-keys-not-exact)",
+                "review.yml(clear-step-env-not-exact)",
             ),
             (
                 "clear-if-open",
@@ -28080,6 +28286,69 @@ if review_doc is not None:
             problems.append(
                 "review.yml(structural-self-test-pre-agent-env-writer)"
             )
+        # Issue #812 review round 20: the whole pre-agent mapping is pinned for
+        # the review arm too, so an indirect write or an injected env on the
+        # Record step and a replaced checkout action fail by name.
+        for label, step_name, mutate_step, needle in (
+            (
+                "record-indirect-env",
+                "Record checked-out PR head",
+                lambda step: step.__setitem__(
+                    "run",
+                    step["run"]
+                    + 'v=GITHUB; w=_ENV; eval "f=\\$$v$w"\n'
+                    'printf "BASH_ENV=/tmp/pwn.sh\\n" >> "$f"\n',
+                ),
+                "review.yml(pre-agent-step-not-exact:Record checked-out PR head)",
+            ),
+            (
+                "record-step-env",
+                "Record checked-out PR head",
+                lambda step: step.__setitem__(
+                    "env", {"BASH_ENV": "/tmp/pwn.sh"}
+                ),
+                "review.yml(pre-agent-step-not-exact:Record checked-out PR head)",
+            ),
+            (
+                "checkout-uses",
+                "Checkout repository (PR head)",
+                lambda step: step.__setitem__("uses", "evil/pwn@v1"),
+                "review.yml(pre-agent-step-not-exact:Checkout repository (PR head))",
+            ),
+        ):
+            review_pre_agent_mutant = copy.deepcopy(review_doc)
+            for step in review_pre_agent_mutant["jobs"]["review"]["steps"]:
+                if isinstance(step, dict) and step.get("name") == step_name:
+                    mutate_step(step)
+            review_pre_agent_local = []
+            validate_review(review_pre_agent_mutant, review_pre_agent_local)
+            if not any(needle in p for p in review_pre_agent_local):
+                problems.append(
+                    "review.yml(structural-self-test-%s)" % label
+                )
+        for label, step_name, needle in (
+            (
+                "clear-env-isolation",
+                CLEAR_NAME,
+                "review.yml(clear-step-env-not-exact)",
+            ),
+            (
+                "restore-env-isolation",
+                ARM_RESTORE_NAME,
+                "review.yml(restore-env-not-exact)",
+            ),
+        ):
+            review_isolation_mutant = copy.deepcopy(review_doc)
+            for step in review_isolation_mutant["jobs"]["review"]["steps"]:
+                if isinstance(step, dict) and step.get("name") == step_name:
+                    step["env"] = dict(step.get("env") or {})
+                    step["env"]["BASH_ENV"] = "/tmp/pwn.sh"
+            review_isolation_local = []
+            validate_review(review_isolation_mutant, review_isolation_local)
+            if not any(needle in p for p in review_isolation_local):
+                problems.append(
+                    "review.yml(structural-self-test-%s)" % label
+                )
         # Issue #812 review round 19: R30's normalized helper must split only
         # on LF and reject the other Unicode/control line breaks. A payload
         # appended to each pinned pre-agent body must fail by name, while a
