@@ -2476,6 +2476,17 @@ fi
 # iteration of this rule found each of those escapes; review of PR #698).
 r12_bad=""
 r12_main_wf=".github/workflows/maintainer.yml"
+# Issue #812 review round 18: a lookalike runner path such as
+# `./foo/actions/opencode-run` was invisible to the canonical count, so a
+# workflow could keep a countable canonical line and still run a noncanonical
+# action. Count the canonical and all-runner spellings separately; any
+# noncanonical runner use is a fail-closed finding, even when the canonical
+# count is zero.
+r12_count_runner_uses() {
+  local r12_count_path="$1"
+  r12_agents=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses[[:space:]]*:[[:space:]]*\./\.github/actions/opencode-run[[:space:]]*(#.*)?$' "$r12_count_path" || true)
+  r12_all_agents=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses[[:space:]]*:[[:space:]]*.*actions/opencode-run[[:space:]]*(#.*)?$' "$r12_count_path" || true)
+}
 for r12_path in .github/workflows/*.yml; do
   [ -f "$r12_path" ] || continue
   r12_name=$(basename "$r12_path")
@@ -2486,7 +2497,10 @@ for r12_path in .github/workflows/*.yml; do
   # step and double-inflates the agent side of the comparison. The inline and
   # whitespace spellings were a real count miss caught by the Tester on
   # PR #702 (issue #701).
-  r12_agents=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses[[:space:]]*:[[:space:]]*\./\.github/actions/opencode-run[[:space:]]*(#.*)?$' "$r12_path" || true)
+  r12_count_runner_uses "$r12_path"
+  if [ "$r12_all_agents" -gt "$r12_agents" ]; then
+    r12_bad="${r12_bad} ${r12_name}(noncanonical-agent-uses)"
+  fi
   [ "$r12_agents" -gt 0 ] || continue
   if ! grep -q 'actor-write-gate\.sh' "$r12_path"; then
     r12_bad="${r12_bad} ${r12_name}(no-gate-script)"
@@ -2511,6 +2525,22 @@ for r12_path in .github/workflows/*.yml; do
     r12_bad="${r12_bad} ${r12_name}(gates=${r12_gates}<agents=${r12_agents})"
   fi
 done
+r12_selftest=$(mktemp 2>/dev/null || true)
+if [ -n "$r12_selftest" ]; then
+  printf '%s\n' '      - uses: ./foo/actions/opencode-run' > "$r12_selftest"
+  r12_count_runner_uses "$r12_selftest"
+  if [ "$r12_all_agents" -le "$r12_agents" ]; then
+    r12_bad="${r12_bad} r12(self-test-noncanonical-uses-not-caught)"
+  fi
+  printf '%s\n' '      - uses: ./.github/actions/opencode-run' > "$r12_selftest"
+  r12_count_runner_uses "$r12_selftest"
+  if [ "$r12_all_agents" -ne "$r12_agents" ] || [ "$r12_agents" -ne 1 ]; then
+    r12_bad="${r12_bad} r12(self-test-canonical-uses-miscounted)"
+  fi
+  rm -f "$r12_selftest"
+else
+  r12_bad="${r12_bad} r12(self-test-tmp-unavailable)"
+fi
 # maintainer.yml inline-runner parity (issue #696): the gate step must sit
 # IMMEDIATELY after checkout, carry the exact `id: actor_gate` and the
 # GH_TOKEN / GATE_EVENT / GATE_ACTOR / GATE_LABEL mappings, invoke the
@@ -15940,6 +15970,10 @@ EVAL_WF="$(dirname "$WF")/opencode-eval.yml"
 if [ ! -f "$EVAL_WF" ] && [ -f ".github/workflows/opencode-eval.yml" ]; then
   EVAL_WF=".github/workflows/opencode-eval.yml"
 fi
+TEST_WF="$(dirname "$WF")/opencode-test.yml"
+if [ ! -f "$TEST_WF" ] && [ -f ".github/workflows/opencode-test.yml" ]; then
+  TEST_WF=".github/workflows/opencode-test.yml"
+fi
 r25_expected_id="opencode"
 r25_expected_if="steps.actor_gate.outputs.run == 'true'"
 r25_check_arm "$LAB_WF" "lab" "Run opencode lab engineer agent" 150 180 "lab"
@@ -15955,15 +15989,19 @@ r25_check_arm "$EVAL_WF" "eval" "Run evaluator agent" 150 180 "eval"
 r25_expected_id="curator"
 r25_expected_if="steps.actor_gate.outputs.run == 'true'"
 r25_check_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator"
+r25_expected_id="test"
+r25_expected_if="steps.actor_gate.outputs.run == 'true'"
+r25_check_arm "$TEST_WF" "test" "Run opencode tester" 90 120 "test"
 r25_selftest_arm "$LAB_WF" "lab" "Run opencode lab engineer agent" 150 180 "opencode" "steps.actor_gate.outputs.run == 'true'" "lab"
 r25_selftest_arm "$OPENCODE_WF" "fix" "Run opencode fix agent" 120 180 "opencode" "steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'" "fix"
 r25_selftest_arm "$REVIEW_WF" "review" "Run opencode reviewer" 150 180 "review" "steps.actor_gate.outputs.run == 'true' && steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'" "review"
 r25_selftest_arm "$EVAL_WF" "eval" "Run evaluator agent" 150 180 "evaluator" "steps.actor_gate.outputs.run == 'true'" "eval"
 r25_selftest_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator" "steps.actor_gate.outputs.run == 'true'" "curator"
+r25_selftest_arm "$TEST_WF" "test" "Run opencode tester" 90 120 "test" "steps.actor_gate.outputs.run == 'true'" "test"
 if [ -z "$r25_bad" ]; then
-  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), the evaluator agent cap is >= 150 under a job cap >= 180 (issue #873), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round, #873)" "ok"
+  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), the evaluator agent cap is >= 150 under a job cap >= 180 (issue #873), the tester agent cap is >= 90 under a job cap >= 120 (issue #812 review round 18), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round, #873)" "ok"
 else
-  check "R25" "lab/fix/review/evaluator/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; issue #873: a 105-minute evaluator cap under 120 lost the #872 verdict exactly at the wire; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
+  check "R25" "lab/fix/review/evaluator/tester/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; issue #873: a 105-minute evaluator cap under 120 lost the #872 verdict exactly at the wire; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
 fi
 
 # [R26] Create-issue dedupe guard (issue #668): Maintainer concurrency is
@@ -24070,6 +24108,29 @@ EXPECTED_TEST_REVIEW_AGENT_WITH_KEYS = {
     "use_github_token",
     "prompt",
 }
+EXPECTED_TEST_AGENT_IF = "steps.actor_gate.outputs.run == 'true'"
+EXPECTED_REVIEW_AGENT_IF = (
+    "steps.actor_gate.outputs.run == 'true' "
+    "&& steps.pr-info.outputs.is_pr == 'true' "
+    "&& steps.review_guard.outputs.open == 'true'"
+)
+# Issue #812 review round 18: the Clear runtime decision steps write
+# LAB_RUN_NONCE into $GITHUB_ENV before the agent, so a planted BASH_ENV line
+# there is sourced by the agent even when its own env map is pinned. Pin the
+# exact key set and normalized run body for both arms. Test has no if; review
+# carries the PR/open gate. A legitimate change updates these constants.
+EXPECTED_TEST_ARM_CLEAR_KEYS = {"name", "run"}
+EXPECTED_TEST_ARM_CLEAR_SHA256 = (
+    "3b2844ddc87451b4ce397bab8a02ebbbc8c99fb9b9762ea0ee4e847c12ca92b4"
+)
+EXPECTED_REVIEW_ARM_CLEAR_KEYS = {"name", "if", "run"}
+EXPECTED_REVIEW_ARM_CLEAR_IF = (
+    "steps.pr-info.outputs.is_pr == 'true' "
+    "&& steps.review_guard.outputs.open == 'true'"
+)
+EXPECTED_REVIEW_ARM_CLEAR_SHA256 = (
+    "8ff431faa7e700fdaf0d6df5c9bf281b8df6f1c9d8dc51ec1df9cf50d1c1a796"
+)
 EXPECTED_CHECKOUT_WITH = {
     "persist-credentials": True,
     "token": "${{ github.token }}",
@@ -25072,13 +25133,34 @@ def validate(doc, output, sink):
             sink.append("eval.yml(post-result-id-not-unique-or-not-post-step)")
 
 
-def check_arm_agent_envelope(agent, label, sink):
+def check_arm_agent_envelope(agent, label, sink, expected_if):
     # Issue #812 review round 17: the Tester and Reviewer agent steps are the
     # sanctioned decision writers, but an unpinned env or with map lets a
     # workflow edit inject BASH_ENV (sourced before the agent) or change the
     # model/token surface. Either shape can forge the nonce-bound handoff and
     # survive the continue-on-error, so pin both maps exactly with a type-strict
     # comparison.
+    # Issue #812 review round 18: the runner path, gate, and full key set were
+    # still unpinned. Pin the exact local action, the arm's gate string, and
+    # every step key so an extra env/shell/if override cannot slip through.
+    if not isinstance(agent, dict):
+        sink.append("%s(agent-step-not-mapping)" % label)
+        return
+    if agent.get("uses") != "./.github/actions/opencode-run":
+        sink.append("%s(agent-uses-not-opencode-run)" % label)
+    if set(agent) != {
+        "name",
+        "id",
+        "if",
+        "continue-on-error",
+        "timeout-minutes",
+        "uses",
+        "env",
+        "with",
+    }:
+        sink.append("%s(agent-keys-not-exact)" % label)
+    if agent.get("if") != expected_if:
+        sink.append("%s(agent-if-not-exact)" % label)
     env = agent.get("env")
     if not isinstance(env, dict) or not strict_equal(
         env, EXPECTED_TEST_REVIEW_AGENT_ENV
@@ -25096,6 +25178,28 @@ def check_arm_agent_envelope(agent, label, sink):
             break
 
 
+def check_arm_clear_step(step, label, keys, expected_if, expected_sha, sink):
+    # Issue #812 review round 18: the Clear runtime decision step exports
+    # LAB_RUN_NONCE through $GITHUB_ENV, so its body and key set are part of
+    # the pre-agent trust boundary. An env override can source a BASH_ENV that
+    # appends more variables, and a rewritten body can inject BASH_ENV
+    # directly. Pin both, and require the exact review gate when one exists.
+    clear_label = "%s(clear-step" % label
+    if not isinstance(step, dict):
+        sink.append("%s-not-mapping)" % clear_label)
+        return
+    if set(step) != keys:
+        sink.append("%s-keys-not-exact)" % clear_label)
+    if expected_if is not None and step.get("if") != expected_if:
+        sink.append("%s-if-not-exact)" % clear_label)
+    run = step.get("run")
+    if not isinstance(run, str) or not run.strip():
+        sink.append("%s-run-missing)" % clear_label)
+        return
+    if normalized_sha(run) != expected_sha:
+        sink.append("%s-run-not-exact)" % clear_label)
+
+
 def validate_arm(
     doc,
     label,
@@ -25106,6 +25210,7 @@ def validate_arm(
     agent_id,
     sink,
     actor_if=None,
+    agent_if=None,
 ):
     if not isinstance(doc, dict):
         sink.append("%s(yaml-not-mapping)" % label)
@@ -25191,7 +25296,7 @@ def validate_arm(
     if len(agents) != 1:
         sink.append("%s(agent-step-not-unique)" % label)
     else:
-        check_arm_agent_envelope(agents[0], label, sink)
+        check_arm_agent_envelope(agents[0], label, sink, agent_if)
 
 
 def check_owner_pat_paths(doc, label, sink):
@@ -25402,7 +25507,24 @@ def validate_test(doc, sink):
         "test",
         sink,
         None,
+        EXPECTED_TEST_AGENT_IF,
     )
+    clear_hits = [
+        step
+        for step in steps
+        if isinstance(step, dict) and step.get("name") == CLEAR_NAME
+    ]
+    if len(clear_hits) != 1:
+        sink.append("test.yml(clear-step-not-unique)")
+    else:
+        check_arm_clear_step(
+            clear_hits[0],
+            "test.yml",
+            EXPECTED_TEST_ARM_CLEAR_KEYS,
+            None,
+            EXPECTED_TEST_ARM_CLEAR_SHA256,
+            sink,
+        )
     # Issue #807: bind the Tester's post-agent lane guard. The restore step
     # must publish the pre-run baseline, and the guard must be the only step
     # carrying that exact body and gate. The joint pins make a removed guard,
@@ -25600,6 +25722,7 @@ def validate_review(doc, sink):
         "review",
         sink,
         EXPECTED_REVIEW_OPEN_OR_NON_PR_IF,
+        EXPECTED_REVIEW_AGENT_IF,
     )
     # Issue #713 Tester finding: reviewer.md is PR-controlled, so the review
     # arm now stages it from this run's workflow commit and the agent reads
@@ -25616,6 +25739,22 @@ def validate_review(doc, sink):
     steps = jobs["review"].get("steps")
     if not isinstance(steps, list):
         return
+    clear_hits = [
+        step
+        for step in steps
+        if isinstance(step, dict) and step.get("name") == CLEAR_NAME
+    ]
+    if len(clear_hits) != 1:
+        sink.append("review.yml(clear-step-not-unique)")
+    else:
+        check_arm_clear_step(
+            clear_hits[0],
+            "review.yml",
+            EXPECTED_REVIEW_ARM_CLEAR_KEYS,
+            EXPECTED_REVIEW_ARM_CLEAR_IF,
+            EXPECTED_REVIEW_ARM_CLEAR_SHA256,
+            sink,
+        )
     check_arm_surface(
         doc, "review", REVIEW_WORKFLOW_KEYS, REVIEW_JOB_KEYS, "review.yml", sink
     )
@@ -25764,7 +25903,9 @@ def validate_review(doc, sink):
             agent = steps[agent_index]
             if agent.get("continue-on-error") is not True:
                 sink.append("review.yml(agent-step-not-continue-on-error)")
-            check_arm_agent_envelope(agent, "review.yml", sink)
+            check_arm_agent_envelope(
+                agent, "review.yml", sink, EXPECTED_REVIEW_AGENT_IF
+            )
             agent_with = agent.get("with")
             agent_prompt = (
                 agent_with.get("prompt") if isinstance(agent_with, dict) else None
@@ -27030,6 +27171,23 @@ if test_doc is not None:
                 lambda step: step["with"].__setitem__("extra", "probe"),
                 "test.yml(agent-with-keys-not-exact)",
             ),
+            (
+                "agent-uses-lookalike",
+                lambda step: step.__setitem__(
+                    "uses", "./foo/actions/opencode-run"
+                ),
+                "test.yml(agent-uses-not-opencode-run)",
+            ),
+            (
+                "agent-if-always",
+                lambda step: step.__setitem__("if", "always()"),
+                "test.yml(agent-if-not-exact)",
+            ),
+            (
+                "agent-extra-key",
+                lambda step: step.__setitem__("shell", "bash"),
+                "test.yml(agent-keys-not-exact)",
+            ),
         ):
             test_agent_mutant = copy.deepcopy(test_doc)
             for step in test_agent_mutant["jobs"]["test"]["steps"]:
@@ -27048,9 +27206,65 @@ if test_doc is not None:
             "test.yml(agent-env-not-exact" in p
             or "test.yml(agent-with-not-exact" in p
             or "test.yml(agent-with-keys-not-exact" in p
+            or "test.yml(agent-uses-not-opencode-run" in p
+            or "test.yml(agent-if-not-exact" in p
+            or "test.yml(agent-keys-not-exact" in p
+            or "test.yml(clear-step-" in p
             for p in test_agent_control_local
         ):
             problems.append("test.yml(structural-self-test-agent-envelope-control)")
+        # Issue #812 review round 18: the pre-agent Clear runtime decision
+        # step writes $GITHUB_ENV, so an env override, an extra if, a rewritten
+        # body, or a removed step must each fail by name. The mutations prove
+        # the clear-step pin is load-bearing on its own.
+        for label, mutate_clear, needle in (
+            (
+                "clear-env-bash-env",
+                lambda step: step.__setitem__(
+                    "env", {"BASH_ENV": "/tmp/agent-env"}
+                ),
+                "test.yml(clear-step-keys-not-exact)",
+            ),
+            (
+                "clear-if-extra",
+                lambda step: step.__setitem__("if", "always()"),
+                "test.yml(clear-step-keys-not-exact)",
+            ),
+            (
+                "clear-run-bash-env",
+                lambda step: step.__setitem__(
+                    "run",
+                    step["run"]
+                    + '\necho "BASH_ENV=/tmp/agent-env" >> "$GITHUB_ENV"',
+                ),
+                "test.yml(clear-step-run-not-exact)",
+            ),
+        ):
+            test_clear_mutant = copy.deepcopy(test_doc)
+            for step in test_clear_mutant["jobs"]["test"]["steps"]:
+                if isinstance(step, dict) and step.get("name") == CLEAR_NAME:
+                    mutate_clear(step)
+            test_clear_local = []
+            validate_test(test_clear_mutant, test_clear_local)
+            if not any(needle in p for p in test_clear_local):
+                problems.append(
+                    "test.yml(structural-self-test-%s)" % label
+                )
+        test_clear_remove = copy.deepcopy(test_doc)
+        test_clear_remove["jobs"]["test"]["steps"] = [
+            step
+            for step in test_clear_remove["jobs"]["test"]["steps"]
+            if not (
+                isinstance(step, dict) and step.get("name") == CLEAR_NAME
+            )
+        ]
+        test_clear_remove_local = []
+        validate_test(test_clear_remove, test_clear_remove_local)
+        if not any(
+            "test.yml(clear-step-not-unique)" in p
+            for p in test_clear_remove_local
+        ):
+            problems.append("test.yml(structural-self-test-clear-removed)")
         test_actor_keys_revert = copy.deepcopy(test_doc)
         for step in test_actor_keys_revert["jobs"]["test"]["steps"]:
             if isinstance(step, dict) and step.get("name") == ARM_ACTOR_NAME:
@@ -27487,6 +27701,23 @@ if review_doc is not None:
                 lambda step: step["with"].__setitem__("extra", "probe"),
                 "review.yml(agent-with-keys-not-exact)",
             ),
+            (
+                "agent-uses-lookalike",
+                lambda step: step.__setitem__(
+                    "uses", "./foo/actions/opencode-run"
+                ),
+                "review.yml(agent-uses-not-opencode-run)",
+            ),
+            (
+                "agent-if-always",
+                lambda step: step.__setitem__("if", "always()"),
+                "review.yml(agent-if-not-exact)",
+            ),
+            (
+                "agent-extra-key",
+                lambda step: step.__setitem__("shell", "bash"),
+                "review.yml(agent-keys-not-exact)",
+            ),
         ):
             review_agent_mutant = copy.deepcopy(review_doc)
             for step in review_agent_mutant["jobs"]["review"]["steps"]:
@@ -27505,11 +27736,73 @@ if review_doc is not None:
             "review.yml(agent-env-not-exact" in p
             or "review.yml(agent-with-not-exact" in p
             or "review.yml(agent-with-keys-not-exact" in p
+            or "review.yml(agent-uses-not-opencode-run" in p
+            or "review.yml(agent-if-not-exact" in p
+            or "review.yml(agent-keys-not-exact" in p
+            or "review.yml(clear-step-" in p
             for p in review_agent_control_local
         ):
             problems.append(
                 "review.yml(structural-self-test-agent-envelope-control)"
             )
+        # Issue #812 review round 18: the pre-agent Clear runtime decision
+        # step writes $GITHUB_ENV, so an env override, a loosened gate, a
+        # rewritten body, or a removed step must each fail by name.
+        for label, mutate_clear, needle in (
+            (
+                "clear-env-bash-env",
+                lambda step: step.__setitem__(
+                    "env", {"BASH_ENV": "/tmp/agent-env"}
+                ),
+                "review.yml(clear-step-keys-not-exact)",
+            ),
+            (
+                "clear-if-open",
+                lambda step: step.__setitem__(
+                    "if", "steps.pr-info.outputs.is_pr == 'true'"
+                ),
+                "review.yml(clear-step-if-not-exact)",
+            ),
+            (
+                "clear-if-removed",
+                lambda step: step.pop("if", None),
+                "review.yml(clear-step-if-not-exact)",
+            ),
+            (
+                "clear-run-bash-env",
+                lambda step: step.__setitem__(
+                    "run",
+                    step["run"]
+                    + '\necho "BASH_ENV=/tmp/agent-env" >> "$GITHUB_ENV"',
+                ),
+                "review.yml(clear-step-run-not-exact)",
+            ),
+        ):
+            review_clear_mutant = copy.deepcopy(review_doc)
+            for step in review_clear_mutant["jobs"]["review"]["steps"]:
+                if isinstance(step, dict) and step.get("name") == CLEAR_NAME:
+                    mutate_clear(step)
+            review_clear_local = []
+            validate_review(review_clear_mutant, review_clear_local)
+            if not any(needle in p for p in review_clear_local):
+                problems.append(
+                    "review.yml(structural-self-test-%s)" % label
+                )
+        review_clear_remove = copy.deepcopy(review_doc)
+        review_clear_remove["jobs"]["review"]["steps"] = [
+            step
+            for step in review_clear_remove["jobs"]["review"]["steps"]
+            if not (
+                isinstance(step, dict) and step.get("name") == CLEAR_NAME
+            )
+        ]
+        review_clear_remove_local = []
+        validate_review(review_clear_remove, review_clear_remove_local)
+        if not any(
+            "review.yml(clear-step-not-unique)" in p
+            for p in review_clear_remove_local
+        ):
+            problems.append("review.yml(structural-self-test-clear-removed)")
         review_actor_keys_revert = copy.deepcopy(review_doc)
         for step in review_actor_keys_revert["jobs"]["review"]["steps"]:
             if isinstance(step, dict) and step.get("name") == ARM_ACTOR_NAME:
@@ -30288,9 +30581,9 @@ R30_POST_MOCK
   fi
 fi
 if [ -z "$r30_bad" ]; then
-  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive after any YAML line break, including NEL, LS, and PS, are rejected), every tagged boolean or numeric scalar must use a spelling GitHub parses the same way, including quoted explicit tags (so off, yes, 3:00, 1_80, 2:30, 0264, binary or signed-hex forms, and quoted !!bool no/yes spellings are rejected, while true/false casing, decimal, unsigned hex, octal, float, and canonical tagged spellings stay green), every boolean schema field must parse as a bool, the workflow name and the exact eval, test, and review concurrency maps and the exact maintainer trigger map are pinned with type-strict comparison (so required: 0 and cancel-in-progress: 0 cannot satisfy a boolean pin), and every test, review, and maintainer step carrying continue-on-error is pinned to an exact true with identity comparison on the pinned owner-PAT step, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27), and the Tester and Reviewer agent env and with maps are pinned exactly and type-strictly, so a BASH_ENV injection, a removed LAB_OWNER_PAT_PUBLISHES gate, a changed model, an int use_github_token, or an extra with key fails R30 (issue #812 review round 17) (issues #713, #873)" "ok"
+  check "R30" "the binding Evaluator gate is machine-enforced in the PAT merge sweep: opencode-eval.yml captures the checked-out head and triggering comment id, and publishes a canonical owner-authored first-line eval-verdict marker only from an approve-eval decision that passed the decision-file and evidence gates, only after the signed Quality Council verdict comment was posted, re-fetched by id, and verified as owner-authored with the exact body, and only while the PR head and latest non-bot /oc eval or /opencode eval trigger are unchanged (the marker carries eval-head and eval-trigger and the publisher re-verifies both); the forward handoff is gated on a verified marker, and the sweep requires a fresh marker bound to the current head and the latest eval trigger by comment id (same-second events included), not older than the tester approval, not superseded by a newer owner-authored Quality Council rejection, re-reads comments and the head immediately before merging to close the mergeability-loop TOCTOU window, and merges with --match-head-commit; the eval workflow's App token stays read-only for contents while pull-requests write and issues write cover the PR-thread CLI bootstrap (issue #743; merge still requires Contents write), and every verdict write runs in an owner-PAT step, and it is resolved from a strict YAML parse with its workflow and job key surfaces pinned (defaults/env/container/strategy/continue-on-error overrides rejected), its exact step sequence pinned so no extra step can rewrite the decision file or post a decoy marker, the Run evaluator agent step structurally bound to the vendored runner with no run/shell, an exact if/env/with and model pin, the prompt SHA-256, the 150-minute cap under the 180-minute job, and the 80-percent-utilization warning, the Clear runtime decision (which records the agent start epoch), Verify evaluator decided, Enforce live-execution evidence gate, and Report evaluator cap utilization run blocks pinned whole-region line-exact with decision and evidence rewrite plus utilization threshold mutation self-tests and a decision/evidence write ban outside the evaluator agent, and every freshness variable pinned to exactly one live assignment, with structural mutation self-tests proving each escape is caught; genuine and hostile payloads (different head, missing or malformed bindings, stale trigger, same-second trigger and rejection, result-comment exclusion, collaborator /opencode eval, and noncanonical and wrong-PR marker bodies) are executed in a sandbox, and the sweep requires the canonical machine-published marker body (exact structure, singleton bindings, and the PR/head/trigger paragraph echo) as defense in depth, and the bind, marker, and post run blocks are resolved from the strict parse, pinned whole-region line-exact, and executed behaviorally (moved head, stale trigger, missing bindings, failed publication, and every post failure each exit nonzero and no path writes ok=true), every owner-PAT run block (the forward handoff, the pre-gate Get PR info read, the deliverable-context read, and the final evaluator memory push) is pinned whole-region line-exact with its exact key surface and an env of exactly the owner PAT plus the pinned system PATH, and the eval marker literal banned, and no step other than the marker step may carry the eval marker literal and no step outside the three sanctioned comment posters may issue a comment post (all pins are mutation-self-tested, so a decoy approval marker cannot be injected into any token-bearing step body), and the pre-decision execution context is pinned so no PR-head code runs before the verdict (the checkout action is exactly actions/checkout@v6 with its exact with block and may appear only in the Checkout repository (PR head) step, the vendored runner may appear only in the Run evaluator agent step, every other uses step is rejected, the actor gate executes only the script staged from the workflow commit, the vendored runner is always restored from the workflow commit with no early-exit trust, the Configure git identity step is exactly the two git config lines with no extra key, the workflow permissions map and the eval job's if, runs-on, and timeout values are pinned, the decision/evidence write ban covers pathlib write_text/write_bytes and Path(...).open plus os.replace/os.rename and shutil copy/move spellings, and the checkout, actor-gate, configure, and restore blocks are mutation-self-tested), review round 8 hardens the remaining execution inputs: the evaluator and tester system prompts are staged from \`\${GITHUB_SHA}\` into RUNNER_TEMP before the agent and both prompt files plus both staging bodies are SHA-256 pinned (the PR-head editions are never read) and the Tester agent prompt must reference the staged copy, the raw top-level trigger key is the literal on for the eval, tester, review, and maintainer workflows (YAML 1.1 boolean aliases such as On: and true: and a %YAML 1.1 directive after any YAML line break, including NEL, LS, and PS, are rejected), every tagged boolean or numeric scalar must use a spelling GitHub parses the same way, including quoted explicit tags (so off, yes, 3:00, 1_80, 2:30, 0264, binary or signed-hex forms, and quoted !!bool no/yes spellings are rejected, while true/false casing, decimal, unsigned hex, octal, float, and canonical tagged spellings stay green), every boolean schema field must parse as a bool, the workflow name and the exact eval, test, and review concurrency maps and the exact maintainer trigger map are pinned with type-strict comparison (so required: 0 and cancel-in-progress: 0 cannot satisfy a boolean pin), and every test, review, and maintainer step carrying continue-on-error is pinned to an exact true with identity comparison on the pinned owner-PAT step, the publisher is whole-file SHA-256 pinned with a second-PR functional fixture and a target-gated-append mutation self-test, the extracted decision and pre-merge blocks reject control transfer and execute in subshells (so a planted exit cannot silence this rule), the Post Maintainer comment poster is pinned whole-region with the eval marker literal banned outside the PAT sweep and executed against a mock gh where a parsed comment id is the only success path, a transient 5xx is retried within the bounded budget, and an empty-body success, a valid JSON body without an id, an unparseable body, or an exhausted non-zero exit print no success line and exit nonzero, a failed target before a successful one still exits nonzero, and an already-signed body is not signed twice (issue #864), and head_sha plus the two-step head_push_time binding are pinned, the maintainer job's exact ordered step sequence is pinned, so no inserted or renamed step can pass at all, and no maintainer step other than the pinned PAT sweep may carry a gh pr merge (or REST/GraphQL merge) invocation, including a path-qualified, command/env/sudo-prefixed, quoted word-split, gh-global-flag (\`gh -R x pr merge\`, \`gh --repo x pr merge\`, \`gh -Rcli/cli pr merge\`), expression-valued-repo, REST, or GraphQL spelling, so a newly inserted owner-PAT merge step, the reviewer's unreviewed fast path, or a renamed sweep with an exact-name decoy fails the audit; so a one-line neutering, declarative poisoning, or extra step cannot pass; the review arm is validated from the same strict parse as branch-read-only (exactly contents read with pull-requests write and issues write for the PR-thread CLI bootstrap, issue #743, no push or restore marker in any run, and a unique post-agent head observer with the job token, the pinned system PATH, and an exact pinned body), every owner-PAT step in the review and test arms must pin /usr/bin:/bin (the Tester's review-restore omission class), every post-agent Tester step additionally pins the privileged shell, an in-body /usr/bin:/bin reset before its first lookup, and absolute /bin/bash -p -s nested helpers, with a fakebin functional control and reset-removal mutation self-tests, and the observer, permissions, cross-step push, and PATH pins each carry mutation self-tests, and the Maintainer workspace is pinned to the trusted default branch (exact {name, uses, with} checkout surface, with remove and redirect mutants tripping checkout-with-not-exact), so a pull_request run cannot auto-load the PR merge tree's AGENTS.md/opencode.json/plugins (issue #713 review round 27), and the Tester and Reviewer agent steps are pinned to the exact local runner, full step key set, arm gate, exact env and with maps, and exact Clear runtime decision key set and normalized run body, so a lookalike runner, an always() gate, an extra step key, a BASH_ENV injection, a removed LAB_OWNER_PAT_PUBLISHES gate, a changed model, an int use_github_token, an extra with key, or a rewritten pre-agent $GITHUB_ENV writer fails R30 (issue #812 review rounds 17 and 18) (issues #713, #873)" "ok"
 else
-  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, and the test/review concurrency maps are now value-pinned so a re-grouped or aliased queue reds; issue #812 review round 15: type-blind comparisons let required: 0 and cancel-in-progress: 0 satisfy boolean pins, quoted explicit !!bool no/yes spellings bypassed the style guard, the maintainer trigger map was unpinned, and test/review/maintainer continue-on-error steps (including the pinned owner-PAT step) were unpinned or compared with !=; issue #812 review round 17: the Tester and Reviewer agent env and with maps were unpinned, so a BASH_ENV injection or a changed model/token surface could forge the nonce-bound handoff while the audit stayed green)" "bad"
+  check "R30" "eval verdict publication, PAT merge gate, or Maintainer comment delivery guard missing:${r30_bad} (issue #713: a workflow-touching PR could merge through the PAT sweep with no binding Evaluator verdict; issue #864: the Maintainer comment poster reported success after an empty API response and silently dropped the public report and pings; issue #812 review round 12: a %YAML 1.1 directive or a non-literal maintainer trigger key can make a workflow GitHub refuses to run stay green; issue #812 review round 13: a directive after NEL, LS, PS, or a BOM, or a YAML 1.1 scalar alias such as off, yes, 3:00, 1_80, or 2:30, parses to the pinned Python value while GitHub's parser rejects the workflow, and the test/review concurrency maps are now value-pinned so a re-grouped or aliased queue reds; issue #812 review round 15: type-blind comparisons let required: 0 and cancel-in-progress: 0 satisfy boolean pins, quoted explicit !!bool no/yes spellings bypassed the style guard, the maintainer trigger map was unpinned, and test/review/maintainer continue-on-error steps (including the pinned owner-PAT step) were unpinned or compared with !=; issue #812 review round 17: the Tester and Reviewer agent env and with maps were unpinned, so a BASH_ENV injection or a changed model/token surface could forge the nonce-bound handoff while the audit stayed green; issue #812 review round 18: the agent runner path/gate/key set and the pre-agent Clear step env/body were unpinned, so a lookalike runner or a BASH_ENV write into the Clear step could bypass the round-17 envelope)" "bad"
 fi
 
 # [R31] Agent bootstrap token scope guard (issue #743): `opencode github run`
@@ -30487,9 +30780,7 @@ def is_agent_step(step):
     if not isinstance(step, dict):
         return False
     uses = step.get("uses")
-    if not isinstance(uses, str):
-        return False
-    if uses.rstrip("/").split("/")[-2:] != ["actions", "opencode-run"]:
+    if uses != "./.github/actions/opencode-run":
         return False
     with_block = step.get("with")
     if not isinstance(with_block, dict):
@@ -30544,6 +30835,20 @@ def validate_doc(doc, label, require_agent=False, pr_thread=False):
         if not isinstance(steps, list):
             continue
         for index, step in enumerate(steps):
+            # Issue #812 review round 18: the runner must be the exact local
+            # action. A suffix lookalike no longer counts as an agent step, so
+            # it cannot borrow the cohort's permission or env guarantees; flag
+            # it explicitly and let require_agent also fail closed if it was
+            # the only runner.
+            uses = step.get("uses") if isinstance(step, dict) else None
+            if (
+                isinstance(uses, str)
+                and uses != "./.github/actions/opencode-run"
+                and uses.rstrip("/").split("/")[-2:] == ["actions", "opencode-run"]
+            ):
+                problems.append(
+                    "%s:%s(agent-step-noncanonical-runner)" % (label, job_name)
+                )
             if not is_agent_step(step):
                 continue
             found += 1
@@ -31425,6 +31730,40 @@ try:
         problems.append("self-test-precedence:empty-job-map-not-honored")
     if validate_doc(synth({"issues": "write"}, None), "synthetic"):
         problems.append("self-test-precedence:workflow-write-not-inherited")
+    # Issue #812 review round 18: only the exact local runner is an agent
+    # step, and a suffix lookalike must be reported even when a canonical
+    # runner is also present. The canonical control proves the predicate did
+    # not simply reject everything.
+    canonical_step = {
+        "uses": "./.github/actions/opencode-run",
+        "with": {"use_github_token": True},
+    }
+    lookalike_step = {
+        "uses": "./foo/actions/opencode-run",
+        "with": {"use_github_token": True},
+    }
+    if not is_agent_step(canonical_step):
+        problems.append("self-test-agent-step:canonical-not-recognized")
+    if is_agent_step(lookalike_step):
+        problems.append("self-test-agent-step:lookalike-recognized")
+    lookalike_doc = synth({"issues": "write"}, None)
+    lookalike_doc["jobs"]["j"]["steps"] = [copy.deepcopy(lookalike_step)]
+    lookalike_problems = validate_doc(
+        lookalike_doc, "synthetic", require_agent=True
+    )
+    if not any(
+        "agent-step-noncanonical-runner" in p for p in lookalike_problems
+    ):
+        problems.append("self-test-agent-step:noncanonical-not-caught")
+    if not any("agent-step-missing" in p for p in lookalike_problems):
+        problems.append("self-test-agent-step:lookalike-not-missing")
+    mixed_doc = synth({"issues": "write"}, None)
+    mixed_doc["jobs"]["j"]["steps"].append(copy.deepcopy(lookalike_step))
+    mixed_problems = validate_doc(mixed_doc, "synthetic", require_agent=True)
+    if not any("agent-step-noncanonical-runner" in p for p in mixed_problems):
+        problems.append("self-test-agent-step:mixed-noncanonical-not-caught")
+    if any("agent-step-missing" in p for p in mixed_problems):
+        problems.append("self-test-agent-step:mixed-canonical-not-recognized")
     # The strict parser must reject a duplicate permissions key (GitHub does),
     # so a decoy map cannot shadow the effective one.
     try:
