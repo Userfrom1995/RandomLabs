@@ -1398,7 +1398,7 @@ personality, CHANGELOG) is direct-commit.
 |---|---|
 | `maintainer.yml` | The brain: triggers, per-PR concurrency (`cancel-in-progress: false`, single pending slot), memory-branch handling, decision list → hardcoded PAT step, 75-min job cap (60-min agent step) |
 | `opencode-pr-trigger.yml` | PR opened/synchronize → posts `/oc maintainer` as owner (PAT) on every non-draft same-repo PR (fork PRs get no secrets, so the section 12 guidance-only path applies), waking the Maintainer, which then decides review/continue/merge (the `/oc review (head <sha>)` comment is posted by `maintainer.yml`) |
-| `opencode.yml` | Build / Fix / Design Council / General modes (prompts from files; `/oc continue`; per-issue concurrency; clean-tree + sanitize; extended approve-CI with stable-head polling; no end-of-run dispatches; the Fix mode agent step runs 120 minutes under a 180-minute job so the rebase/push/decision chain always has headroom, issue #701; the Fix mode `/oc review` forward requires a successful push verify, so the auto-retry cap and the retry-enumeration failure never forward an unchanged head, issue #810) |
+| `opencode.yml` | Build / Fix / Design Council / General modes (prompts from files; `/oc continue`; per-issue concurrency; clean-tree + sanitize; extended approve-CI with stable-head polling; no end-of-run dispatches; the Fix mode agent step runs 120 minutes under a 180-minute job so the rebase/push/decision chain always has headroom, issue #701; the Fix mode `/oc review` forward requires a successful push verify, so the auto-retry cap and the retry-enumeration failure never forward an unchanged head, issue #810; the Fix mode baseline capture and push verify fail closed on a failed or empty baseline head read, so a baseline read failure can never report a push or forward an unchanged head, issue #814) |
 | `opencode-review.yml` | Reviewer (prompts from file); human-vs-bot fix behavior; reviewer clean report published by the workflow followed by `/oc test` → Tester `/oc approve-test` → `/oc maintainer` (then the Maintainer routes the Evaluator gate via `/oc eval` and merges after `approve-eval`); a reviewer `maintainer` decision escalates directly via `/oc maintainer`; ownership-gated restore-head; short `/oc fix` trigger |
 | `opencode-test.yml` | Tester gate: `/oc test` (the per-OS `/oc test-linux`, `/oc test-macos`, `/oc test-windows` aliases route to `opencode-peros-test.yml`) → dynamic real-user and code-expert testing of the PR head, durable test commits as `tester:`, `/oc approve-test` → notifies the Maintainer; infrastructure PRs run strictly read-only |
 | `opencode-recover.yml` | Recovery: `detect` job (schedule + PR-close auto-detect) resurrects closed/orphaned build PRs via `recover.sh`; `recover` job runs the Recover Agent on `/oc recover`. Tags `recover/<pr>` and re-links orphans onto `main` (never rewriting `main`) |
@@ -2482,6 +2482,20 @@ the shallow restore and forced refspec that must fail the same fixture.
   the phase and build bodies plus dropped and constant scope mutants; R32
   executes the fix lane's stale, mixed, wall-after-fresh-head, and
   head-failure matrix.
+- Fix-lane baseline reads fail closed (issue #814): the Fix mode baseline
+  capture used `... || echo ""`, so a failed `gh pr view` head read became an
+  empty baseline, and the verify accepted any non-empty `head_after` as a
+  push. The verify exited 0 on that false premise, so the issue #810
+  `steps.verify.outcome == 'success'` gate could not stop an unchanged head
+  from forwarding to `/oc review`. The baseline capture now aborts loudly on
+  a nonzero `gh pr view` or an empty head and publishes nothing, and the
+  verify exits nonzero when `BASELINE_HEAD` is empty and requires a non-empty
+  baseline in the push comparison. R32 pins the baseline body whole, executes
+  the real capture against a failing read and an empty head (both must exit
+  nonzero with no `head_before`), executes the real verify with an empty
+  baseline and a successful head read (it must exit 1 with no retry, no
+  `skip_forward`, and no forward), and mutation-self-tests the fail-open
+  capture and the removed empty-baseline guard.
 - Silent deferrals are re-armed (issue #853): a comment that promised a
   follow-up "in the next window" had no owner, date, or guard, so issue
   #745 sat orphaned for 23 days after exactly such a promise. The

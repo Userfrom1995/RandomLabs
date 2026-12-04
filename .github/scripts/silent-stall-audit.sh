@@ -33199,6 +33199,19 @@ FIX_GUARD_BODY = (
     'echo "Target #$pr is OPEN; proceeding with FIX mode."',
 )
 
+FIX_BASELINE_BODY = (
+    'pr="${{ github.event.issue.number }}"',
+    'head_before=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq \'.headRefOid\') || {',
+    'echo "::error::Could not read the head of PR #$pr at baseline; refusing to verify a push without a baseline (issue #814)."',
+    'exit 1',
+    '}',
+    'if [ -z "$head_before" ]; then',
+    'echo "::error::PR #$pr returned an empty head OID at baseline; refusing to verify a push without a baseline (issue #814)."',
+    'exit 1',
+    'fi',
+    'echo "head_before=$head_before" >> "$GITHUB_OUTPUT"',
+)
+
 FIX_VERIFY_BODY = (
     'if [ "${AGENT_GATE:-}" != "true" ]; then',
     'echo "::notice::Actor write gate skipped the fix agent (issue #428): denial is not a crash - no auto-retry, no escalation."',
@@ -33213,7 +33226,11 @@ FIX_VERIFY_BODY = (
     'exit 0',
     'fi',
     'head_after=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq \'.headRefOid\' 2>/dev/null)',
-    'if [ -n "$head_after" ] && [ "$head_after" != "$BASELINE_HEAD" ]; then',
+    'if [ -z "$BASELINE_HEAD" ]; then',
+    'echo "::error::No baseline head captured for PR #$pr; refusing to verify a push against an empty baseline (issue #814)."',
+    'exit 1',
+    'fi',
+    'if [ -n "$BASELINE_HEAD" ] && [ -n "$head_after" ] && [ "$head_after" != "$BASELINE_HEAD" ]; then',
     'echo "Fix pushed (PR head moved: $BASELINE_HEAD -> $head_after)"',
     'exit 0',
     'fi',
@@ -33522,6 +33539,12 @@ if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
   fi
   if [ -n "${MOCK_EXPECTED_PR:-}" ] && [ "${3:-}" != "$MOCK_EXPECTED_PR" ]; then
     echo "mock gh: unexpected PR target ${3:-<none>} (want $MOCK_EXPECTED_PR)" >&2
+    exit 1
+  fi
+  # Issue #814: a failed baseline read must abort the capture, not publish an
+  # empty baseline. Only the baseline fixtures set this flag.
+  if [ "${MOCK_PR_VIEW_FAIL:-}" = "1" ]; then
+    echo "mock gh: injected pr view failure" >&2
     exit 1
   fi
   case "${7:-}" in
@@ -33903,6 +33926,44 @@ def behavioral_fix(doc, problems):
                 problems.append("fix-guard-%s(open=%r)" % (name, values.get("open")))
             if comment_bodies(log):
                 problems.append("fix-guard-%s(posted-comment)" % name)
+        # Issue #814: execute the real baseline capture body. A nonzero gh
+        # read or an empty head must exit nonzero and publish no head_before;
+        # only a successful non-empty read may write the baseline output.
+        baseline = exactly_one(steps, FIX_BASELINE, "fix-baseline", problems)
+        if baseline is None:
+            return
+        baseline_body = expand(run_of(baseline), allow_pr_info=False)
+        if "${{" in baseline_body:
+            problems.append("fix-baseline(unexpanded-expression)")
+            return
+        for name, head, read_fail, want_rc, want_head in (
+            ("ok", "fixture-baseline", False, 0, "fixture-baseline"),
+            ("read-failure", "fixture-baseline", True, 1, None),
+            ("empty-head", "", False, 1, None),
+        ):
+            out = os.path.join(root, "out-baseline-%s" % name)
+            extra = {
+                "GITHUB_OUTPUT": out,
+                "MOCK_HEAD": head,
+                "MOCK_EXPECTED_PR": "781",
+            }
+            if read_fail:
+                extra["MOCK_PR_VIEW_FAIL"] = "1"
+            result = run_script(
+                baseline_body, sandbox_env(mock_dir, extra), root
+            )
+            if result.returncode != want_rc:
+                problems.append(
+                    "fix-baseline-%s(rc=%d,want=%d)"
+                    % (name, result.returncode, want_rc)
+                )
+                continue
+            values = outputs_of(out)
+            if values.get("head_before") != want_head:
+                problems.append(
+                    "fix-baseline-%s(head_before=%r,want=%r)"
+                    % (name, values.get("head_before"), want_head)
+                )
         # Issue #810: execute the real verify body over the full outcome matrix
         # and drive the real forward gate from the actual verify result and
         # outputs, then run the forward body only when the gate allows it. Only
@@ -33919,21 +33980,25 @@ def behavioral_fix(doc, problems):
             return
         verify_scenarios = (
             # name, state, head, fresh retries, stale retries, api failure,
-            # head-read failure, want rc, want retry, want skip_forward,
-            # want forward
-            ("pushed", "OPEN", "fixture-new-head", 0, 0, False, False, 0, None, None, True),
-            ("retry", "OPEN", "fixture-baseline", 0, 0, False, False, 0, "true", None, False),
-            ("cap", "OPEN", "fixture-baseline", 3, 0, False, False, 1, None, None, False),
-            ("enum-failure", "OPEN", "fixture-baseline", 0, 0, True, False, 1, None, None, False),
-            ("closed-race", "MERGED", "fixture-baseline", 0, 0, False, False, 0, None, "true", False),
+            # head-read failure, baseline, want rc, want retry,
+            # want skip_forward, want forward
+            ("pushed", "OPEN", "fixture-new-head", 0, 0, False, False, "fixture-baseline", 0, None, None, True),
+            ("retry", "OPEN", "fixture-baseline", 0, 0, False, False, "fixture-baseline", 0, "true", None, False),
+            ("cap", "OPEN", "fixture-baseline", 3, 0, False, False, "fixture-baseline", 1, None, None, False),
+            ("enum-failure", "OPEN", "fixture-baseline", 0, 0, True, False, "fixture-baseline", 1, None, None, False),
+            ("closed-race", "MERGED", "fixture-baseline", 0, 0, False, False, "fixture-baseline", 0, None, "true", False),
             # Issue #803: retries posted before the current head's push belong
             # to an earlier incident. A stale-only thread restarts at 1 (not
             # the cap), mixed counts only the fresh marker (retry 2), and a
             # failed head read leaves scope_since empty so the body fails
             # closed without posting.
-            ("stale-head", "OPEN", "fixture-baseline", 0, 3, False, False, 0, "true", None, False),
-            ("mixed-head", "OPEN", "fixture-baseline", 1, 2, False, False, 0, "true", None, False),
-            ("head-failure", "OPEN", "fixture-baseline", 0, 0, False, True, 1, None, None, False),
+            ("stale-head", "OPEN", "fixture-baseline", 0, 3, False, False, "fixture-baseline", 0, "true", None, False),
+            ("mixed-head", "OPEN", "fixture-baseline", 1, 2, False, False, "fixture-baseline", 0, "true", None, False),
+            ("head-failure", "OPEN", "fixture-baseline", 0, 0, False, True, "fixture-baseline", 1, None, None, False),
+            # Issue #814: a failed baseline read plus a successful head read
+            # must not report a push, must not auto-retry, and must not
+            # forward. The empty baseline guard fails the verify loudly.
+            ("baseline-failure", "OPEN", "fixture-new-head", 0, 0, False, False, "", 1, None, None, False),
         )
         for (
             name,
@@ -33943,6 +34008,7 @@ def behavioral_fix(doc, problems):
             stale_retries,
             api_fail,
             head_fail,
+            baseline,
             want_rc,
             want_retry,
             want_skip,
@@ -33959,7 +34025,7 @@ def behavioral_fix(doc, problems):
                 "MOCK_BODY_LOG": log,
                 "MOCK_EXPECTED_PR": "781",
                 "AGENT_GATE": "true",
-                "BASELINE_HEAD": "fixture-baseline",
+                "BASELINE_HEAD": baseline,
             }
             if api_fail:
                 extra["MOCK_API_FAIL"] = "1"
@@ -34445,8 +34511,14 @@ def validate_opencode(doc, problems):
         if norm_pinned_lines(run_of(guard)) != list(FIX_GUARD_BODY):
             problems.append("fix-guard(body-not-exact)")
     baseline = exactly_one(steps, FIX_BASELINE, "fix-baseline", problems)
-    if baseline is not None and if_of(baseline) != FIX_BASELINE_IF:
-        problems.append("fix-baseline(if=%r)" % if_of(baseline))
+    if baseline is not None:
+        if if_of(baseline) != FIX_BASELINE_IF:
+            problems.append("fix-baseline(if=%r)" % if_of(baseline))
+        # Issue #814: pin the fail-closed baseline body whole. A reverted
+        # `|| echo ""` would publish an empty baseline that the verify used to
+        # accept as any non-empty head being a push.
+        if norm_pinned_lines(run_of(baseline)) != list(FIX_BASELINE_BODY):
+            problems.append("fix-baseline(body-not-exact)")
     agent = exactly_one(steps, FIX_AGENT, "fix-agent", problems)
     if agent is not None and if_of(agent) != FIX_AGENT_IF:
         problems.append("fix-agent(if=%r)" % if_of(agent))
@@ -34471,6 +34543,21 @@ def validate_opencode(doc, problems):
             problems.append("fix-verify(no-skip-forward-output)")
         if "steps.pr-info.outputs.pr_number" in run_of(verify):
             problems.append("fix-verify(references-missing-pr-info-step)")
+        # Issue #814: an empty baseline must abort before the retry lane, so a
+        # failed baseline read can never read a successful head as a push.
+        try:
+            empty_at = lines.index('if [ -z "$BASELINE_HEAD" ]; then')
+            empty_fi = lines.index("fi", empty_at)
+            if "exit 1" not in lines[empty_at:empty_fi]:
+                problems.append("fix-verify(empty-baseline-falls-through)")
+            push_at = lines.index(
+                'if [ -n "$BASELINE_HEAD" ] && [ -n "$head_after" ]'
+                ' && [ "$head_after" != "$BASELINE_HEAD" ]; then'
+            )
+            if not (empty_at < push_at):
+                problems.append("fix-verify(empty-baseline-guard-order)")
+        except ValueError:
+            problems.append("fix-verify(no-empty-baseline-guard)")
         # Issue #781 review round 3 (adversarial pass): whole-body pin so a
         # CI-gated override cannot make the mid-run-close hard stop dead.
         if norm_pinned_lines(run_of(verify)) != list(FIX_VERIFY_BODY):
@@ -35048,6 +35135,33 @@ MUTANTS = (
         'echo "skip_forward=true" >> "$GITHUB_OUTPUT"\n',
         "",
     ),
+    # Issue #814: reverting the baseline capture to the swallowed read must
+    # fail the whole-body pin and the read-failure/empty-head fixtures.
+    (
+        "fix-baseline-fail-open",
+        OPENCODE,
+        '          head_before=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq \'.headRefOid\') || {\n'
+        '            echo "::error::Could not read the head of PR #$pr at baseline; refusing to verify a push without a baseline (issue #814)."\n'
+        '            exit 1\n'
+        '          }\n'
+        '          if [ -z "$head_before" ]; then\n'
+        '            echo "::error::PR #$pr returned an empty head OID at baseline; refusing to verify a push without a baseline (issue #814)."\n'
+        '            exit 1\n'
+        '          fi\n',
+        '          head_before=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefOid --jq \'.headRefOid\' 2>/dev/null || echo "")\n',
+    ),
+    # Issue #814: removing the empty-baseline guard must fail the baseline
+    # failure fixture (a successful head read would otherwise auto-retry) and
+    # the exact verify body pin.
+    (
+        "fix-verify-empty-baseline-guard",
+        OPENCODE,
+        '          if [ -z "$BASELINE_HEAD" ]; then\n'
+        '            echo "::error::No baseline head captured for PR #$pr; refusing to verify a push against an empty baseline (issue #814)."\n'
+        '            exit 1\n'
+        '          fi\n',
+        "",
+    ),
     (
         "fix-strip-gate",
         OPENCODE,
@@ -35470,10 +35584,10 @@ PY
 )
 case "$r32_out" in
   OK)
-    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting)" "ok"
+    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, and reverting the capture to the swallowed read or removing the empty-baseline guard fails this rule alone)" "ok"
     ;;
   *)
-    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; the pre-fix unguarded shapes are the regression)" "bad"
+    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head; the pre-fix unguarded shapes are the regression)" "bad"
     ;;
 esac
 
