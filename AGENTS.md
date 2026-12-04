@@ -266,7 +266,9 @@ Public Surface / Web Track:                                              │
     The baseline head read fails closed (a nonzero `gh pr view` or an empty
     head aborts the lane) and the verify refuses an empty baseline, so a
     failed baseline read can never turn a successful head read into a false
-    push (issue #814).
+    push (issue #814). The capture is actor-gated, so a denied trigger stays a
+    clean skip (issue #428), and the verify's baseline and actor-gate env
+    mappings are pinned to their step outputs (issue #814 review).
   - an exact `/oc architect` or `/oc plan` → ARCHITECT mode: drafts architectural blueprints.
   - an exact `/oc research` → RESEARCH mode: produces mathematical/algorithmic specs.
   - an exact `/oc lab` → LAB mode: implements lab infrastructure, fixes workflows, creates agents, and manages models.
