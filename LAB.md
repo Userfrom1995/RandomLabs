@@ -559,9 +559,9 @@ Round 13 also
   count, and R30 pins the maintainer steps' maps. Post-agent helper execution
   never reads the agent-mutable workspace copy or the sudo-replaceable
   `/opt/lab-scripts/` staged copy. The review, Tester, and per-OS
-  verify/forward steps and the eval marker step read their helper through the
-  GitHub contents API at `${{ github.workflow_sha }}` with
-  `--hostname github.com` and execute it with `/bin/bash -p -s` (PR #804;
+  verify/forward steps read their helper through the GitHub contents API at
+  `${GITHUB_SHA}`, while the eval marker step reads at
+  `${{ github.workflow_sha }}`; all execute it with `/bin/bash -p -s` (PR #804;
   issue #849). Issue #849 closed the remaining surfaces: `opencode.yml`'s
   phase-lane resolver/classifier reads and `Approve held CI runs` (owner PAT),
   the nine strip-helper reads (job-scoped `github.token`), and the eval marker
@@ -602,14 +602,18 @@ Round 13 also
   `APPROVE_SERVER`, and `APPROVE_BOT_TOKEN` prefix, so dropping it cannot
   silently disable head-scoped polling and the manual-approval ping. Audit R28
   pins the `opencode.yml` helper bodies (including the full strip and approve
-  bodies), shells, API reads, preludes, and the approve invocation environment,
-  and the staging-write exemption is structural: the exact prelude must be the
+  bodies), shells, API reads (the SHA-pinned suffix must match the helper
+  boundary exactly, so a floating ref cannot be masked by a trailing decoy),
+  preludes, and the approve invocation environment, and the staging-write
+  exemption is structural: the exact prelude must be the
   step's prefix and `$gh_cfg` may not be bound or referenced again, so a
   nameref, `read`, `printf -v`, array, `+=`, or redefined `mktemp` cannot alias
   the exempted trap at the staging tree. R28's mutants cover a `git show`
   revert, a plain-shell downgrade, a dropped prelude, a dropped approve prefix,
-  and an unpinned extra step that aliases `$gh_cfg` to the staging tree (the
-  token assertion requires `staged-helper-overwrite`). R30 pins the six
+  a floating helper ref with a trailing decoy (the token assertion requires
+  `untrusted-helper-invocation`), and an unpinned extra step that aliases
+  `$gh_cfg` to the staging tree (the token assertion requires
+  `staged-helper-overwrite`). R30 pins the six
   43-key eval maps, the eval marker API read and privileged execution, the
   post screening, and the eval/maintainer helper reads, with marker/post
   harnesses proving the API body is what runs, that an injected trigger or
