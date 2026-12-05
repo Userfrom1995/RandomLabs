@@ -20769,6 +20769,27 @@ def norm(run_text):
     return "\n".join(lines)
 
 
+TRUSTED_SHELL = "/bin/bash --noprofile --norc -e -o pipefail -p {0}"
+# Issue #849: every post-agent helper read stages the workflow-commit helper
+# through the contents API under a fresh private gh config. The prelude is
+# shared by the verify/forward/build-verify and eval post/marker/forward
+# steps, so a partial edit cannot leave one lane on the old git surface.
+POST_AGENT_PRELUDE = r"""PATH=/usr/bin:/bin; export PATH
+gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+  echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+  exit 1
+fi
+if ! chmod 700 "$gh_cfg"; then
+  echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+  exit 1
+fi
+export GH_CONFIG_DIR="$gh_cfg"
+trap 'rm -rf "$gh_cfg"' EXIT
+unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+"""
+
+
 def check_step(job, name, step, keys, if_value, env, body, expected_id=None):
     if set(step.keys()) != set(keys):
         fail("step-key-surface:%s:%s" % (name, sorted(step.keys())))
@@ -20776,6 +20797,11 @@ def check_step(job, name, step, keys, if_value, env, body, expected_id=None):
         fail("step-id-changed:%s:%r" % (name, step.get("id")))
     if step.get("if") != if_value:
         fail("step-if-changed:%s:%r" % (name, step.get("if")))
+    if "shell" in keys:
+        if step.get("shell") != TRUSTED_SHELL:
+            fail("step-shell-changed:%s:%r" % (name, step.get("shell")))
+    elif "shell" in step:
+        fail("step-unexpected-shell:%s" % name)
     if (step.get("env") or {}) != env:
         fail("step-env-changed:%s:%r" % (name, step.get("env")))
     if norm(step.get("run") or "") != norm(body):
@@ -20953,7 +20979,7 @@ def resolve_ref(job, step_id, expected_name=None, expected_uses=None, expected_k
         fail("referenced-id-after-consumer:%s:%s" % (job, step_id))
 
 
-VERIFY_TMPL = r"""if [ "${AGENT_GATE:-}" != "true" ]; then
+VERIFY_TMPL = POST_AGENT_PRELUDE + r"""if [ "${AGENT_GATE:-}" != "true" ]; then
   echo "::notice::Actor write gate skipped the @@GATE@@ agent (issue #428): denial is not a crash - no auto-retry, no escalation."
   echo "outcome=skipped" >> "$GITHUB_OUTPUT"
   echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -20964,12 +20990,13 @@ if [ -f /tmp/random-lab-decision.json ]; then
   echo "Decision file present; @@PHASE@@ phase produced a handoff."
   exit 0
 fi
-resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+if [ -z "$resolver" ]; then
   echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
   echo "handled=true" >> "$GITHUB_OUTPUT"
   exit 1
-}
-issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+fi
+issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
   echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
   echo "handled=true" >> "$GITHUB_OUTPUT"
   exit 1
@@ -20988,7 +21015,7 @@ if [ "$outcome" != "success" ]; then
     printf '%s' "$retries"
   }
   retries=$(count_retries "$issue")
-  parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+  parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
   if [ -z "$parent" ]; then
     echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
     echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -21022,11 +21049,12 @@ fi
 echo "::error::@@DISP@@ step reported success but wrote no decision file (silent no-op); failing loudly instead of exiting green."
 exit 1"""
 
-FORWARD_RESEARCH = r"""resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+FORWARD_RESEARCH = POST_AGENT_PRELUDE + r"""resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+if [ -z "$resolver" ]; then
   echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
   exit 1
-}
-target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+fi
+target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
   echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
   exit 1
 }
@@ -21044,11 +21072,12 @@ else
   gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer" || true
 fi"""
 
-FORWARD_ARCHITECT = r"""resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+FORWARD_ARCHITECT = POST_AGENT_PRELUDE + r"""resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+if [ -z "$resolver" ]; then
   echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
   exit 1
-}
-target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+fi
+target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
   echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
   exit 1
 }
@@ -21066,11 +21095,12 @@ else
   gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer" || true
 fi"""
 
-FORWARD_DESIGN_TMPL = r"""resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+FORWARD_DESIGN_TMPL = POST_AGENT_PRELUDE + r"""resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+if [ -z "$resolver" ]; then
   echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
   exit 1
-}
-target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+fi
+target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
   echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
   exit 1
 }
@@ -21091,7 +21121,7 @@ else
   gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer" || true
 fi"""
 
-BUILD_VERIFY = r"""# Terminal third outcome for a gate skip (issue #428): the agent step
+BUILD_VERIFY = POST_AGENT_PRELUDE + r"""# Terminal third outcome for a gate skip (issue #428): the agent step
 # never started, so "no push" is a DENIAL, not a crash. A denial must
 # not post an owner auto-retry (that would launder the unprivileged
 # trigger under an admin identity) and must not escalate. The bounded
@@ -21105,7 +21135,7 @@ if [ "${AGENT_GATE:-}" != "true" ]; then
 fi
 
 issue="${{ github.event.issue.number }}"
-classifier=$(git show "${{ github.workflow_sha }}:.github/scripts/classify-build-push.sh" 2>/dev/null || true)
+classifier=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/classify-build-push.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || classifier=""
 
 # Like-for-like push detection on server-resolved state (issue #135).
 # NEVER trust `git branch --show-current` as the target: the agent is
@@ -21141,7 +21171,7 @@ if [ -n "$target_branch" ]; then
     # moves the tip too, and treating it as this session's push ran
     # the post-push bookkeeping against work the build never made.
     if [ -n "$tip_now" ] && [ -n "$BASELINE_HEAD" ] && [ "$tip_now" != "$BASELINE_HEAD" ]; then
-      attribution=$(printf '%s\n' "$classifier" | bash -s -- "$BASELINE_HEAD" "$tip_now" "$target_branch" 2>/dev/null || true)
+      attribution=$(printf '%s\n' "$classifier" | /bin/bash -p -s -- "$BASELINE_HEAD" "$tip_now" "$target_branch" 2>/dev/null || true)
       if [ "$attribution" = "own" ]; then
         pushed="yes"
         echo "Build pushed successfully: $target_branch moved $BASELINE_HEAD -> $tip_now (builder commit attributed)"
@@ -21199,7 +21229,7 @@ else
   if [ -n "$tip_now" ] && [ "$tip_now" != "$BASELINE_HEAD" ]; then
     # Issue #690: attribute the move to a builder: commit; a foreign
     # push on the lost-PR branch is not this session's work either.
-    attribution=$(printf '%s\n' "$classifier" | bash -s -- "$BASELINE_HEAD" "$tip_now" "$BASELINE_BRANCH" 2>/dev/null || true)
+    attribution=$(printf '%s\n' "$classifier" | /bin/bash -p -s -- "$BASELINE_HEAD" "$tip_now" "$BASELINE_BRANCH" 2>/dev/null || true)
     if [ "$attribution" = "own" ]; then
       pushed="yes"
       echo "Build pushed successfully: $BASELINE_BRANCH moved $BASELINE_HEAD -> $tip_now (builder commit attributed)"
@@ -21394,17 +21424,43 @@ OWNER_PAT_ISO_ENV = {
     "LD_PRELOAD": "",
     "PATH": "/usr/bin:/bin",
 }
+# Issue #849: the helper-read steps also pin the API host and clear every
+# proxy/TLS redirection an agent could export through $GITHUB_ENV. The base
+# owner-PAT isolation map stays untouched because six owner-PAT steps in this
+# workflow (recover/diagnose/forward-builder/fix-verify/fix-post/maintainer)
+# do not read helpers and keep the original map.
+POST_AGENT_ENV_PINS = {
+    "GH_HOST": "github.com",
+    "ALL_PROXY": "",
+    "CURL_CA_BUNDLE": "",
+    "GIT_PROXY_COMMAND": "",
+    "GIT_SSL_CAINFO": "",
+    "GIT_SSL_CAPATH": "",
+    "GIT_SSL_NO_VERIFY": "",
+    "HTTP_PROXY": "",
+    "HTTPS_PROXY": "",
+    "NO_PROXY": "",
+    "SSL_CERT_DIR": "",
+    "SSL_CERT_FILE": "",
+    "TMPDIR": "/tmp",
+}
 VERIFY_ENV = dict(OWNER_PAT_ISO_ENV)
+VERIFY_ENV.update(POST_AGENT_ENV_PINS)
 VERIFY_ENV["AGENT_GATE"] = "${{ steps.actor_gate.outputs.run }}"
 FORWARD_ENV = dict(OWNER_PAT_ISO_ENV)
+FORWARD_ENV.update(POST_AGENT_ENV_PINS)
 BUILD_ENV = dict(OWNER_PAT_ISO_ENV)
+BUILD_ENV.update(POST_AGENT_ENV_PINS)
 BUILD_ENV["AGENT_GATE"] = "${{ steps.actor_gate.outputs.run }}"
 BUILD_ENV["BASELINE_BRANCH"] = "${{ steps.baseline.outputs.branch }}"
 BUILD_ENV["BASELINE_HEAD"] = "${{ steps.baseline.outputs.head_before }}"
 BUILD_ENV["PATTERN_TIPS"] = "${{ steps.baseline.outputs.pattern_tips }}"
 RECOVER_ENV = {"GH_TOKEN": "${{ github.token }}"}
-VERIFY_KEYS = ("name", "id", "if", "env", "run")
-FORWARD_KEYS = ("name", "if", "env", "run")
+# The build forward runs after the build verify but does not read a helper, so
+# it keeps the original owner-PAT map (issue #849 only widened helper reads).
+FORWARD_BUILD_ENV = dict(OWNER_PAT_ISO_ENV)
+VERIFY_KEYS = ("name", "id", "if", "shell", "env", "run")
+FORWARD_KEYS = ("name", "if", "shell", "env", "run")
 FORWARD_IF = "always() && steps.actor_gate.outputs.run == 'true' && steps.verify-phase.outputs.handled != 'true'"
 RECOVER_IF = "always() && steps.actor_gate.outputs.run == 'true' && steps.verify.outputs.retry != 'true' && steps.verify.outputs.pushed == 'true'"
 FORWARD_BUILD_IF = "always() && steps.actor_gate.outputs.run == 'true' && steps.verify.outputs.retry != 'true' && steps.verify.outputs.pushed == 'true'"
@@ -21517,7 +21573,7 @@ for job, (verify_name, forward_name) in phase.items():
         fail("agent-step-duplicated:%s" % job)
     resolve_ref(job, "verify-phase", expected_name=verify_name, before_index=forward_index)
 
-expect_step("Verify build pushed, else auto-retry", "build", ("name", "id", "env", "run"),
+expect_step("Verify build pushed, else auto-retry", "build", ("name", "id", "shell", "env", "run"),
             None, BUILD_ENV, BUILD_VERIFY, "verify")
 job_name, _, build_step = find("Verify build pushed, else auto-retry")
 _, build_verify_index, _ = find("Verify build pushed, else auto-retry")
@@ -21564,8 +21620,8 @@ resolve_ref("build", "verify", expected_name="Verify build pushed, else auto-ret
 build_lines = norm(build_step.get("run") or "").splitlines()
 
 expected_calls = [
-    "attribution=$(printf '%s\\n' \"$classifier\" | bash -s -- \"$BASELINE_HEAD\" \"$tip_now\" \"$target_branch\" 2>/dev/null || true)",
-    "attribution=$(printf '%s\\n' \"$classifier\" | bash -s -- \"$BASELINE_HEAD\" \"$tip_now\" \"$BASELINE_BRANCH\" 2>/dev/null || true)",
+    "attribution=$(printf '%s\\n' \"$classifier\" | /bin/bash -p -s -- \"$BASELINE_HEAD\" \"$tip_now\" \"$target_branch\" 2>/dev/null || true)",
+    "attribution=$(printf '%s\\n' \"$classifier\" | /bin/bash -p -s -- \"$BASELINE_HEAD\" \"$tip_now\" \"$BASELINE_BRANCH\" 2>/dev/null || true)",
 ]
 attribution_calls = [line.strip() for line in build_lines if line.strip().startswith("attribution=")]
 if sorted(attribution_calls) != sorted(expected_calls):
@@ -21608,7 +21664,7 @@ expect_step("Preserve build branch with recover tag", "build", ("name", "if", "e
 # forward while every other pin stayed green.
 forward_build_index = expect_job_step("Forward builder decision", "build",
                                       ("name", "if", "env", "run"), FORWARD_BUILD_IF,
-                                      FORWARD_ENV, FORWARD_BUILD)
+                                      FORWARD_BUILD_ENV, FORWARD_BUILD)
 if forward_build_index <= build_verify_index:
     fail("forward-builder-before-verify")
 
@@ -21630,10 +21686,19 @@ for job_name, job_doc in (doc.get("jobs") or {}).items():
         # can overwrite them too. Ban every writer outside the one staging
         # step. The source helpers are covered as well so a pre-staging step
         # cannot tamper with the tree that is about to be staged.
-        if "/opt/lab-scripts" in bound_body or "$RUNNER_TEMP/lab-scripts" in bound_body or ".github/scripts/" in bound_body:
-            if re.search(r"(^|[^A-Za-z0-9_])(cp|mv|install|rsync|ln|tee|dd|sed|perl|truncate|rm|chmod)([^A-Za-z0-9_]|$)", bound_body) \
-                    or re.search(r"(^|[^A-Za-z0-9_])open\s*\(", bound_body) \
-                    or re.search(r">>?\s*\"?(?:\$RUNNER_TEMP|/opt)/lab-scripts", bound_body):
+        # Issue #849: the fresh gh-config prelude legitimately chmods and
+        # removes only its own private $gh_cfg directory, so exempt those two
+        # exact lines from the staging-write ban.
+        staging_body = "\n".join(
+            line
+            for line in bound_body.splitlines()
+            if not re.fullmatch(r"\s*(?:if ! )?chmod 700 \"\$gh_cfg\"; then\s*", line)
+            and not re.fullmatch(r"\s*trap 'rm -rf \"\$gh_cfg\"' EXIT\s*", line)
+        )
+        if "/opt/lab-scripts" in staging_body or "$RUNNER_TEMP/lab-scripts" in staging_body or ".github/scripts/" in staging_body:
+            if re.search(r"(^|[^A-Za-z0-9_])(cp|mv|install|rsync|ln|tee|dd|sed|perl|truncate|rm|chmod)([^A-Za-z0-9_]|$)", staging_body) \
+                    or re.search(r"(^|[^A-Za-z0-9_])open\s*\(", staging_body) \
+                    or re.search(r">>?\s*\"?(?:\$RUNNER_TEMP|/opt)/lab-scripts", staging_body):
                 fail("staged-helper-overwrite:%s:%s"
                      % (job_name, bound_step.get("name")))
 
@@ -21720,11 +21785,20 @@ TRUSTED_HELPERS = (
     "approve-held-runs.sh",
 )
 HELPER_EXECUTE_FORMS = {
-    "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | bash -s --',
-    "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | bash -s --',
-    "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | bash -s',
-    "approve-held-runs.sh": 'bash -s <<< "$approve"',
+    "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | /bin/bash -p -s --',
+    "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | /bin/bash -p -s --',
+    "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | /bin/bash -p -s',
+    "approve-held-runs.sh": '/bin/bash -p -s <<< "$approve"',
 }
+HELPER_READ_PREFIX = (
+    r'^\s*[A-Za-z_][A-Za-z0-9_]*=\$\(gh api --hostname github\.com '
+    r'-H "Accept: application/vnd\.github\.raw" '
+    r'"repos/\$\{GITHUB_REPOSITORY\}/contents/\.github/scripts/$'
+)
+HELPER_READ_SUFFIX = (
+    r'\?ref=\$\{\{ github\.workflow_sha \}\}" 2>/dev/null\) '
+    r'\|\| [A-Za-z_][A-Za-z0-9_]*=""$'
+)
 
 def isolated_env(env):
     return isinstance(env, dict) and all(
@@ -21741,10 +21815,12 @@ def trusted_helper_body(body):
                 continue
             at = line.find(helper)
             while at != -1:
-                if not re.search(
-                    r'^\s*[A-Za-z_][A-Za-z0-9_]*=\$\(git show "\$\{\{ github\.workflow_sha \}\}:\.github/scripts/$',
-                    line[:at],
-                ):
+                # Issue #849: the only accepted read is the SHA-addressed
+                # contents-API form. An old git-show read, a floating ref, or
+                # any other path line must be rejected.
+                if not re.match(HELPER_READ_PREFIX, line[:at]):
+                    return False
+                if not re.search(HELPER_READ_SUFFIX, line[at + len(helper):]):
                     return False
                 at = line.find(helper, at + len(helper))
         if HELPER_EXECUTE_FORMS[helper] not in body:
@@ -21752,17 +21828,27 @@ def trusted_helper_body(body):
     return True
 
 # Mutation self-tests: a path invocation must be rejected, the shipped
-# trusted form must be accepted, and an env missing any isolation key must
+# trusted API form must be accepted, and an env missing any isolation key must
 # be rejected, so a scan narrowed back to PATH alone fails the audit.
 if trusted_helper_body('bash "/opt/lab-scripts/resolve-thread-target.sh" thread'):
     fail("self-test-untrusted-helper-not-caught")
 if not trusted_helper_body(
+    'resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" '
+    '"repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh'
+    '?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n'
+    'if [ -z "$resolver" ]; then\n'
+    '  exit 1\n'
+    'fi\n'
+    'issue=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- thread) || {'
+):
+    fail("self-test-trusted-helper-rejected")
+if trusted_helper_body(
     'resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {\n'
     '  exit 1\n'
     '}\n'
-    'issue=$(printf \'%s\\n\' "$resolver" | bash -s -- thread) || {'
+    'issue=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- thread) || {'
 ):
-    fail("self-test-trusted-helper-rejected")
+    fail("self-test-git-show-helper-accepted")
 if isolated_env({"GH_TOKEN": "${{ secrets.OPENCODE_PAT }}", "PATH": "/usr/bin:/bin"}):
     fail("self-test-owner-pat-isolation-not-caught")
 
@@ -21884,7 +21970,7 @@ FORWARD_RESEARCH = ("      - name: Forward researcher decision\n"
 mutants = {
     "verify-target": sub_first('          target="$issue"\n', '          target=$(echo 582)\n'),
     "verify-counter": sub_first(
-        '            parent=$(printf \'%s\\n\' "$resolver" | bash -s -- parent) || parent=""\n',
+        '            parent=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- parent) || parent=""\n',
         '            parent="$issue"\n',
     ),
     "verify-newest-pr": sub_first(
@@ -21913,7 +21999,7 @@ mutants = {
     "verify-id": sub_first('        id: verify-phase\n', '        id: verify-phase-2\n'),
     "verify-continue-on-error": after(RESEARCH_VERIFY, '        continue-on-error: true\n'),
     "forward-target": sub_first(
-        '          target=$(printf \'%s\\n\' "$resolver" | bash -s -- parent) || {\n',
+        '          target=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- parent) || {\n',
         '          target="$issue" || {\n',
     ),
     "forward-comment": sub_first(
@@ -22132,7 +22218,7 @@ mutants = {
         '      - name: Stage helper scripts\n',
     ),
     "stage-direct-path": sub_first(
-        '          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {\n',
+        '          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n',
         '          issue=$(bash .github/scripts/resolve-thread-target.sh thread) || {\n',
     ),
     "forward-builder-body-helper": sub(
@@ -22238,8 +22324,23 @@ mutants = {
         '',
     ),
     "staged-approve-invocation": sub_first(
-        'approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh")',
+        'approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""',
         'approve=$(cat .github/scripts/approve-held-runs.sh)',
+    ),
+    # Issue #849 mutation self-tests: going back to a git-plumbing read, or
+    # dropping the privileged shell from a helper-read step, must fail the
+    # static pass alone.
+    "verify-helper-git-show": sub_first(
+        '          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n',
+        '          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || resolver=""\n',
+    ),
+    "verify-shell-downgrade": sub_first(
+        "        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'\n",
+        "        shell: bash\n",
+    ),
+    "verify-prelude-dropped": sub_first(
+        "          PATH=/usr/bin:/bin; export PATH\n",
+        "",
     ),
     "opencode-bin-shim-plant": sub(
         '      - name: Verify research decided, else auto-retry\n',
@@ -22264,7 +22365,7 @@ print("\n".join(sorted(mutants)))
 R28STATICMUT
     r28_bad="${r28_bad} opencode.yml(static-mutant-generation-failed:$(tr '\n' ';' < "$r28_tmp/static-mutants.log" | cut -c1-200))"
   else
-    r28_wf_mutant_list="verify-target verify-counter verify-newest-pr verify-retries-reset verify-scope-dropped verify-scope-fail-open verify-cap verify-env-token verify-id verify-continue-on-error forward-target forward-comment forward-if forward-event-number forward-env-token build-if build-env-branch build-attribution build-fail-open build-pushed-foreign build-continue-on-error recover-gate recover-exit recover-shell workflow-env research-job-env build-job-defaults build-baseline-id phase-actor-gate-id research-job-continue-on-error build-job-continue-on-error phase-gate-if-false phase-gate-duplicate phase-opencode-if-false phase-opencode-duplicate build-baseline-if-false build-baseline-comment-markers research-job-if-false build-job-if-false build-baseline-body-main phase-agent-alias phase-agent-pat phase-agent-timeout research-job-permissions research-job-runs-on research-job-timeout build-baseline-blank-continuation stage-body-changed stage-name-changed stage-non-root-dir stage-direct-path stage-overwrite-copy stage-inplace-tamper stage-inplace-indirect forward-builder-body-helper build-baseline-fail-open build-baseline-git-fail-open build-different-branch-no-tipmove permissions-pr-none forward-builder-gate owner-pat-path-dropped staged-approve-invocation opencode-bin-shim-plant"
+    r28_wf_mutant_list="verify-target verify-counter verify-newest-pr verify-retries-reset verify-scope-dropped verify-scope-fail-open verify-cap verify-env-token verify-id verify-continue-on-error verify-helper-git-show verify-shell-downgrade verify-prelude-dropped forward-target forward-comment forward-if forward-event-number forward-env-token build-if build-env-branch build-attribution build-fail-open build-pushed-foreign build-continue-on-error recover-gate recover-exit recover-shell workflow-env research-job-env build-job-defaults build-baseline-id phase-actor-gate-id research-job-continue-on-error build-job-continue-on-error phase-gate-if-false phase-gate-duplicate phase-opencode-if-false phase-opencode-duplicate build-baseline-if-false build-baseline-comment-markers research-job-if-false build-job-if-false build-baseline-body-main phase-agent-alias phase-agent-pat phase-agent-timeout research-job-permissions research-job-runs-on research-job-timeout build-baseline-blank-continuation stage-body-changed stage-name-changed stage-non-root-dir stage-direct-path stage-overwrite-copy stage-inplace-tamper stage-inplace-indirect forward-builder-body-helper build-baseline-fail-open build-baseline-git-fail-open build-different-branch-no-tipmove permissions-pr-none forward-builder-gate owner-pat-path-dropped staged-approve-invocation opencode-bin-shim-plant"
     # Bind the generator's mutation set to the list executed below: a mutant
     # added (or dropped) in only one place would otherwise silently shrink
     # the load-bearing matrix without tripping any other check.
@@ -22793,8 +22894,10 @@ for job_name, steps in found.items():
         # reach their owner-PAT steps (issue #798 review B12).
         raise SystemExit("strip-job-runs-on:%s" % job_name)
     step = steps[0]
-    if set(step) != {"name", "if", "env", "run"}:
+    if set(step) != {"name", "if", "env", "shell", "run"}:
         raise SystemExit("strip-step-key-surface:%s:%r" % (job_name, sorted(step)))
+    if step.get("shell") != "/bin/bash --noprofile --norc -e -o pipefail -p {0}":
+        raise SystemExit("strip-step-shell:%s:%r" % (job_name, step.get("shell")))
     expected_strip_if = "always() && steps.actor_gate.outputs.run == 'true'"
     if job_name == "fix":
         # Issue #781 F4: a mid-run close sets verify.skip_forward, so the fix
@@ -22805,17 +22908,49 @@ for job_name, steps in found.items():
         )
     if step.get("if") != expected_strip_if:
         raise SystemExit("strip-step-if:%s" % job_name)
-    if step.get("env") != {"GH_TOKEN": "${{ github.token }}"}:
+    expected_strip_env = {
+        "GH_TOKEN": "${{ github.token }}",
+        "GH_HOST": "github.com",
+        "ALL_PROXY": "",
+        "CURL_CA_BUNDLE": "",
+        "GIT_PROXY_COMMAND": "",
+        "GIT_SSL_CAINFO": "",
+        "GIT_SSL_CAPATH": "",
+        "GIT_SSL_NO_VERIFY": "",
+        "HTTP_PROXY": "",
+        "HTTPS_PROXY": "",
+        "NO_PROXY": "",
+        "SSL_CERT_DIR": "",
+        "SSL_CERT_FILE": "",
+        "TMPDIR": "/tmp",
+    }
+    if step.get("env") != expected_strip_env:
         raise SystemExit("strip-step-env:%s" % job_name)
     body = "\n".join(
-        line for line in (step.get("run") or "").splitlines() if line.strip()
+        line
+        for line in (step.get("run") or "").splitlines()
+        if line.strip() and not line.strip().startswith("#")
     )
     expected_strip_body = "\n".join((
-        'strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {',
+        "PATH=/usr/bin:/bin; export PATH",
+        'gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""',
+        'if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then',
+        '  echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."',
+        '  exit 1',
+        'fi',
+        'if ! chmod 700 "$gh_cfg"; then',
+        '  echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."',
+        '  exit 1',
+        'fi',
+        'export GH_CONFIG_DIR="$gh_cfg"',
+        "trap 'rm -rf \"$gh_cfg\"' EXIT",
+        'unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true',
+        'strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""',
+        'if [ -z "$strip" ]; then',
         '  echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."',
         '  exit 1',
-        '}',
-        'printf \'%s\\n\' "$strip" | bash -s',
+        'fi',
+        'printf \'%s\\n\' "$strip" | /bin/bash -p -s',
     ))
     if body != expected_strip_body:
         raise SystemExit("strip-step-body:%s" % job_name)
@@ -23858,11 +23993,38 @@ TRUSTED_HELPERS = (
     "approve-held-runs.sh",
 )
 HELPER_EXECUTE_FORMS = {
+    "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | /bin/bash -p -s --',
+    "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | /bin/bash -p -s --',
+    "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | /bin/bash -p -s',
+    "approve-held-runs.sh": '/bin/bash -p -s <<< "$approve"',
+}
+# The maintainer lane is out of scope for issue #849 and keeps the reviewed
+# default-branch git-show read plus the plain bash invocation.
+MAINTAINER_HELPER_EXECUTE_FORMS = {
     "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | bash -s --',
     "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | bash -s --',
     "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | bash -s',
     "approve-held-runs.sh": 'bash -s <<< "$approve"',
 }
+# Issue #849: the eval lane inherits the owner-PAT isolation map plus the API
+# host and proxy/TLS pins. The base map is shared with review/maintainer, so
+# copy it rather than widening every existing owner-PAT step.
+EVAL_OWNER_PAT_ISOLATION_ENV = dict(OWNER_PAT_ISOLATION_ENV)
+EVAL_OWNER_PAT_ISOLATION_ENV.update({
+    "GH_HOST": "github.com",
+    "ALL_PROXY": "",
+    "CURL_CA_BUNDLE": "",
+    "GIT_PROXY_COMMAND": "",
+    "GIT_SSL_CAINFO": "",
+    "GIT_SSL_CAPATH": "",
+    "GIT_SSL_NO_VERIFY": "",
+    "HTTP_PROXY": "",
+    "HTTPS_PROXY": "",
+    "NO_PROXY": "",
+    "SSL_CERT_DIR": "",
+    "SSL_CERT_FILE": "",
+    "TMPDIR": "/tmp",
+})
 
 # Issue #713 review round 22 (B1): the four remaining owner-PAT maintainer
 # steps were only covered by the sequence pin. A body rewrite could turn any
@@ -24631,29 +24793,75 @@ def resolve(steps, name, label, sink):
 
 
 def check_keys(step, label, expected_id, expected_if, output, sink):
+    # Issue #849: the marker and post steps must run the pinned privileged
+    # shell on a pinned owner-PAT isolation map. The key surface is exact so
+    # an added env, a downgraded shell, or a timeout override fails by name.
+    expected_keys = {"name", "id", "if", "env", "shell", "run"}
+    if set(step) != expected_keys:
+        sink.append("eval.yml(%s-keys-not-exact)" % label)
     if step.get("id") != expected_id:
         sink.append("eval.yml(%s-id-not-%s)" % (label, expected_id))
     if step.get("if") != expected_if:
         sink.append("eval.yml(%s-gate-not-exact)" % label)
-    for key in ("continue-on-error", "shell", "timeout-minutes", "working-directory"):
+    for key in ("continue-on-error", "timeout-minutes", "working-directory"):
         if key in step:
             sink.append("eval.yml(%s-%s-override)" % (label, key))
+    if step.get("shell") != POST_AGENT_SHELL:
+        sink.append("eval.yml(%s-shell-override)" % label)
     env = step.get("env")
-    if not isinstance(env, dict) or env != OWNER_PAT_ISOLATION_ENV:
+    if not isinstance(env, dict) or env != EVAL_OWNER_PAT_ISOLATION_ENV:
         sink.append("eval.yml(%s-env-not-isolated-owner-pat)" % label)
     if isinstance(env, dict):
-        mutated = dict(env)
-        mutated["BASH_ENV"] = "/tmp/agent-env"
-        if mutated == OWNER_PAT_ISOLATION_ENV:
+        for mutation in (
+            {"BASH_ENV": "/tmp/agent-env"},
+            {"GH_HOST": "github.example.com"},
+        ):
+            mutated = dict(env)
+            mutated.update(mutation)
+            if mutated == EVAL_OWNER_PAT_ISOLATION_ENV:
+                sink.append(
+                    "eval.yml(%s-self-test-env-isolation-not-caught)" % label
+                )
+        missing = dict(env)
+        missing.pop("HTTP_PROXY", None)
+        if missing == EVAL_OWNER_PAT_ISOLATION_ENV:
             sink.append(
-                "eval.yml(%s-self-test-env-isolation-not-caught)" % label
+                "eval.yml(%s-self-test-env-key-removal-not-caught)" % label
             )
     run = step.get("run")
     if not isinstance(run, str) or not run.strip():
         sink.append("eval.yml(%s-run-missing)" % label)
         return
+    if label == "marker":
+        publisher_read = (
+            'publisher=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" '
+            '"repos/${GITHUB_REPOSITORY}/contents/.github/scripts/publish-eval-marker.sh'
+            '?ref=${{ github.workflow_sha }}" 2>/dev/null) || publisher=""'
+        )
+        if publisher_read not in run:
+            sink.append("eval.yml(marker-publisher-not-contents-api)")
+        if re.search(r"git (?:cat-file|show|fetch)", run):
+            sink.append("eval.yml(marker-uses-git-plumbing)")
     if output:
         write(label + ".run", run)
+
+
+def check_post_screening(run, label, sink):
+    # Issue #849: a summary body that starts with /oc or carries the eval
+    # marker literal would be consumed by the trigger/marker readers. The
+    # screening must be present and load-bearing before the post call.
+    screening = (
+        "if printf '%s\\n' \"$body\" | tr -d '`' | grep -Eq "
+        "'(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then"
+    )
+    if screening not in run:
+        sink.append("eval.yml(%s-trigger-screening-missing)" % label)
+        return
+    tail = run[run.find(screening):]
+    if "Refusing to publish a Quality Council result" not in tail:
+        sink.append("eval.yml(%s-trigger-screening-not-fail-closed)" % label)
+    if not re.search(r"(?m)^\s*exit\s+1\s*$", tail):
+        sink.append("eval.yml(%s-trigger-screening-does-not-exit)" % label)
 
 
 def check_bind(step, output, sink):
@@ -24758,7 +24966,9 @@ def check_configure_step(step, output, sink):
         write("configure.run", run)
 
 
-def check_owner_pat_step(step, label, expected_id, expected_if, output_name, sink):
+def check_owner_pat_step(
+    step, label, expected_id, expected_if, output_name, sink, expected_shell=None
+):
     if step is None:
         return
     expected_keys = {"name", "env", "run"}
@@ -24766,37 +24976,46 @@ def check_owner_pat_step(step, label, expected_id, expected_if, output_name, sin
         expected_keys.add("id")
     if expected_if is not None:
         expected_keys.add("if")
+    if expected_shell is not None:
+        expected_keys.add("shell")
     if set(step) != expected_keys:
         sink.append("eval.yml(%s-keys-not-exact)" % label)
     if expected_id is not None and step.get("id") != expected_id:
         sink.append("eval.yml(%s-id-not-%s)" % (label, expected_id))
     if expected_if is not None and step.get("if") != expected_if:
         sink.append("eval.yml(%s-gate-not-exact)" % label)
-    for key in ("continue-on-error", "shell", "timeout-minutes", "working-directory"):
+    for key in ("continue-on-error", "timeout-minutes", "working-directory"):
         if key in step:
             sink.append("eval.yml(%s-%s-override)" % (label, key))
+    if expected_shell is not None and step.get("shell") != expected_shell:
+        sink.append("eval.yml(%s-shell-override)" % label)
+    elif expected_shell is None and "shell" in step:
+        sink.append("eval.yml(%s-shell-override)" % label)
     env = step.get("env")
-    if not isinstance(env, dict) or env != OWNER_PAT_ISOLATION_ENV:
+    if not isinstance(env, dict) or env != EVAL_OWNER_PAT_ISOLATION_ENV:
         sink.append("eval.yml(%s-env-not-isolated-owner-pat)" % label)
     # Issue #713 review round 23 mutation self-tests: a step-level BASH_ENV,
     # LD_PRELOAD, or LD_LIBRARY_PATH differing from the pinned value, and a
     # removed isolation key, must each be rejected. Otherwise a vacuous env
     # comparator could stay green while $GITHUB_ENV injection reaches the PAT.
+    # Issue #849 adds the API host and proxy/TLS pins to the same comparator.
     if isinstance(env, dict):
         for mutation in (
             {"BASH_ENV": "/tmp/agent-env"},
             {"LD_PRELOAD": "/tmp/agent.so"},
             {"LD_LIBRARY_PATH": "/tmp/agent-lib"},
+            {"GH_HOST": "github.example.com"},
+            {"HTTPS_PROXY": "http://127.0.0.1:9"},
         ):
             mutated = dict(env)
             mutated.update(mutation)
-            if mutated == OWNER_PAT_ISOLATION_ENV:
+            if mutated == EVAL_OWNER_PAT_ISOLATION_ENV:
                 sink.append(
                     "eval.yml(%s-self-test-env-isolation-not-caught)" % label
                 )
         missing = dict(env)
         missing.pop("GIT_CONFIG_GLOBAL", None)
-        if missing == OWNER_PAT_ISOLATION_ENV:
+        if missing == EVAL_OWNER_PAT_ISOLATION_ENV:
             sink.append(
                 "eval.yml(%s-self-test-env-key-removal-not-caught)" % label
             )
@@ -24916,7 +25135,7 @@ def check_plain_step(
 ):
     if step is None:
         return
-    expected_keys = {"name", "id", "if", "run"}
+    expected_keys = {"name", "id", "if", "shell", "run"}
     if expected_env is not None:
         expected_keys.add("env")
     if set(step) != expected_keys:
@@ -24925,9 +25144,11 @@ def check_plain_step(
         sink.append("eval.yml(%s-id-not-%s)" % (label, expected_id))
     if step.get("if") != expected_if:
         sink.append("eval.yml(%s-gate-not-exact)" % label)
-    for key in ("continue-on-error", "shell", "timeout-minutes", "working-directory"):
+    for key in ("continue-on-error", "timeout-minutes", "working-directory"):
         if key in step:
             sink.append("eval.yml(%s-%s-override)" % (label, key))
+    if step.get("shell") != POST_AGENT_SHELL:
+        sink.append("eval.yml(%s-shell-override)" % label)
     if expected_env is not None:
         env = step.get("env")
         if not isinstance(env, dict) or env != expected_env:
@@ -25115,7 +25336,13 @@ def validate(doc, output, sink):
         context, "context", "context", EXPECTED_CONTEXT_IF, "context.run" if output else "", sink
     )
     check_owner_pat_step(
-        memory, "memory", None, EXPECTED_MEMORY_IF, "memory.run" if output else "", sink
+        memory,
+        "memory",
+        None,
+        EXPECTED_MEMORY_IF,
+        "memory.run" if output else "",
+        sink,
+        expected_shell=POST_AGENT_SHELL,
     )
     # Issue #713 review round 5: every token-bearing step is now pinned, not
     # just bind/marker/post/forward. The pre-gate Get PR info and the
@@ -25131,7 +25358,19 @@ def validate(doc, output, sink):
         if not isinstance(run, str):
             continue
         step_name = step.get("name")
-        if step_name != MARKER_NAME and MARKER_LITERAL in run:
+        # Issue #849: the post step carries the screening regex that rejects
+        # trigger-looking summaries, so its one grep line may name the marker
+        # literal. Every other line and every other step must never do so.
+        screened_run = "\n".join(
+            line
+            for line in run.splitlines()
+            if not (
+                step_name == POST_NAME
+                and "grep -Eq" in line
+                and MARKER_LITERAL in line
+            )
+        )
+        if step_name != MARKER_NAME and MARKER_LITERAL in screened_run:
             sink.append("eval.yml(decoy-marker-literal-outside-marker-step)")
         if step_name not in SANCTIONED_COMMENTERS and (
             "gh issue comment" in run
@@ -25191,6 +25430,7 @@ def validate(doc, output, sink):
     if post is not None:
         check_keys(post, "post", "post-result", EXPECTED_POST_IF, output, sink)
         post_run = post.get("run") if isinstance(post.get("run"), str) else ""
+        check_post_screening(post_run, "post", sink)
         required = (
             (
                 'response=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments" -f body="$body" 2>&1) || {',
@@ -25215,22 +25455,28 @@ def validate(doc, output, sink):
     if forward is not None:
         if forward.get("if") != EXPECTED_FORWARD_IF:
             sink.append("eval.yml(forward-gate-not-marker-gated)")
-        for key in ("continue-on-error", "shell", "timeout-minutes", "working-directory"):
+        for key in ("continue-on-error", "timeout-minutes", "working-directory"):
             if key in forward:
                 sink.append("eval.yml(forward-%s-override)" % key)
+        if forward.get("shell") != POST_AGENT_SHELL:
+            sink.append("eval.yml(forward-shell-override)")
         forward_env = forward.get("env")
         if (
             not isinstance(forward_env, dict)
-            or forward_env != OWNER_PAT_ISOLATION_ENV
+            or forward_env != EVAL_OWNER_PAT_ISOLATION_ENV
         ):
             sink.append("eval.yml(forward-env-not-isolated-owner-pat)")
         if isinstance(forward_env, dict):
-            mutated = dict(forward_env)
-            mutated["BASH_ENV"] = "/tmp/agent-env"
-            if mutated == OWNER_PAT_ISOLATION_ENV:
-                sink.append(
-                    "eval.yml(forward-self-test-env-isolation-not-caught)"
-                )
+            for mutation in (
+                {"BASH_ENV": "/tmp/agent-env"},
+                {"GH_HOST": "github.example.com"},
+            ):
+                mutated = dict(forward_env)
+                mutated.update(mutation)
+                if mutated == EVAL_OWNER_PAT_ISOLATION_ENV:
+                    sink.append(
+                        "eval.yml(forward-self-test-env-isolation-not-caught)"
+                    )
         forward_run = forward.get("run")
         if not isinstance(forward_run, str) or "/oc maintainer" not in forward_run:
             sink.append("eval.yml(forward-maintainer-mapping-missing)")
@@ -25253,6 +25499,12 @@ def validate(doc, output, sink):
         ]
         if len(post_ids) != 1 or post_ids[0] is not post:
             sink.append("eval.yml(post-result-id-not-unique-or-not-post-step)")
+    # Issue #849: the eval arm now has the same post-agent hardening contract
+    # as test/review: privileged shell, PATH reset first, no bare bash.
+    if agent is not None and isinstance(steps, list):
+        check_post_agent_hardening(
+            steps, steps.index(agent), sink, "eval.yml"
+        )
 
 
 def check_arm_agent_envelope(agent, label, sink, expected_if):
@@ -26496,7 +26748,7 @@ def validate_maintainer(doc, sink):
                                 % (step.get("name"), helper)
                             )
                         at = line.find(helper, at + len(helper))
-                if HELPER_EXECUTE_FORMS[helper] not in stripped_run:
+                if MAINTAINER_HELPER_EXECUTE_FORMS[helper] not in stripped_run:
                     sink.append(
                         "maintainer.yml(trusted-helper-not-executed:%s:%s)"
                         % (step.get("name"), helper)
@@ -26717,6 +26969,41 @@ if doc is not None:
         "forward-shell",
         lambda d: step_at(d, FORWARD_NAME).__setitem__("shell", "bash"),
         "forward-shell-override",
+    )
+    add_mutant(
+        "marker-shell-downgrade",
+        lambda d: step_at(d, MARKER_NAME).__setitem__("shell", "bash"),
+        "marker-shell-override",
+    )
+    add_mutant(
+        "post-shell-removed",
+        lambda d: step_at(d, POST_NAME).pop("shell", None),
+        "post-shell-override",
+    )
+    add_mutant(
+        "marker-publisher-git-show",
+        lambda d: step_at(d, MARKER_NAME).__setitem__(
+            "run",
+            step_at(d, MARKER_NAME)["run"].replace(
+                'publisher=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/publish-eval-marker.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || publisher=""',
+                'publisher=$(git show "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null) || publisher=""',
+            ),
+        ),
+        "marker-publisher-not-contents-api",
+    )
+    add_mutant(
+        "post-trigger-screening-removed",
+        lambda d: step_at(d, POST_NAME).__setitem__(
+            "run",
+            step_at(d, POST_NAME)["run"].replace(
+                "if printf '%s\\n' \"$body\" | tr -d '`' | grep -Eq '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then\n"
+                '  echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."\n'
+                "  exit 1\n"
+                "fi\n",
+                "",
+            ),
+        ),
+        "post-trigger-screening-missing",
     )
     add_mutant(
         "marker-continue-on-error",
@@ -29625,6 +29912,19 @@ R30BIND
 }
 r30_expected_marker_block() {
   cat <<'R30MARKER'
+PATH=/usr/bin:/bin; export PATH
+gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+if ! chmod 700 "$gh_cfg"; then
+echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+export GH_CONFIG_DIR="$gh_cfg"
+trap 'rm -rf "$gh_cfg"' EXIT
+unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
 echo "ok=false" >> "$GITHUB_OUTPUT"
 if [ ! -f /tmp/evaluator-decision.json ]; then
 echo "No evaluator decision file; nothing to publish."
@@ -29666,12 +29966,9 @@ if [ -z "$latest_trigger" ] || [ "$latest_trigger" != "$trigger" ]; then
 echo "::error::A newer eval trigger (${latest_trigger:-unknown}) exists since this run started; refusing to publish a stale eval verdict (issue #713)."
 exit 1
 fi
-if ! git cat-file -e "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null; then
-git fetch --quiet --depth=1 origin "${GITHUB_SHA}" 2>/dev/null || true
-fi
-publisher=$(git show "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null) || publisher=""
+publisher=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/publish-eval-marker.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || publisher=""
 if [ -z "$publisher" ]; then
-echo "::error::Eval marker publisher absent from workflow commit ${GITHUB_SHA}; refusing to hand an unverified verdict to the merge sweep (issue #713, fail closed)."
+echo "::error::Eval marker publisher absent from workflow commit ${{ github.workflow_sha }}; refusing to hand an unverified verdict to the merge sweep (issue #713, fail closed)."
 exit 1
 fi
 publisher_sha=$(printf '%s\n' "$publisher" | sha256sum | awk '{print $1}')
@@ -29679,7 +29976,7 @@ if [ "$publisher_sha" != "010cd4a553ce48fbdb57c0168842dfdc0e416b4eeb5257d08f752d
 echo "::error::Eval marker publisher extracted from ${GITHUB_SHA} does not match the reviewed digest; refusing to execute an altered publisher (issue #713 round 21)."
 exit 1
 fi
-if ! printf '%s' "$publisher" | bash -s -- "$pr" "$score" "$eval_sha" "$trigger"; then
+if ! printf '%s' "$publisher" | /bin/bash -p -s -- "$pr" "$score" "$eval_sha" "$trigger"; then
 echo "::error::Eval approval marker publication failed; the PAT merge sweep would never recognize this verdict (issue #713). Failing closed."
 exit 1
 fi
@@ -29696,6 +29993,19 @@ R30MARKER
 # outcomes and asserts the nonzero exits.
 r30_expected_post_block() {
   cat <<'R30POST'
+PATH=/usr/bin:/bin; export PATH
+gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+if ! chmod 700 "$gh_cfg"; then
+echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+export GH_CONFIG_DIR="$gh_cfg"
+trap 'rm -rf "$gh_cfg"' EXIT
+unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
 if [ ! -f /tmp/evaluator-decision.json ]; then
 echo "::error::No evaluator decision file found; the verify step above should have failed closed (issue #713)."
 exit 1
@@ -29715,6 +30025,10 @@ else
 body="Quality Council INCOMPLETE - Action: ${action}. Score: ${score}. ${summary} - The Quality Council (Evaluator)"
 fi
 body="${body//$'\r'/}"
+if printf '%s\n' "$body" | tr -d '`' | grep -Eq '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then
+echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."
+exit 1
+fi
 echo "Posting evaluation result to PR/issue..."
 response=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments" -f body="$body" 2>&1) || {
 echo "::error::Posting the Quality Council result failed; refusing to publish an approval marker without its signed verdict (issue #713)."
@@ -29751,6 +30065,19 @@ R30POST
 # checks below additionally ban the marker literal outright.
 r30_expected_fwd_block() {
   cat <<'R30FWD'
+PATH=/usr/bin:/bin; export PATH
+gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+if ! chmod 700 "$gh_cfg"; then
+echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+exit 1
+fi
+export GH_CONFIG_DIR="$gh_cfg"
+trap 'rm -rf "$gh_cfg"' EXIT
+unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
 pr="${{ github.event.issue.number }}"
 if [ ! -f /tmp/evaluator-decision.json ]; then
 echo "::error::No evaluator decision file found; verify step above already failed the job closed."
@@ -29802,6 +30129,8 @@ R30CONTEXT
 }
 r30_expected_memory_block() {
   cat <<'R30MEMORY'
+PATH=/usr/bin:/bin; export PATH
+unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_SSH_COMMAND GIT_ASKPASS GIT_EXTERNAL_DIFF GIT_EXEC_PATH
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -29837,6 +30166,7 @@ R30MEMORY
 # also pins the agent step and bans decision/evidence writes elsewhere.
 r30_expected_verify_block() {
   cat <<'R30VERIFY'
+PATH=/usr/bin:/bin; export PATH
 if [ "${AGENT_GATE:-}" != "true" ]; then
 echo "::notice::Actor write gate skipped the evaluator agent (issue #428): denial is not a crash - no auto-retry, no escalation."
 echo "outcome=skipped" >> "$GITHUB_OUTPUT"
@@ -29931,6 +30261,7 @@ R30CONFIGURE
 }
 r30_expected_evidence_block() {
   cat <<'R30EVIDENCE'
+PATH=/usr/bin:/bin; export PATH
 action=$(jq -r '.action // empty' /tmp/evaluator-decision.json 2>/dev/null || echo "")
 if [ "$action" != "approve-eval" ]; then
 echo "Gate applies to approve-eval only (action='$action'); rejections pass unblocked."
@@ -29967,6 +30298,7 @@ R30EVIDENCE
 # without external tools, write a job-summary block, and never fail the run.
 r30_expected_cap_block() {
   cat <<'R30CAP'
+PATH=/usr/bin:/bin; export PATH
 set -o pipefail
 cap_minutes="${EVAL_AGENT_CAP_MINUTES:?}"
 cap_seconds=$((cap_minutes * 60))
@@ -30046,11 +30378,14 @@ else
   printf '%s\n' "$r30_bind_block" | grep -qF 'eval_sha=$(git rev-parse HEAD)' || r30_bad="${r30_bad} eval.yml(bind-no-head-capture)"
   printf '%s\n' "$r30_bind_block" | grep -qF 'echo "eval_sha=$eval_sha" >> "$GITHUB_OUTPUT"' || r30_bad="${r30_bad} eval.yml(bind-no-head-output)"
   printf '%s\n' "$r30_bind_block" | grep -qF 'echo "eval_trigger=${{ github.event.comment.id }}" >> "$GITHUB_OUTPUT"' || r30_bad="${r30_bad} eval.yml(bind-no-trigger-output)"
-  printf '%s\n' "$r30_marker_block" | grep -qF 'git cat-file -e "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null; then' || r30_bad="${r30_bad} eval.yml(no-publisher-workflow-commit-probe)"
-  printf '%s\n' "$r30_marker_block" | grep -qF 'publisher=$(git show "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null) || publisher=""' || r30_bad="${r30_bad} eval.yml(no-publisher-workflow-commit-extraction)"
+  printf '%s\n' "$r30_marker_block" | grep -qF 'publisher=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/publish-eval-marker.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || publisher=""' || r30_bad="${r30_bad} eval.yml(no-publisher-workflow-commit-extraction)"
+  printf '%s\n' "$r30_marker_block" | grep -qE 'git (cat-file|show|fetch)' && r30_bad="${r30_bad} eval.yml(marker-uses-git-plumbing)"
   printf '%s\n' "$r30_marker_block" | grep -q 'bash \.github/scripts/publish-eval-marker\.sh' && r30_bad="${r30_bad} eval.yml(head-workspace-publisher-invocation)"
   printf '%s\n' "$r30_marker_block" | grep -qF 'if [ -z "$publisher" ]; then' || r30_bad="${r30_bad} eval.yml(no-fail-closed-on-missing-publisher)"
-  printf '%s\n' "$r30_marker_block" | grep -q 'mktemp' && r30_bad="${r30_bad} eval.yml(marker-tempfile-staging)"
+  if printf '%s\n' "$r30_marker_block" | grep -v '^[[:space:]]*#' | grep 'mktemp' \
+    | grep -vF 'gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""' | grep -q .; then
+    r30_bad="${r30_bad} eval.yml(marker-tempfile-staging)"
+  fi
   printf '%s\n' "$r30_marker_block" | grep -qF 'if [ "$action" != "approve-eval" ]; then' || r30_bad="${r30_bad} eval.yml(no-approve-eval-only-guard)"
   # Review round 9: a scope=unrunnable evidence file is an escalation, never a
   # mergeable approval; the marker step must skip publication for it.
@@ -30067,7 +30402,7 @@ else
   printf '%s\n' "$r30_marker_block" | grep -qF 'startswith("/opencode eval")' || r30_bad="${r30_bad} eval.yml(no-opencode-eval-trigger-match)"
   printf '%s\n' "$r30_marker_block" | grep -qF 'endswith("[bot]") | not)' || r30_bad="${r30_bad} eval.yml(eval-trigger-not-non-bot)"
   printf '%s\n' "$r30_marker_block" | grep -qF -- '--paginate --slurp' || r30_bad="${r30_bad} eval.yml(eval-trigger-read-not-paginated)"
-  printf '%s\n' "$r30_marker_block" | grep -qF "if ! printf '%s' \"\$publisher\" | bash -s -- \"\$pr\" \"\$score\" \"\$eval_sha\" \"\$trigger\"; then" || r30_bad="${r30_bad} eval.yml(no-bound-publisher-invocation)"
+  printf '%s\n' "$r30_marker_block" | grep -qF "if ! printf '%s' \"\$publisher\" | /bin/bash -p -s -- \"\$pr\" \"\$score\" \"\$eval_sha\" \"\$trigger\"; then" || r30_bad="${r30_bad} eval.yml(no-bound-publisher-invocation)"
   printf '%s\n' "$r30_marker_block" | grep -qF 'echo "ok=false" >> "$GITHUB_OUTPUT"' || r30_bad="${r30_bad} eval.yml(no-marker-ok-default)"
   [ "$(printf '%s\n' "$r30_marker_block" | grep -cF 'echo "ok=true" >> "$GITHUB_OUTPUT"' || true)" -ge 3 ] || r30_bad="${r30_bad} eval.yml(marker-ok-true-count-lt-3)"
   r30_bind_region=$(printf '%s\n' "$r30_bind_block" \
@@ -31018,6 +31353,9 @@ comments_file=""
 . "$r30_cfg"
 case "$*" in
   "pr view "*) printf '%s\n' "$current_head" ;;
+  "api "*"contents/.github/scripts/publish-eval-marker.sh?ref="*)
+    cat .github/scripts/publish-eval-marker.sh
+    ;;
   "api "*"/comments?per_page=100"*)
     if printf '%s\n' "$*" | grep -q -- '--slurp'; then
       printf '[%s]\n' "$(cat "$comments_file" 2>/dev/null || echo '[]')"
@@ -31063,7 +31401,9 @@ R30_MARKER_MOCK
                         -e 's/\${{ github\.event\.issue\.number }}/713/g' \
                         -e "s#\${{ steps\.eval-bind\.outputs\.eval_sha }}#$r30_mc_eval_sha#g" \
                         -e "s#\${{ github\.event\.comment\.id }}#$r30_mc_trigger#g" \
-                        -e 's#\${{ github\.repository }}#RandomLabs/RandomLabs#g' > "$r30_mc_dir/run.sh"
+                        -e "s#\${{ github\.workflow_sha }}#$r30_mk_sha#g" \
+                        -e 's#\${{ github\.repository }}#RandomLabs/RandomLabs#g' \
+                        -e "s#^PATH=/usr/bin:/bin; export PATH\$#PATH=$r30_mk_bin:/usr/bin:/bin; export PATH#" > "$r30_mc_dir/run.sh"
                 if [ "$r30_mc_name" != "digest-mismatch" ]; then
                   sed -i "s#010cd4a553ce48fbdb57c0168842dfdc0e416b4eeb5257d08f752d546a0affc7#$r30_mock_publisher_sha#g" "$r30_mc_dir/run.sh"
                 fi
@@ -31072,6 +31412,7 @@ R30_MARKER_MOCK
                 else
                   ( cd "$r30_mk_repo" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
                       PATH="$r30_mk_bin:$PATH" GITHUB_SHA="$r30_mk_sha" \
+                      GITHUB_REPOSITORY="RandomLabs/RandomLabs" \
                       LAB_RUN_NONCE="sandboxnonce" \
                       RUNNER_TEMP="$r30_mc_dir" GITHUB_OUTPUT="$r30_mc_out" \
                       R30_CALLS="$r30_mc_calls" R30_PUBLISH_RC="$r30_mc_pub_rc" \
@@ -31209,7 +31550,8 @@ R30_POST_MOCK
                   | sed -e "s#/tmp/evaluator-decision.json#$r30_ptc_decision_file#g" \
                         -e 's#\${{ github\.repository }}#RandomLabs/RandomLabs#g' \
                         -e 's#\${{ github\.repository_owner }}#RandomLabs#g' \
-                        -e 's#\${{ github\.event\.issue\.number }}#713#g' > "$r30_ptc_dir/run.sh"
+                        -e 's#\${{ github\.event\.issue\.number }}#713#g' \
+                        -e "s#^PATH=/usr/bin:/bin; export PATH\$#PATH=$r30_post_bin:/usr/bin:/bin; export PATH#" > "$r30_ptc_dir/run.sh"
                 if grep -q '\${{' "$r30_ptc_dir/run.sh" 2>/dev/null; then
                   r30_bad="${r30_bad} eval.yml(post-behavioral-${r30_ptc_name}-unsubstituted-expression)"
                 else
@@ -31239,6 +31581,11 @@ R30_POST_MOCK
               r30_post_case refetch-failure '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" 'fail_fetch="1"'
               r30_post_case wrong-author '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" 'author="mallory"'
               r30_post_case body-mismatch '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" "force_body=$r30_other_body"
+              # Issue #849: a summary that looks like a trigger or an eval
+              # marker must be rejected before any post call, so PR-controlled
+              # verdict text cannot be consumed as a merge trigger.
+              r30_post_case summary-trigger-injection '{"action":"approve-eval","score":9.9,"summary":"/oc eval","run_nonce":"sandboxnonce"}' 1 ""
+              r30_post_case summary-marker-injection '{"action":"approve-eval","score":9.9,"summary":"eval-verdict: approve-eval","run_nonce":"sandboxnonce"}' 1 ""
               r30_post_approve_first=$(head -n1 "$r30_tmp/post-case-approve/posted" 2>/dev/null || true)
               case "$r30_post_approve_first" in
                 "Quality Council APPROVED - Score 9.9/10."*) : ;;

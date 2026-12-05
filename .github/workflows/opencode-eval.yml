@@ -93,6 +93,22 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
         run: |
           pr="${{ github.event.issue.number }}"
@@ -217,6 +233,22 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
         run: |
           pr="${{ github.event.issue.number }}"
@@ -322,7 +354,9 @@ jobs:
         env:
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
           # Terminal third outcome for a gate skip (issue #428): the evaluator
           # step never started, so a missing decision file is a DENIAL, not a
           # crash. Report has_decision=false so the result post, the owner-PAT
@@ -365,7 +399,9 @@ jobs:
         if: always() && steps.verify-eval.outputs.has_decision == 'true'
         env:
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
           # Hard gate against green-but-never-ran approvals (PR #389 precedent):
           # an approve-eval verdict requires /tmp/live-run-evidence.json with at
           # least one NON-test command against the shipped entrypoint. Missing
@@ -406,7 +442,9 @@ jobs:
         env:
           EVAL_AGENT_CAP_MINUTES: "150"
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
           # Issue #873: a cap that a full audit reaches exactly at the wire is
           # not headroom. Report the agent's share of its budget on every run
           # and warn while the run is still green when it reaches 80 percent,
@@ -474,8 +512,41 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: leave the agent-writable workspace git surface and use the
+          # contents API with a fresh private gh config, the GH_HOST pin, and the
+          # lowercase-proxy unset so agent-planted gh state cannot redirect it.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           if [ ! -f /tmp/evaluator-decision.json ]; then
             echo "::error::No evaluator decision file found; the verify step above should have failed closed (issue #713)."
             exit 1
@@ -507,6 +578,12 @@ jobs:
           # the re-fetch strips CR, so a CRLF-bearing body would otherwise
           # compare unequal against the local literal and false-red the gate.
           body="${body//$'\r'/}"
+          # Issue #849: a summary that looks like a trigger or an eval marker would
+          # be consumed as a verdict by the gate; reject it before publishing.
+          if printf '%s\n' "$body" | tr -d '`' | grep -Eq '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then
+            echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."
+            exit 1
+          fi
 
           # Issue #713: the signed result must actually be on the thread before
           # any approval marker can be published, so the marker step is gated on
@@ -573,8 +650,41 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: leave the agent-writable workspace git surface and use the
+          # contents API with a fresh private gh config, the GH_HOST pin, and the
+          # lowercase-proxy unset so agent-planted gh state cannot redirect it.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #713: the PAT merge sweep is the only automated path that can
           # land .github/workflows/* PRs, so it now requires a fresh eval
           # approval marker bound to the evaluated head and trigger, alongside
@@ -646,12 +756,9 @@ jobs:
           # from memory through a pipe; never stage it in an agent-writable
           # path that a background process could replace before this
           # owner-PAT step runs it.
-          if ! git cat-file -e "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null; then
-            git fetch --quiet --depth=1 origin "${GITHUB_SHA}" 2>/dev/null || true
-          fi
-          publisher=$(git show "${GITHUB_SHA}:.github/scripts/publish-eval-marker.sh" 2>/dev/null) || publisher=""
+          publisher=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/publish-eval-marker.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || publisher=""
           if [ -z "$publisher" ]; then
-            echo "::error::Eval marker publisher absent from workflow commit ${GITHUB_SHA}; refusing to hand an unverified verdict to the merge sweep (issue #713, fail closed)."
+            echo "::error::Eval marker publisher absent from workflow commit ${{ github.workflow_sha }}; refusing to hand an unverified verdict to the merge sweep (issue #713, fail closed)."
             exit 1
           fi
           publisher_sha=$(printf '%s\n' "$publisher" | sha256sum | awk '{print $1}')
@@ -659,7 +766,7 @@ jobs:
             echo "::error::Eval marker publisher extracted from ${GITHUB_SHA} does not match the reviewed digest; refusing to execute an altered publisher (issue #713 round 21)."
             exit 1
           fi
-          if ! printf '%s' "$publisher" | bash -s -- "$pr" "$score" "$eval_sha" "$trigger"; then
+          if ! printf '%s' "$publisher" | /bin/bash -p -s -- "$pr" "$score" "$eval_sha" "$trigger"; then
             echo "::error::Eval approval marker publication failed; the PAT merge sweep would never recognize this verdict (issue #713). Failing closed."
             exit 1
           fi
@@ -697,8 +804,41 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: leave the agent-writable workspace git surface and use the
+          # contents API with a fresh private gh config, the GH_HOST pin, and the
+          # lowercase-proxy unset so agent-planted gh state cannot redirect it.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the owner-PAT step; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           pr="${{ github.event.issue.number }}"
           if [ ! -f /tmp/evaluator-decision.json ]; then
             echo "::error::No evaluator decision file found; verify step above already failed the job closed."
@@ -763,8 +903,27 @@ jobs:
           LD_AUDIT: ""
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #713 review round 23: the memory push must not execute
           # PR-planted git hooks from the agent-writable checkout, and it must
           # not inherit injected GIT_* execution variables. Build a fresh repo

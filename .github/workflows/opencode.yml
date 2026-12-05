@@ -212,8 +212,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Terminal third outcome for a gate skip (issue #428): the agent step
           # never started, so "failed + no decision file" is a DENIAL, not a
           # crash. A denial must not post an owner auto-retry (that would
@@ -238,12 +272,13 @@ jobs:
             exit 0
           fi
 
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -273,7 +308,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -340,17 +375,52 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR. On 2026-10-18 this forward resolved #685
           # (an in-test phase PR of #582) and the resulting /oc build bound a
           # fresh session to that PR's approved head.
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -384,12 +454,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
   architect:
     if: |
@@ -509,8 +614,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Terminal third outcome for a gate skip (issue #428): the agent step
           # never started, so "failed + no decision file" is a DENIAL, not a
           # crash. A denial must not post an owner auto-retry (that would
@@ -536,12 +675,13 @@ jobs:
             exit 0
           fi
 
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -571,7 +711,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -638,16 +778,51 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR (an in-test phase PR's head must not be
           # bound to a fresh build session).
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -681,12 +856,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -721,8 +931,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -734,12 +978,12 @@ jobs:
           # Shared self-healing logic (issue #137): head-scoped polling plus a
           # terminal repo-wide sweep that also clears runs held on intermediate
           # head SHAs, which head-scoped polling can never match again.
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   build:
     if: |
@@ -1020,8 +1264,42 @@ jobs:
           BASELINE_BRANCH: ${{ steps.baseline.outputs.branch }}
           BASELINE_HEAD: ${{ steps.baseline.outputs.head_before }}
           PATTERN_TIPS: ${{ steps.baseline.outputs.pattern_tips }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Terminal third outcome for a gate skip (issue #428): the agent step
           # never started, so "no push" is a DENIAL, not a crash. A denial must
           # not post an owner auto-retry (that would launder the unprivileged
@@ -1036,7 +1314,7 @@ jobs:
           fi
 
           issue="${{ github.event.issue.number }}"
-          classifier=$(git show "${{ github.workflow_sha }}:.github/scripts/classify-build-push.sh" 2>/dev/null || true)
+          classifier=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/classify-build-push.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || classifier=""
 
           # Like-for-like push detection on server-resolved state (issue #135).
           # NEVER trust `git branch --show-current` as the target: the agent is
@@ -1072,7 +1350,7 @@ jobs:
               # moves the tip too, and treating it as this session's push ran
               # the post-push bookkeeping against work the build never made.
               if [ -n "$tip_now" ] && [ -n "$BASELINE_HEAD" ] && [ "$tip_now" != "$BASELINE_HEAD" ]; then
-                attribution=$(printf '%s\n' "$classifier" | bash -s -- "$BASELINE_HEAD" "$tip_now" "$target_branch" 2>/dev/null || true)
+                attribution=$(printf '%s\n' "$classifier" | /bin/bash -p -s -- "$BASELINE_HEAD" "$tip_now" "$target_branch" 2>/dev/null || true)
                 if [ "$attribution" = "own" ]; then
                   pushed="yes"
                   echo "Build pushed successfully: $target_branch moved $BASELINE_HEAD -> $tip_now (builder commit attributed)"
@@ -1130,7 +1408,7 @@ jobs:
             if [ -n "$tip_now" ] && [ "$tip_now" != "$BASELINE_HEAD" ]; then
               # Issue #690: attribute the move to a builder: commit; a foreign
               # push on the lost-PR branch is not this session's work either.
-              attribution=$(printf '%s\n' "$classifier" | bash -s -- "$BASELINE_HEAD" "$tip_now" "$BASELINE_BRANCH" 2>/dev/null || true)
+              attribution=$(printf '%s\n' "$classifier" | /bin/bash -p -s -- "$BASELINE_HEAD" "$tip_now" "$BASELINE_BRANCH" 2>/dev/null || true)
               if [ "$attribution" = "own" ]; then
                 pushed="yes"
                 echo "Build pushed successfully: $BASELINE_BRANCH moved $BASELINE_HEAD -> $tip_now (builder commit attributed)"
@@ -1458,12 +1736,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -1498,8 +1811,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -1511,12 +1858,12 @@ jobs:
           # Shared self-healing logic (issue #137): head-scoped polling plus a
           # terminal repo-wide sweep that also clears runs held on intermediate
           # head SHAs, which head-scoped polling can never match again.
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   fix:
     if: |
@@ -1832,12 +2179,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true' && steps.verify.outputs.skip_forward != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -1872,19 +2254,53 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           pr="${{ github.event.issue.number }}"
           # Shared self-healing logic (issue #137): head-scoped polling plus a
           # terminal repo-wide sweep that also clears runs held on intermediate
           # head SHAs, which head-scoped polling can never match again.
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   design:
     if: |
@@ -2003,8 +2419,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           if [ "${AGENT_GATE:-}" != "true" ]; then
             echo "::notice::Actor write gate skipped the design agent (issue #428): denial is not a crash - no auto-retry, no escalation."
             echo "outcome=skipped" >> "$GITHUB_OUTPUT"
@@ -2016,12 +2466,13 @@ jobs:
             echo "Decision file present; design phase produced a handoff."
             exit 0
           fi
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -2048,7 +2499,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -2114,17 +2565,52 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR. This forward resolved #685 (an in-test
           # phase PR of #582) and posted /oc build there, binding a fresh build
           # session to the approved head.
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -2158,12 +2644,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -2198,8 +2719,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -2208,12 +2763,12 @@ jobs:
             pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName,createdAt \
               --jq '[.[] | select(.headRefName | startswith("opencode/issue'"${issue}"'-"))] | sort_by(.createdAt) | last | .number' 2>/dev/null)
           fi
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   design-ux:
     if: |
@@ -2326,8 +2881,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           if [ "${AGENT_GATE:-}" != "true" ]; then
             echo "::notice::Actor write gate skipped the design-ux agent (issue #428): denial is not a crash - no auto-retry, no escalation."
             echo "outcome=skipped" >> "$GITHUB_OUTPUT"
@@ -2339,12 +2928,13 @@ jobs:
             echo "Decision file present; design-ux phase produced a handoff."
             exit 0
           fi
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -2371,7 +2961,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -2437,16 +3027,51 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR (an in-test phase PR's head must not be
           # bound to a fresh build session).
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -2480,12 +3105,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -2520,8 +3180,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -2530,12 +3224,12 @@ jobs:
             pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName,createdAt \
               --jq '[.[] | select(.headRefName | startswith("opencode/issue'"${issue}"'-"))] | sort_by(.createdAt) | last | .number' 2>/dev/null)
           fi
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   design-visual:
     if: |
@@ -2648,8 +3342,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           if [ "${AGENT_GATE:-}" != "true" ]; then
             echo "::notice::Actor write gate skipped the design-visual agent (issue #428): denial is not a crash - no auto-retry, no escalation."
             echo "outcome=skipped" >> "$GITHUB_OUTPUT"
@@ -2661,12 +3389,13 @@ jobs:
             echo "Decision file present; design-visual phase produced a handoff."
             exit 0
           fi
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -2693,7 +3422,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -2759,16 +3488,51 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR (an in-test phase PR's head must not be
           # bound to a fresh build session).
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -2802,12 +3566,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -2842,8 +3641,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -2852,12 +3685,12 @@ jobs:
             pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName,createdAt \
               --jq '[.[] | select(.headRefName | startswith("opencode/issue'"${issue}"'-"))] | sort_by(.createdAt) | last | .number' 2>/dev/null)
           fi
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   design-motion:
     if: |
@@ -2970,8 +3803,42 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           if [ "${AGENT_GATE:-}" != "true" ]; then
             echo "::notice::Actor write gate skipped the design-motion agent (issue #428): denial is not a crash - no auto-retry, no escalation."
             echo "outcome=skipped" >> "$GITHUB_OUTPUT"
@@ -2983,12 +3850,13 @@ jobs:
             echo "Decision file present; design-motion phase produced a handoff."
             exit 0
           fi
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
-          }
-          issue=$(printf '%s\n' "$resolver" | bash -s -- thread) || {
+          fi
+          issue=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- thread) || {
             echo "::error::Could not resolve the trigger thread; refusing to auto-retry."
             echo "handled=true" >> "$GITHUB_OUTPUT"
             exit 1
@@ -3015,7 +3883,7 @@ jobs:
               printf '%s' "$retries"
             }
             retries=$(count_retries "$issue")
-            parent=$(printf '%s\n' "$resolver" | bash -s -- parent) || parent=""
+            parent=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || parent=""
             if [ -z "$parent" ]; then
               echo "::error::Could not resolve the logical parent issue of #$issue; refusing to auto-retry."
               echo "handled=true" >> "$GITHUB_OUTPUT"
@@ -3081,16 +3949,51 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           # Issue #690: a phase forward targets the logical parent issue, never
           # the newest open phase PR (an in-test phase PR's head must not be
           # bound to a fresh build session).
-          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || {
+          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""
+          if [ -z "$resolver" ]; then
             echo "::error::Could not read resolve-thread-target.sh from workflow commit ${{ github.workflow_sha }}; refusing to post a mis-targeted trigger."
             exit 1
-          }
-          target=$(printf '%s\n' "$resolver" | bash -s -- parent) || {
+          fi
+          target=$(printf '%s\n' "$resolver" | /bin/bash -p -s -- parent) || {
             echo "::error::Could not resolve the forward target; refusing to post a mis-targeted trigger."
             exit 1
           }
@@ -3124,12 +4027,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -3164,8 +4102,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -3174,12 +4146,12 @@ jobs:
             pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName,createdAt \
               --jq '[.[] | select(.headRefName | startswith("opencode/issue'"${issue}"'-"))] | sort_by(.createdAt) | last | .number' 2>/dev/null)
           fi
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
 
   general:
     if: |
@@ -3376,12 +4348,47 @@ jobs:
         if: always() && steps.actor_gate.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
-          strip=$(git show "${{ github.workflow_sha }}:.github/scripts/strip-trailers.sh") || {
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+          if [ -z "$strip" ]; then
             echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          printf '%s\n' "$strip" | bash -s
+          fi
+          printf '%s\n' "$strip" | /bin/bash -p -s
 
       - name: Approve held CI runs on the PR
         continue-on-error: true
@@ -3416,8 +4423,42 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
+          GH_HOST: github.com
+          # Issue #849: pin proxy/TLS redirections empty so an agent-exported
+          # value from $GITHUB_ENV can never route this trust-boundary step
+          # through a decoy proxy or trust a decoy CA (lowercase unset in body).
+          ALL_PROXY: ""
+          CURL_CA_BUNDLE: ""
+          GIT_PROXY_COMMAND: ""
+          GIT_SSL_CAINFO: ""
+          GIT_SSL_CAPATH: ""
+          GIT_SSL_NO_VERIFY: ""
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          NO_PROXY: ""
+          SSL_CERT_DIR: ""
+          SSL_CERT_FILE: ""
+          TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
+          PATH=/usr/bin:/bin; export PATH
+          # Issue #849: read helpers through the contents API, never a post-agent
+          # git plumbing read the agent can poison via GIT_DIR/GIT_OBJECT_DIRECTORY.
+          # A fresh private gh config plus the GH_HOST pin and lowercase-proxy
+          # unset keep agent-planted gh state from redirecting the API read.
+          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""
+          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then
+            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          if ! chmod 700 "$gh_cfg"; then
+            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."
+            exit 1
+          fi
+          export GH_CONFIG_DIR="$gh_cfg"
+          trap 'rm -rf "$gh_cfg"' EXIT
+          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
           set +e
           issue="${{ github.event.issue.number }}"
           if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
@@ -3429,10 +4470,10 @@ jobs:
           # Shared self-healing logic (issue #137): head-scoped polling plus a
           # terminal repo-wide sweep that also clears runs held on intermediate
           # head SHAs, which head-scoped polling can never match again.
-          approve=$(git show "${{ github.workflow_sha }}:.github/scripts/approve-held-runs.sh") || {
+          approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+          if [ -z "$approve" ]; then
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
-          }
-          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+          fi
+            /bin/bash -p -s <<< "$approve"
           exit 0
