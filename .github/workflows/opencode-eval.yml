@@ -580,7 +580,7 @@ jobs:
           body="${body//$'\r'/}"
           # Issue #849: a summary that looks like a trigger or an eval marker would
           # be consumed as a verdict by the gate; reject it before publishing.
-          if printf '%s\n' "$body" | tr -d '`' | grep -Eq '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then
+          if printf '%s\n' "$body" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then
             echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."
             exit 1
           fi
@@ -763,7 +763,7 @@ jobs:
           fi
           publisher_sha=$(printf '%s\n' "$publisher" | sha256sum | awk '{print $1}')
           if [ "$publisher_sha" != "010cd4a553ce48fbdb57c0168842dfdc0e416b4eeb5257d08f752d546a0affc7" ]; then
-            echo "::error::Eval marker publisher extracted from ${GITHUB_SHA} does not match the reviewed digest; refusing to execute an altered publisher (issue #713 round 21)."
+            echo "::error::Eval marker publisher extracted from ${{ github.workflow_sha }} does not match the reviewed digest; refusing to execute an altered publisher (issue #713 round 21)."
             exit 1
           fi
           if ! printf '%s' "$publisher" | /bin/bash -p -s -- "$pr" "$score" "$eval_sha" "$trigger"; then

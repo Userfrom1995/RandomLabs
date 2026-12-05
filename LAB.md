@@ -591,15 +591,25 @@ Round 13 also
   variables, `TMPDIR: /tmp`, and the owner-PAT isolation map (the six eval owner-PAT
   steps carry the full 43-key map). The eval post-result step screens the
   summary/report body for `/(oc|opencode)` triggers and `eval-verdict:`
-  markers before publication, so a model-generated verdict cannot be consumed
-  as a handoff. Audit R28 pins the review/build helper bodies, shells, API
-  reads, and preludes with mutants for a `git show` revert, a plain-shell
-  downgrade, and a dropped prelude; R30 pins the six 43-key eval maps, the
-  eval marker API read and privileged execution, the post screening, and the
-  same read form on every phase-lane and approve helper, with marker/post
-  harnesses proving the API body is what runs and that an injected trigger or
-  verdict marker is refused. `maintainer.yml` intentionally keeps its
-  trusted-default-branch `git show` read.
+  markers before publication with a draining `grep -E ... >/dev/null` pipeline,
+  so a matching body above the pipe buffer cannot SIGPIPE the screen open
+  under `pipefail` (the same draining form now backs
+  `publish-agent-report.sh` and `post-peros-findings.sh`), and a
+  model-generated verdict cannot be consumed as a handoff. The `Approve held
+  CI runs` invocation keeps its exact `APPROVE_PR`, `APPROVE_NOTIFY_ISSUE`,
+  `APPROVE_SERVER`, and `APPROVE_BOT_TOKEN` prefix, so dropping it cannot
+  silently disable head-scoped polling and the manual-approval ping. Audit R28
+  pins the review/build helper bodies, shells, API reads, preludes, and the
+  approve invocation environment with mutants for a `git show` revert, a
+  plain-shell downgrade, a dropped prelude, a dropped approve prefix, and a
+  `$gh_cfg` alias that tries to inherit the staging-write exemption; R30 pins
+  the six 43-key eval maps, the eval marker API read and privileged execution,
+  the post screening, and the same read form on every phase-lane and approve
+  helper, with marker/post harnesses proving the API body is what runs, that
+  an injected trigger or verdict marker is refused, and that a matching
+  100 KB-plus summary is refused (the large-body pipefail fixture).
+  `maintainer.yml` intentionally keeps its trusted-default-branch `git show`
+  read.
 - **Maintainer PR-merge-ref trust anchor (issue #713 round 26)**: on
   `pull_request` runs `GITHUB_SHA` is the PR merge commit, so the
   Maintainer's actor gate and its post-agent helper/prompt reads anchored
