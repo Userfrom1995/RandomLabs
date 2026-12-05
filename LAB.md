@@ -534,10 +534,11 @@ Round 13 also
   explicit workspace `GIT_*` values (`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` at
   `/dev/null`, `GIT_CONFIG_COUNT=0`, and the `GIT_DIR`/`GIT_WORK_TREE`/index/
   object paths). The runner applies step `env:` after `$GITHUB_ENV`, so an agent
-  export can never override these pins. The test, review, and per-OS lanes
+  export can never override these pins. The test, review, eval, and per-OS lanes
   additionally pin `GH_HOST`, a fresh private `GH_CONFIG_DIR`, and the
-  proxy/TLS unsets (PR #804); the eval lane still lacks those gh config, host,
-  and proxy pins and is tracked in issue #849. The evaluator memory push builds a fresh
+  proxy/TLS unsets (PR #804; eval completed by issue #849), and the eval
+  post-result body is screened for trigger and `eval-verdict:` tokens before
+  publication. The evaluator memory push builds a fresh
   temp repository, disables hooks with `core.hooksPath /dev/null`, fetches with
   `--no-write-fetch-head` so the token never lands in `FETCH_HEAD`, commits with a
   pinned identity, and pushes with an explicit
@@ -558,23 +559,47 @@ Round 13 also
   count, and R30 pins the maintainer steps' maps. Post-agent helper execution
   never reads the agent-mutable workspace copy or the sudo-replaceable
   `/opt/lab-scripts/` staged copy. The review, Tester, and per-OS
-  verify/forward steps read the helper through the GitHub contents API at
-  `${GITHUB_SHA}` and execute it with `/bin/bash -p -s` (PR #804). Three
-  surfaces still read through `git show` and pipe to an unprivileged shell,
-  which trusts the agent-writable object store: `opencode.yml`'s `Approve held
-  CI runs` (`git show "${{ github.workflow_sha }}:.github/scripts/<helper>"`),
-  the eval marker/forward helpers (`git show "${GITHUB_SHA}:..."` and
-  `git show "${TRUSTED_SHA}:..."` in `maintainer.yml`, where `TRUSTED_SHA` is
-  the freshly fetched default-branch tip the actor-gate step publishes as a
-  step output), and the phase-lane resolver/strip/classifier helper reads in
-  `opencode.yml` (`git show "${{ github.workflow_sha }}:.github/scripts/<helper>"`
-  piped to `bash -s`); all are tracked in issue #849. Each read fails closed
-  when it fails, and R28 (all steps) and R30
-  (maintainer) reject any helper basename outside its trusted capture line in
-  any spelling except a non-piped diagnostic `echo`/`printf`. The review
+  verify/forward steps and the eval marker step read their helper through the
+  GitHub contents API at `${{ github.workflow_sha }}` with
+  `--hostname github.com` and execute it with `/bin/bash -p -s` (PR #804;
+  issue #849). Issue #849 closed the remaining surfaces: `opencode.yml`'s
+  phase-lane resolver/strip/classifier reads and `Approve held CI runs`, plus
+  the eval marker read, now use the same contents-API form under a fresh
+  private `GH_CONFIG_DIR` with `GH_HOST: github.com` and proxy/TLS unsets
+  instead of `git show` piped to `bash -s`. `maintainer.yml` keeps its
+  `git show "${TRUSTED_SHA}:..."` read from the freshly fetched default-branch
+  tip the actor-gate step publishes as a step output (issue #713 review round
+  26; out of scope for #849). Each read fails closed when it fails, and R28
+  (all steps) and R30 (maintainer and eval) reject any helper basename outside
+  its trusted capture line in any spelling except a non-piped diagnostic
+  `echo`/`printf`. The review
   workflow's non-PR skip notice now posts with the job-scoped `github.token`
   and its body never begins with `/oc review`, so a mis-resolved thread can
   no longer self-retrigger the reviewer; R30 pins the notice's env and body.
+- **Post-agent helper read hardening (issue #849)**: every remaining
+  post-agent owner-PAT helper read now uses the GitHub contents API instead
+  of the agent-writable git object store. In `opencode.yml` the phase-lane
+  resolver/strip/classifier reads and `Approve held CI runs`, plus the eval
+  marker publisher in `opencode-eval.yml`, fetch
+  `repos/${GITHUB_REPOSITORY}/contents/.github/scripts/<helper>?ref=${{ github.workflow_sha }}`
+  with `gh api --hostname github.com -H "Accept: application/vnd.github.raw"`,
+  and execute the returned text only through `/bin/bash -p -s` (or a
+  here-string). Each step opens with a fail-closed prelude that creates a
+  fresh private `GH_CONFIG_DIR` (`mktemp -d`, `chmod 700`,
+  `trap 'rm -rf "$gh_cfg"' EXIT`) and unsets the lowercase proxy spellings;
+  the step env pins `GH_HOST: github.com`, the eleven uppercase proxy/TLS
+  variables, `TMPDIR: /tmp`, and the owner-PAT isolation map (the six eval owner-PAT
+  steps carry the full 43-key map). The eval post-result step screens the
+  summary/report body for `/(oc|opencode)` triggers and `eval-verdict:`
+  markers before publication, so a model-generated verdict cannot be consumed
+  as a handoff. Audit R28 pins the review/build helper bodies, shells, API
+  reads, and preludes with mutants for a `git show` revert, a plain-shell
+  downgrade, and a dropped prelude; R30 pins the six 43-key eval maps, the
+  eval marker API read and privileged execution, the post screening, and the
+  same read form on every phase-lane and approve helper, with marker/post
+  harnesses proving the API body is what runs and that an injected trigger or
+  verdict marker is refused. `maintainer.yml` intentionally keeps its
+  trusted-default-branch `git show` read.
 - **Maintainer PR-merge-ref trust anchor (issue #713 round 26)**: on
   `pull_request` runs `GITHUB_SHA` is the PR merge commit, so the
   Maintainer's actor gate and its post-agent helper/prompt reads anchored
@@ -1041,10 +1066,13 @@ Round 13 also
   a `tester:`/foreign range or any fetch/tip failure reports `foreign` or
   exits 2, which the verify treats as no-push (`::warning::`, no recover
   tag), and the recover-tag step requires
-  `steps.verify.outputs.pushed == 'true'`. Both helpers are read from this run's
-  workflow commit (`git show "${{ github.workflow_sha }}:.github/scripts/<helper>"`,
-  piped to `bash -s`, so a review-comment trigger cannot feed the step a
-  PR-authored helper) at the point of use (issue #713 review round 25), so
+  `steps.verify.outputs.pushed == 'true'`. Both merge-decision helpers, the
+  strip script, the phase-lane resolver/strip/classifier reads, and `Approve
+  held CI runs` fetch their helper through the GitHub contents API at
+  `${{ github.workflow_sha }}` with `--hostname github.com` and execute it
+  with `/bin/bash -p -s` under a fresh private `GH_CONFIG_DIR` (issue #849;
+  see above), so a review-comment trigger cannot feed the step a PR-authored
+  helper, and
   neither the agent-mutable workspace copy nor the sudo-replaceable
   `/opt/lab-scripts/` copy is ever executed; the pre-agent root-owned
   staging step is retained as defense in depth. Any run body that names a
