@@ -462,7 +462,7 @@ Round 13 also
   job, produced no report, and the leftover wrong-nonce decision was discarded
   with no auto-retry), the evaluator agent step 150 under 180 (issue #873: eval
   run 46840318374 on #872 timed out with no decision file after the full
-  R1-R37 audit filled the old 105-minute cap exactly at the wire, and the
+  R1-R38 audit filled the old 105-minute cap exactly at the wire, and the
   replacement draw ran 105.1 minutes inside a 105.5-minute job), the tester
   agent step 90 under 120 (issue #812 review round 18: the Tester arm was the
   remaining agent cap outside R25's headroom contract), and the curator agent
@@ -2214,7 +2214,7 @@ docs/                          the lab's documentation site (docs/index.html)
 .github/agents/                prompt files + REGISTRY.md + decisions/ protocol
 .github/workflows/             the wiring above
 .github/actions/               the vendored opencode runner (composite action, issue #422) + the model fallback ladder (resolve-model.sh, model-ladder.txt, issue #591)
-.github/scripts/               shared CI scripts: universal lab-health board selector, schedule self-heal, silent-stall audit (R1-R37), phase thread target resolution, build push attribution, per-OS findings poster and tester commit-scope guard, review-comment and tester-verdict publication evidence, tester and eval marker publishers, CI approval sweep, PR recovery, trailer strip
+.github/scripts/               shared CI scripts: universal lab-health board selector, schedule self-heal, silent-stall audit (R1-R38), phase thread target resolution, build push attribution, per-OS findings poster and tester commit-scope guard, review-comment and tester-verdict publication evidence, tester and eval marker publishers, CI approval sweep, PR recovery, trailer strip
 maintainer/logs branch         STATE.md · personality.md · logs/YYYY-MM-DD.md · REGISTRY.md mirror
 ```
 
@@ -2574,6 +2574,26 @@ the shallow restore and forced refspec that must fail the same fixture.
   no-author, no-trigger-author, no-trigger-prefix, no-marker-identity,
   no-run-date-check, and no-board-guard mutants proving each filter
   load-bearing.
+- Decision forwards fail closed (issue #857): the Auditor and Curator
+  forward steps wrapped each `gh issue comment` in `|| echo`, so an
+  owner-PAT 401 concluded the step and run green while the only immediate
+  Maintainer handoff was lost (run 43809323905, 2026-11-16), and the
+  Auditor reported a failed trusted board lookup as "no board". Both steps
+  now process the decision in the current shell (no `jq | while` subshell),
+  capture every post and board-lookup failure, print `::error::`
+  annotations, and `exit "$failed"` so the Maintainer's workflow_run
+  failure trigger fires. An absent decision file stays a clean no-op; a
+  malformed decision file, a failed or empty trusted board read, a failed
+  board helper, a maintainer action with no target and no trigger issue,
+  and any failed post fail closed, and a mixed batch stays failed after one
+  target succeeds. A failed post leaves gh's HTTP 401 in the step log and
+  annotates the target, so the credential diagnosis travels with the first
+  failure. R38 pins the guarded posts, the no-subshell loop, the board
+  fail-closed branches, and `exit "$failed"` as exact lines, then executes
+  both real extracted forward bodies against a mock `gh` across 401,
+  success, absent-decision, board-fetch/helper/empty failure,
+  mixed-target, and malformed-decision fixtures, with exit-removal,
+  unwrapped-post, and swallowed-post mutants proving the pins load-bearing.
 - The PAT merge sweep only merges a workflow-touching PR on a shape-anchored,
   head-bound tester verdict (issue #619): an unanchored substring match let a
   Maintainer decisions summary that merely quoted the tester marker while

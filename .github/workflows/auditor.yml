@@ -80,7 +80,7 @@ jobs:
       - name: Clear runtime decision
         run: rm -f /tmp/random-lab-decision.json
 
-      - name: Silent-stall regression audit (R1-R37)
+      - name: Silent-stall regression audit (R1-R38)
         if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -376,15 +376,28 @@ jobs:
           echo "Decision file found. Contents:"
           cat /tmp/random-lab-decision.json
 
-          # Process both JSON array or single object
-          jq -c '.[]? // .' /tmp/random-lab-decision.json | while read -r item; do
-            action=$(echo "$item" | jq -r '.action // ""')
-            target=$(echo "$item" | jq -r '.issue // .target // ""')
+          # Issue #857: a decision file proves the agent decided, not that the
+          # decision was delivered. Process it in the current shell (no
+          # pipeline subshell), capture every post and lookup failure, and
+          # fail the step so the Maintainer's workflow_run failure trigger
+          # fires instead of losing the immediate dispatch to a green no-op.
+          failed=0
+          if ! items=$(jq -c 'if type == "array" then .[] else . end' /tmp/random-lab-decision.json); then
+            echo "::error::Could not parse /tmp/random-lab-decision.json; the Auditor decision was not delivered (issue #857, fail closed)."
+            exit 1
+          fi
+          while IFS= read -r item; do
+            [ -n "$item" ] || continue
+            action=$(printf '%s' "$item" | jq -r '.action // ""')
+            target=$(printf '%s' "$item" | jq -r '.issue // .target // ""')
 
             if [ "$action" = "maintainer" ]; then
               if [ -n "$target" ] && [ "$target" != "null" ]; then
                 echo "Forwarding to Maintainer on issue #$target (/oc maintainer)"
-                gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer" || echo "Failed to post comment on issue #$target"
+                if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                  echo "::error::Failed to forward the Auditor decision to #$target (owner PAT rejected?)"
+                  failed=1
+                fi
               else
                 # Issue #848 review F1 and round 4 R1: the agent shares this
                 # workspace and a PR-triggered run checks out the PR head
@@ -394,27 +407,50 @@ jobs:
                 # resolved default-branch commit through the contents API and
                 # execute it from memory (the review publisher pattern, issue
                 # #798).
+                # Issue #857: a failed board read or helper run is a delivery
+                # failure, never a "no board" no-op.
+                health_issue=""
+                board_error=0
                 if [ -z "${TRUSTED_SHA:-}" ]; then
-                  echo "::warning::trusted default-branch commit is empty; cannot resolve the health board (fail closed)."
-                  health_issue=""
+                  echo "::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed)."
+                  board_error=1
                 else
-                  helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \
-                    "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}" 2>/dev/null) || helper=""
-                  if [ -z "$helper" ]; then
-                    echo "::warning::health-board helper absent from trusted commit ${TRUSTED_SHA}; cannot resolve the health board (fail closed)."
-                    health_issue=""
-                  else
-                    health_issue=$(printf '%s' "$helper" | /bin/bash -p -s || true)
+                  if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \
+                    "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}"); then
+                    echo "::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed)."
+                    helper=""
+                    board_error=1
+                  fi
+                  if [ "$board_error" -eq 0 ] && [ -z "$helper" ]; then
+                    echo "::error::health-board.sh is empty at trusted commit ${TRUSTED_SHA}; cannot resolve the health board (issue #857, fail closed)."
+                    board_error=1
+                  fi
+                  if [ "$board_error" -eq 0 ]; then
+                    if ! health_issue=$(printf '%s' "$helper" | /bin/bash -p -s); then
+                      echo "::error::health-board.sh failed; cannot resolve the health board (issue #857, fail closed)."
+                      health_issue=""
+                      board_error=1
+                    fi
                   fi
                 fi
-                if [ -n "$health_issue" ] && [ "$health_issue" != "null" ]; then
+                if [ "$board_error" -ne 0 ]; then
+                  failed=1
+                elif [ -n "$health_issue" ] && [ "$health_issue" != "null" ]; then
                   echo "Forwarding to Maintainer on health board #$health_issue (/oc maintainer)"
-                  gh issue comment "$health_issue" --repo "${{ github.repository }}" --body "/oc maintainer" || echo "Failed to post comment on health board #$health_issue"
+                  if ! gh issue comment "$health_issue" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                    echo "::error::Failed to forward the Auditor decision to health board #$health_issue (owner PAT rejected?)"
+                    failed=1
+                  fi
                 else
-                  echo "No target issue or health board found to notify"
+                  echo "No health board resolved; nothing to notify (issue #857)."
                 fi
               fi
             else
               echo "Ignoring unsupported auditor action: $action"
             fi
-          done
+          done <<< "$items"
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::One or more Auditor decision handoffs failed; a green run here would hide the lost dispatch (issue #857)."
+          fi
+          exit "$failed"
