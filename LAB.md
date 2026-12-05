@@ -563,24 +563,26 @@ Round 13 also
   GitHub contents API at `${{ github.workflow_sha }}` with
   `--hostname github.com` and execute it with `/bin/bash -p -s` (PR #804;
   issue #849). Issue #849 closed the remaining surfaces: `opencode.yml`'s
-  phase-lane resolver/strip/classifier reads and `Approve held CI runs`, plus
-  the eval marker read, now use the same contents-API form under a fresh
-  private `GH_CONFIG_DIR` with `GH_HOST: github.com` and proxy/TLS unsets
-  instead of `git show` piped to `bash -s`. `maintainer.yml` keeps its
+  phase-lane resolver/classifier reads and `Approve held CI runs` (owner PAT),
+  the nine strip-helper reads (job-scoped `github.token`), and the eval marker
+  read now use the same contents-API form under a fresh private `GH_CONFIG_DIR`
+  with `GH_HOST: github.com` and proxy/TLS unsets instead of `git show` piped
+  to `bash -s`. `maintainer.yml` keeps its
   `git show "${TRUSTED_SHA}:..."` read from the freshly fetched default-branch
   tip the actor-gate step publishes as a step output (issue #713 review round
   26; out of scope for #849). Each read fails closed when it fails, and R28
-  (all steps) and R30 (maintainer and eval) reject any helper basename outside
-  its trusted capture line in any spelling except a non-piped diagnostic
-  `echo`/`printf`. The review
+  (all `opencode.yml` steps) and R30 (maintainer and eval) reject any helper
+  basename outside its trusted capture line in any spelling except a non-piped
+  diagnostic `echo`/`printf`. The review
   workflow's non-PR skip notice now posts with the job-scoped `github.token`
   and its body never begins with `/oc review`, so a mis-resolved thread can
   no longer self-retrigger the reviewer; R30 pins the notice's env and body.
 - **Post-agent helper read hardening (issue #849)**: every remaining
-  post-agent owner-PAT helper read now uses the GitHub contents API instead
-  of the agent-writable git object store. In `opencode.yml` the phase-lane
-  resolver/strip/classifier reads and `Approve held CI runs`, plus the eval
-  marker publisher in `opencode-eval.yml`, fetch
+  post-agent helper read now uses the GitHub contents API instead of the
+  agent-writable git object store. In `opencode.yml` the phase-lane
+  resolver/classifier reads and `Approve held CI runs` run under the owner PAT,
+  while the nine strip-helper reads run under the job-scoped `github.token`;
+  those plus the eval marker publisher in `opencode-eval.yml` fetch
   `repos/${GITHUB_REPOSITORY}/contents/.github/scripts/<helper>?ref=${{ github.workflow_sha }}`
   with `gh api --hostname github.com -H "Accept: application/vnd.github.raw"`,
   and execute the returned text only through `/bin/bash -p -s` (or a
@@ -599,17 +601,21 @@ Round 13 also
   CI runs` invocation keeps its exact `APPROVE_PR`, `APPROVE_NOTIFY_ISSUE`,
   `APPROVE_SERVER`, and `APPROVE_BOT_TOKEN` prefix, so dropping it cannot
   silently disable head-scoped polling and the manual-approval ping. Audit R28
-  pins the review/build helper bodies, shells, API reads, preludes, and the
-  approve invocation environment with mutants for a `git show` revert, a
-  plain-shell downgrade, a dropped prelude, a dropped approve prefix, and a
-  `$gh_cfg` alias that tries to inherit the staging-write exemption; R30 pins
-  the six 43-key eval maps, the eval marker API read and privileged execution,
-  the post screening, and the same read form on every phase-lane and approve
-  helper, with marker/post harnesses proving the API body is what runs, that
-  an injected trigger or verdict marker is refused, and that a matching
-  100 KB-plus summary is refused (the large-body pipefail fixture).
-  `maintainer.yml` intentionally keeps its trusted-default-branch `git show`
-  read.
+  pins the `opencode.yml` helper bodies (including the full strip and approve
+  bodies), shells, API reads, preludes, and the approve invocation environment,
+  and the staging-write exemption is structural: the exact prelude must be the
+  step's prefix and `$gh_cfg` may not be bound or referenced again, so a
+  nameref, `read`, `printf -v`, array, `+=`, or redefined `mktemp` cannot alias
+  the exempted trap at the staging tree. R28's mutants cover a `git show`
+  revert, a plain-shell downgrade, a dropped prelude, a dropped approve prefix,
+  and an unpinned extra step that aliases `$gh_cfg` to the staging tree (the
+  token assertion requires `staged-helper-overwrite`). R30 pins the six
+  43-key eval maps, the eval marker API read and privileged execution, the
+  post screening, and the eval/maintainer helper reads, with marker/post
+  harnesses proving the API body is what runs, that an injected trigger or
+  verdict marker is refused, and that a matching 100 KB-plus summary is refused
+  (the large-body pipefail fixture). `maintainer.yml` intentionally keeps its
+  trusted-default-branch `git show` read.
 - **Maintainer PR-merge-ref trust anchor (issue #713 round 26)**: on
   `pull_request` runs `GITHUB_SHA` is the PR merge commit, so the
   Maintainer's actor gate and its post-agent helper/prompt reads anchored
