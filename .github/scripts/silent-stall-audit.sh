@@ -20672,8 +20672,8 @@ fi
 # events, an executable mock `gh` (interception proven), and a local bare
 # origin whose commit subjects model Builder and Tester pushes, including a
 # 1500-commit large-range fixture and a branch-without-helpers staging
-# fixture; 76 mutation
-# self-tests (68 workflow static-pin mutants plus 8 helper-fixture mutants)
+# fixture; 77 mutation
+# self-tests (69 workflow static-pin mutants plus 8 helper-fixture mutants)
 # prove both the exact pins and the fixture matrices are load-bearing (a
 # foreign-branch pushed="yes", a verify or forward `if: false`, a
 # retry-target rebind, a retry-counter reset, a fail-open attribution
@@ -21947,10 +21947,12 @@ def trusted_helper_body(body):
             while at != -1:
                 # Issue #849: the only accepted read is the SHA-addressed
                 # contents-API form. An old git-show read, a floating ref, or
-                # any other path line must be rejected.
+                # any other path line must be rejected. The suffix is matched
+                # against the whole remainder (fullmatch), so a floating ref
+                # cannot be masked by a trailing decoy copy of the pin.
                 if not re.match(HELPER_READ_PREFIX, line[:at]):
                     return False
-                if not re.search(HELPER_READ_SUFFIX, line[at + len(helper):]):
+                if not re.fullmatch(HELPER_READ_SUFFIX, line[at + len(helper):]):
                     return False
                 at = line.find(helper, at + len(helper))
         if HELPER_EXECUTE_FORMS[helper] not in body:
@@ -21986,6 +21988,16 @@ if trusted_helper_body(
     '/bin/bash -p -s <<< "$approve"'
 ):
     fail("self-test-approve-env-prefix-dropped-not-caught")
+# Quality gate of PR #876: a floating ref must stay rejected even when the
+# line ends with a decoy copy of the pinned suffix (the old unanchored
+# re.search accepted it). The trailing decoy is what the fullmatch blocks.
+if trusted_helper_body(
+    'resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" '
+    '"repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh'
+    '?ref=main" 2>/dev/null) || resolver="" # ?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n'
+    'issue=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- thread) || {'
+):
+    fail("self-test-floating-helper-ref-accepted")
 if isolated_env({"GH_TOKEN": "${{ secrets.OPENCODE_PAT }}", "PATH": "/usr/bin:/bin"}):
     fail("self-test-owner-pat-isolation-not-caught")
 
@@ -22505,6 +22517,18 @@ mutants = {
         '          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n',
         '          resolver=$(git show "${{ github.workflow_sha }}:.github/scripts/resolve-thread-target.sh") || resolver=""\n',
     ),
+    # Quality gate of PR #876: an unpinned extra step reads the resolver at a
+    # floating ref and smuggles the pinned suffix into a trailing comment. The
+    # anchored (fullmatch) suffix must reject it with untrusted-helper-
+    # invocation; the old unanchored re.search accepted it (load-bearing).
+    "floating-helper-ref": sub_first(
+        '      - name: Verify research decided, else auto-retry\n',
+        '      - name: Probe floating helper ref\n'
+        '        run: |\n'
+        '          resolver=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/resolve-thread-target.sh?ref=main" 2>/dev/null) || resolver="" # ?ref=${{ github.workflow_sha }}" 2>/dev/null) || resolver=""\n'
+        '          issue=$(printf \'%s\\n\' "$resolver" | /bin/bash -p -s -- thread) || {\n'
+        '      - name: Verify research decided, else auto-retry\n',
+    ),
     "verify-shell-downgrade": sub_first(
         "        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'\n",
         "        shell: bash\n",
@@ -22536,7 +22560,7 @@ print("\n".join(sorted(mutants)))
 R28STATICMUT
     r28_bad="${r28_bad} opencode.yml(static-mutant-generation-failed:$(tr '\n' ';' < "$r28_tmp/static-mutants.log" | cut -c1-200))"
   else
-    r28_wf_mutant_list="verify-target verify-counter verify-newest-pr verify-retries-reset verify-scope-dropped verify-scope-fail-open verify-cap verify-env-token verify-id verify-continue-on-error verify-helper-git-show verify-shell-downgrade verify-prelude-dropped forward-target forward-comment forward-if forward-event-number forward-env-token build-if build-env-branch build-attribution build-fail-open build-pushed-foreign build-continue-on-error recover-gate recover-exit recover-shell workflow-env research-job-env build-job-defaults build-baseline-id phase-actor-gate-id research-job-continue-on-error build-job-continue-on-error phase-gate-if-false phase-gate-duplicate phase-opencode-if-false phase-opencode-duplicate build-baseline-if-false build-baseline-comment-markers research-job-if-false build-job-if-false build-baseline-body-main phase-agent-alias phase-agent-pat phase-agent-timeout research-job-permissions research-job-runs-on research-job-timeout build-baseline-blank-continuation stage-body-changed stage-name-changed stage-non-root-dir stage-direct-path stage-overwrite-copy stage-inplace-tamper stage-inplace-indirect forward-builder-body-helper build-baseline-fail-open build-baseline-git-fail-open build-different-branch-no-tipmove permissions-pr-none forward-builder-gate owner-pat-path-dropped staged-approve-invocation approve-env-prefix-dropped stage-trap-alias opencode-bin-shim-plant"
+    r28_wf_mutant_list="verify-target verify-counter verify-newest-pr verify-retries-reset verify-scope-dropped verify-scope-fail-open verify-cap verify-env-token verify-id verify-continue-on-error verify-helper-git-show floating-helper-ref verify-shell-downgrade verify-prelude-dropped forward-target forward-comment forward-if forward-event-number forward-env-token build-if build-env-branch build-attribution build-fail-open build-pushed-foreign build-continue-on-error recover-gate recover-exit recover-shell workflow-env research-job-env build-job-defaults build-baseline-id phase-actor-gate-id research-job-continue-on-error build-job-continue-on-error phase-gate-if-false phase-gate-duplicate phase-opencode-if-false phase-opencode-duplicate build-baseline-if-false build-baseline-comment-markers research-job-if-false build-job-if-false build-baseline-body-main phase-agent-alias phase-agent-pat phase-agent-timeout research-job-permissions research-job-runs-on research-job-timeout build-baseline-blank-continuation stage-body-changed stage-name-changed stage-non-root-dir stage-direct-path stage-overwrite-copy stage-inplace-tamper stage-inplace-indirect forward-builder-body-helper build-baseline-fail-open build-baseline-git-fail-open build-different-branch-no-tipmove permissions-pr-none forward-builder-gate owner-pat-path-dropped staged-approve-invocation approve-env-prefix-dropped stage-trap-alias opencode-bin-shim-plant"
     # Bind the generator's mutation set to the list executed below: a mutant
     # added (or dropped) in only one place would otherwise silently shrink
     # the load-bearing matrix without tripping any other check.
@@ -22549,6 +22573,9 @@ R28STATICMUT
       elif [ "$r28_wf_mutant" = "stage-trap-alias" ] \
         && ! grep -qF 'staged-helper-overwrite' "$r28_tmp/mutant-$r28_wf_mutant.err"; then
         r28_bad="${r28_bad} opencode.yml(stage-trap-alias-wrong-token:$(tr '\n' ';' < "$r28_tmp/mutant-$r28_wf_mutant.err" | cut -c1-200))"
+      elif [ "$r28_wf_mutant" = "floating-helper-ref" ] \
+        && ! grep -qF 'untrusted-helper-invocation' "$r28_tmp/mutant-$r28_wf_mutant.err"; then
+        r28_bad="${r28_bad} opencode.yml(floating-helper-ref-wrong-token:$(tr '\n' ';' < "$r28_tmp/mutant-$r28_wf_mutant.err" | cut -c1-200))"
       fi
     done
   fi
@@ -22898,7 +22925,7 @@ R28MUTCLASS
 fi
 rm -rf "$r28_tmp"
 if [ -z "$r28_bad" ]; then
-  check "R28" "phase auto-retry and forward targets bind to the trigger thread and its logical parent issue (never the newest open phase PR), retry counters accumulate per issue across the phase PR thread and its parent, and the build verify attributes a same-branch tip move to a builder: commit (foreign or unattributable moves fail closed as no-push) with recover-tag bookkeeping gated on a verified own push; every bound step is resolved from the parsed YAML with duplicate keys rejected and its exact if/id/env/key set and normalized run body pinned, every consumed steps.<id> resolves in its owning job to the expected step identity (actor gate, agent, baseline, verify-phase, verify) ahead of its consumer with the resolved gate/agent/baseline steps bound to their exact key surface, if, env, and executable output lines so a skipped decoy cannot shadow them, every bound job's key set, runs-on, timeout, and trigger if scalar are pinned exactly, the agent env/timeout/continue-on-error are pinned, composite uses paths are path-normalized before counting, the baseline run body, the nine strip bodies, and the eight approve bodies (env, key surface, and normalized run body) are pinned exactly, the \$gh_cfg prelude exemption requires the exact prelude prefix with no second \$gh_cfg binder or prelude-command shadow, job-level continue-on-error is rejected on every bound job, the attribution calls are pinned including their fail-closed closure with no pushed=yes inside a foreign branch, both merge-decision helper scripts plus the strip script are staged from the trusted default-branch checkout into root-owned /opt/lab-scripts (installed with sudo install -o root -g root -m 0755, so the agent can never replace a helper a post-agent owner-PAT step executes) before the agent starts and every post-agent step invokes the staged copy (never the agent-mutable workspace copy, which an in-flight branch may not even contain), the baseline fails loudly on a nonzero gh or git status (capture-first, so a failed ls-remote is never swallowed as branch-absent), so an empty branch means only a successful no-PR query, and no step outside the staging step may copy over, in-place edit (sed -i, perl -i, truncate, rm, chmod, a Python open-write), or redirect into the staged-helper directory, or edit the source helpers before staging (the write ban is scoped to the whole step body, so a cd-then-relative edit cannot evade it), the workflow-level permissions block is pinned exactly, the build forward is gated on a verified own push, the classifier reads subjects through a here-string so a large builder batch cannot SIGPIPE into a false foreign verdict, both real helper scripts are executed against fixture events (including an unparseable payload that must fail closed), an executable mock gh, and a local bare origin with Builder/Tester commit subjects (including a 1500-commit large-range fixture and a branch-without-helpers staging fixture), and 76 mutation self-tests (68 workflow static-pin mutants plus 8 helper-fixture mutants) prove the static pins and both fixture matrices load-bearing (issue #690, issue #803)" "ok"
+  check "R28" "phase auto-retry and forward targets bind to the trigger thread and its logical parent issue (never the newest open phase PR), retry counters accumulate per issue across the phase PR thread and its parent, and the build verify attributes a same-branch tip move to a builder: commit (foreign or unattributable moves fail closed as no-push) with recover-tag bookkeeping gated on a verified own push; every bound step is resolved from the parsed YAML with duplicate keys rejected and its exact if/id/env/key set and normalized run body pinned, every consumed steps.<id> resolves in its owning job to the expected step identity (actor gate, agent, baseline, verify-phase, verify) ahead of its consumer with the resolved gate/agent/baseline steps bound to their exact key surface, if, env, and executable output lines so a skipped decoy cannot shadow them, every bound job's key set, runs-on, timeout, and trigger if scalar are pinned exactly, the agent env/timeout/continue-on-error are pinned, composite uses paths are path-normalized before counting, the baseline run body, the nine strip bodies, and the eight approve bodies (env, key surface, and normalized run body) are pinned exactly, the contents-API helper read requires an anchored (fullmatch) SHA-pinned suffix so a floating ref cannot be masked by a trailing decoy, the \$gh_cfg prelude exemption requires the exact prelude prefix with no second \$gh_cfg binder or prelude-command shadow, job-level continue-on-error is rejected on every bound job, the attribution calls are pinned including their fail-closed closure with no pushed=yes inside a foreign branch, both merge-decision helper scripts plus the strip script are staged from the trusted default-branch checkout into root-owned /opt/lab-scripts (installed with sudo install -o root -g root -m 0755, so the agent can never replace a helper a post-agent owner-PAT step executes) before the agent starts and every post-agent step invokes the staged copy (never the agent-mutable workspace copy, which an in-flight branch may not even contain), the baseline fails loudly on a nonzero gh or git status (capture-first, so a failed ls-remote is never swallowed as branch-absent), so an empty branch means only a successful no-PR query, and no step outside the staging step may copy over, in-place edit (sed -i, perl -i, truncate, rm, chmod, a Python open-write), or redirect into the staged-helper directory, or edit the source helpers before staging (the write ban is scoped to the whole step body, so a cd-then-relative edit cannot evade it), the workflow-level permissions block is pinned exactly, the build forward is gated on a verified own push, the classifier reads subjects through a here-string so a large builder batch cannot SIGPIPE into a false foreign verdict, both real helper scripts are executed against fixture events (including an unparseable payload that must fail closed), an executable mock gh, and a local bare origin with Builder/Tester commit subjects (including a 1500-commit large-range fixture and a branch-without-helpers staging fixture), and 77 mutation self-tests (69 workflow static-pin mutants plus 8 helper-fixture mutants) prove the static pins and both fixture matrices load-bearing (issue #690, issue #803)" "ok"
 else
   check "R28" "phase thread binding or build-push attribution guard missing:${r28_bad} (issue #690: a design retry/forward migrated to the newest phase PR and the build verify read a foreign Tester push as its own)" "bad"
 fi
