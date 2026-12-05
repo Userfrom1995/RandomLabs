@@ -983,6 +983,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   build:
@@ -1863,6 +1864,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   fix:
@@ -2300,6 +2302,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   design:
@@ -2768,6 +2771,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   design-ux:
@@ -3229,6 +3233,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   design-visual:
@@ -3690,6 +3695,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   design-motion:
@@ -4151,6 +4157,7 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
 
   general:
@@ -4475,5 +4482,6 @@ jobs:
             echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
             exit 1
           fi
+          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
             /bin/bash -p -s <<< "$approve"
           exit 0

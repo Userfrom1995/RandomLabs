@@ -124,7 +124,7 @@ fi
 # followed by punctuation (for example `/oc:` or `/opencode/foo`) is still a
 # command word and must be refused, while a trigger glued to a preceding word
 # (for example `trigger:/oc`) is not preceded by whitespace and still posts.
-if printf '%s\n' "$expected_body" | tr -d '`' | grep -Eq '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:'; then
+if printf '%s\n' "$expected_body" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then
   echo "::error::post-peros-findings.sh: findings report '$report' contains the command trigger or merge-gate marker; refusing to publish a report that could be consumed as a verdict (issue #713)."
   exit 1
 fi
