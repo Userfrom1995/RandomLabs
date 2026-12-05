@@ -20663,12 +20663,17 @@ fi
 # verify misreports), the build forward is gated on a verified own push, and
 # the classifier reads the subject list through a here-string so a large
 # builder batch can never SIGPIPE its writer into a false `foreign` verdict.
+# The nine strip and eight approve bodies are pinned whole too (their env,
+# key surface, and full normalized run body), and the $gh_cfg prelude
+# exemption is structural: the exact prelude must be the step prefix and
+# $gh_cfg may not be bound or referenced again, so an indirect binder cannot
+# alias the exempted EXIT trap at the staging tree.
 # The functional pass executes both real helper scripts against fixture
 # events, an executable mock `gh` (interception proven), and a local bare
 # origin whose commit subjects model Builder and Tester pushes, including a
 # 1500-commit large-range fixture and a branch-without-helpers staging
-# fixture; 71 mutation
-# self-tests (63 workflow static-pin mutants plus 8 helper-fixture mutants)
+# fixture; 76 mutation
+# self-tests (68 workflow static-pin mutants plus 8 helper-fixture mutants)
 # prove both the exact pins and the fixture matrices are load-bearing (a
 # foreign-branch pushed="yes", a verify or forward `if: false`, a
 # retry-target rebind, a retry-counter reset, a fail-open attribution
@@ -21459,6 +21464,56 @@ RECOVER_ENV = {"GH_TOKEN": "${{ github.token }}"}
 # The build forward runs after the build verify but does not read a helper, so
 # it keeps the original owner-PAT map (issue #849 only widened helper reads).
 FORWARD_BUILD_ENV = dict(OWNER_PAT_ISO_ENV)
+# Review of PR #876 round 2: the strip lane runs under the job-scoped token,
+# while the approve lane runs under the owner PAT plus the post-agent pins.
+# Pin both maps so a token swap cannot ride along with a body edit.
+STRIP_ENV = dict(POST_AGENT_ENV_PINS)
+STRIP_ENV["GH_TOKEN"] = "${{ github.token }}"
+APPROVE_ENV = dict(OWNER_PAT_ISO_ENV)
+APPROVE_ENV.update(POST_AGENT_ENV_PINS)
+PHASE_STEP_IF = "always() && steps.actor_gate.outputs.run == 'true'"
+FIX_STEP_IF = (PHASE_STEP_IF
+               + " && steps.fix_guard.outputs.open == 'true'"
+               " && steps.verify.outputs.skip_forward != 'true'")
+# The strip and approve lanes are post-agent steps that carry the $gh_cfg
+# prelude but were not covered by the phase/build body pins. Pin their full
+# normalized bodies too, so the approve environment prefix is reachable by
+# construction (not merely present somewhere in the step) and no unpinned
+# prelude body remains for an extra binder to hide in.
+STRIP_RUN = (POST_AGENT_PRELUDE + r"""strip=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/strip-trailers.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || strip=""
+if [ -z "$strip" ]; then
+  echo "::error::Could not read strip-trailers.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
+  exit 1
+fi
+printf '%s\n' "$strip" | /bin/bash -p -s
+""").rstrip("\n")
+APPROVE_RUN_SCOPED = (POST_AGENT_PRELUDE + r"""set +e
+issue="${{ github.event.issue.number }}"
+if [ -n "${{ github.event.issue.pull_request.html_url }}" ]; then
+  pr="$issue"
+else
+  pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName,createdAt \
+    --jq '[.[] | select(.headRefName | startswith("opencode/issue'"${issue}"'-"))] | sort_by(.createdAt) | last | .number' 2>/dev/null)
+fi
+approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+if [ -z "$approve" ]; then
+  echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
+  exit 1
+fi
+APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
+  /bin/bash -p -s <<< "$approve"
+""").rstrip("\n")
+APPROVE_RUN_DIRECT = (POST_AGENT_PRELUDE + r"""set +e
+pr="${{ github.event.issue.number }}"
+approve=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/approve-held-runs.sh?ref=${{ github.workflow_sha }}" 2>/dev/null) || approve=""
+if [ -z "$approve" ]; then
+  echo "::error::Could not read approve-held-runs.sh from workflow commit ${{ github.workflow_sha }}; refusing to execute a mutable helper."
+  exit 1
+fi
+APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
+  /bin/bash -p -s <<< "$approve"
+""").rstrip("\n")
+APPROVE_RUN_GENERAL = APPROVE_RUN_SCOPED + "\nexit 0"
 VERIFY_KEYS = ("name", "id", "if", "shell", "env", "run")
 FORWARD_KEYS = ("name", "if", "shell", "env", "run")
 FORWARD_IF = "always() && steps.actor_gate.outputs.run == 'true' && steps.verify-phase.outputs.handled != 'true'"
@@ -21668,6 +21723,53 @@ forward_build_index = expect_job_step("Forward builder decision", "build",
 if forward_build_index <= build_verify_index:
     fail("forward-builder-before-verify")
 
+# Review of PR #876 round 2: pin the strip and approve bodies too. Both lanes
+# are post-agent steps that carry the $gh_cfg prelude; leaving them
+# substring-checked or wholly unpinned lets a body edit retain the pinned
+# approve prefix in a decoy while the executed invocation changes, and leaves
+# the only prelude carriers outside the exact body pins.
+STRIP_JOBS = ("research", "architect", "build", "fix", "design",
+              "design-ux", "design-visual", "design-motion", "general")
+for strip_job in STRIP_JOBS:
+    expect_job_step("Strip owner Co-authored-by trailers from the PR branch", strip_job,
+                    ("name", "if", "env", "run", "shell"),
+                    FIX_STEP_IF if strip_job == "fix" else PHASE_STEP_IF,
+                    STRIP_ENV, STRIP_RUN)
+APPROVE_RUNS = {
+    "architect": APPROVE_RUN_SCOPED,
+    "build": APPROVE_RUN_SCOPED,
+    "design": APPROVE_RUN_SCOPED,
+    "design-ux": APPROVE_RUN_SCOPED,
+    "design-visual": APPROVE_RUN_SCOPED,
+    "design-motion": APPROVE_RUN_SCOPED,
+    "fix": APPROVE_RUN_DIRECT,
+    "general": APPROVE_RUN_GENERAL,
+}
+for approve_job, approve_body in APPROVE_RUNS.items():
+    _, approve_step = find_in_job("Approve held CI runs on the PR", approve_job)
+    check_step(approve_job, "Approve held CI runs on the PR", approve_step,
+               ("name", "if", "env", "run", "shell", "continue-on-error"),
+               FIX_STEP_IF if approve_job == "fix" else PHASE_STEP_IF,
+               APPROVE_ENV, approve_body)
+    if approve_step.get("continue-on-error") is not True:
+        fail("approve-continue-on-error-changed:%s" % approve_job)
+
+# The only steps allowed to carry the $gh_cfg prelude are the ones pinned
+# whole above (phase verify/forward, strip, approve). Any extra step that
+# carries it is rejected outright: enforcing the binder invariant on an
+# arbitrary new step is a whack-a-mole game (split-literal names, a second
+# EXIT trap, or a command hash can all evade a body-only scan), while the
+# reviewed step set is fixed and every one of its bodies is pinned exactly.
+PRELUDE_STEPS = {(strip_job, "Strip owner Co-authored-by trailers from the PR branch")
+                 for strip_job in STRIP_JOBS}
+PRELUDE_STEPS |= {(approve_job, "Approve held CI runs on the PR")
+                  for approve_job in APPROVE_RUNS}
+for phase_job, (verify_name, forward_name) in phase.items():
+    PRELUDE_STEPS.add((phase_job, verify_name))
+    PRELUDE_STEPS.add((phase_job, forward_name))
+PRELUDE_STEPS.add(("build", "Verify build pushed, else auto-retry"))
+PRELUDE_STEPS.add(("build", "Forward builder decision"))
+
 # Post-agent steps may only execute the staged copies. Scan by helper
 # basename so a `./`, `bash -c`, `source`, absolute, or quoted spelling cannot
 # evade the ban while running the agent-mutable workspace copy. Every step is
@@ -21688,19 +21790,38 @@ for job_name, job_doc in (doc.get("jobs") or {}).items():
         # cannot tamper with the tree that is about to be staged.
         # Issue #849: the fresh gh-config prelude legitimately chmods and
         # removes only its own private $gh_cfg directory, so exempt those two
-        # exact lines from the staging-write ban. Review of PR #876: the
-        # exemption is conditional on $gh_cfg staying bound exactly once to
-        # mktemp -d, so aliasing it to the staging directory cannot inherit
-        # the exemption for its trap.
-        prelude_assign = 'gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""'
+        # exact lines from the staging-write ban. Review of PR #876: only the
+        # reviewed, body-pinned step set may carry the prelude at all, so an
+        # extra step cannot inherit the exemption in the first place. Within an
+        # allowed step the exact prelude must also be the whole prefix and
+        # $gh_cfg may not be bound or referenced again; the exact prefix
+        # rejects every indirect binder (declare -n, read, printf -v, array
+        # subscripts, +=, and a redefined mktemp), and rejecting every later
+        # gh_cfg reference keeps the exempted trap pinned to the private
+        # mktemp -d directory. Shadowing a prelude command, adding a second
+        # trap, or rebinding PATH/hash after the prelude is rejected for the
+        # same reason: the EXIT trap resolves rm when it fires, not when set.
+        prelude = POST_AGENT_PRELUDE.rstrip("\n")
         staging_body = bound_body
-        if bound_body.count("gh_cfg=") == 2 and prelude_assign in bound_body:
-            staging_body = "\n".join(
-                line
-                for line in bound_body.splitlines()
-                if not re.fullmatch(r"\s*(?:if ! )?chmod 700 \"\$gh_cfg\"; then\s*", line)
-                and not re.fullmatch(r"\s*trap 'rm -rf \"\$gh_cfg\"' EXIT\s*", line)
-            )
+        if "gh_cfg" in bound_body:
+            step_label = "%s:%s" % (job_name, bound_step.get("name"))
+            if (job_name, bound_step.get("name")) not in PRELUDE_STEPS:
+                fail("staged-helper-overwrite:%s:unexpected-prelude-step" % step_label)
+            if not bound_body.startswith(prelude):
+                fail("staged-helper-overwrite:%s:gh-cfg-prelude-mismatch" % step_label)
+            remainder = bound_body[len(prelude):]
+            if "gh_cfg" in remainder:
+                fail("staged-helper-overwrite:%s:gh-cfg-extra-binding" % step_label)
+            if re.search(
+                    r"(?:^|[;&|(\s])(?:PATH=|hash\s|eval\s"
+                    r"|alias\s+(?:mktemp|chmod|rm|trap)\b"
+                    r"|(?:declare|local|typeset)\s+-n\b"
+                    r"|(?:mktemp|chmod|rm|trap)\s*\(\s*\)"
+                    r"|function\s+(?:mktemp|chmod|rm|trap)\b"
+                    r"|trap\s)",
+                    remainder):
+                fail("staged-helper-overwrite:%s:gh-cfg-prelude-shadow" % step_label)
+            staging_body = remainder
         if "/opt/lab-scripts" in staging_body or "$RUNNER_TEMP/lab-scripts" in staging_body or ".github/scripts/" in staging_body:
             if re.search(r"(^|[^A-Za-z0-9_])(cp|mv|install|rsync|ln|tee|dd|sed|perl|truncate|rm|chmod)([^A-Za-z0-9_]|$)", staging_body) \
                     or re.search(r"(^|[^A-Za-z0-9_])open\s*\(", staging_body) \
@@ -22350,12 +22471,32 @@ mutants = {
         '          APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \\\n            /bin/bash -p -s <<< "$approve"\n',
         '            /bin/bash -p -s <<< "$approve"\n',
     ),
-    # Review of PR #876: the prelude's chmod/trap lines are exempt from the
-    # staging-write ban only while $gh_cfg stays bound to mktemp -d; aliasing
-    # it to the staging directory must trip the writer scan.
+    # Review of PR #876 round 2: the round-1 mutant substituted the first
+    # (already body-pinned) prelude, so the body pin caught it before the
+    # staging-write guard and the mutant did not prove the guard. Inject an
+    # otherwise-unpinned extra step that carries the exact prelude and then
+    # aliases $gh_cfg to the staging tree: the structural guard must reject
+    # it with staged-helper-overwrite (the token assertion runs below).
     "stage-trap-alias": sub_first(
-        '          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""\n',
-        '          gh_cfg="$RUNNER_TEMP/lab-scripts"\n',
+        '      - name: Verify research decided, else auto-retry\n',
+        '      - name: Probe gh config alias\n'
+        '        run: |\n'
+        '          PATH=/usr/bin:/bin; export PATH\n'
+        '          gh_cfg="$(mktemp -d 2>/dev/null)" || gh_cfg=""\n'
+        '          if [ -z "$gh_cfg" ] || [ ! -d "$gh_cfg" ]; then\n'
+        '            echo "::error::Could not create a fresh gh config directory for the post-agent helper read; refusing to run with agent-writable gh state (issue #849, fail closed)."\n'
+        '            exit 1\n'
+        '          fi\n'
+        '          if ! chmod 700 "$gh_cfg"; then\n'
+        '            echo "::error::Could not secure the fresh gh config directory; refusing to run with agent-writable gh state (issue #849, fail closed)."\n'
+        '            exit 1\n'
+        '          fi\n'
+        '          export GH_CONFIG_DIR="$gh_cfg"\n'
+        "          trap 'rm -rf \"$gh_cfg\"' EXIT\n"
+        '          unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true\n'
+        '          declare -n ref=gh_cfg\n'
+        '          ref=".github/scripts/"\n'
+        '      - name: Verify research decided, else auto-retry\n',
     ),
     # Issue #849 mutation self-tests: going back to a git-plumbing read, or
     # dropping the privileged shell from a helper-read step, must fail the
@@ -22403,8 +22544,11 @@ R28STATICMUT
       r28_bad="${r28_bad} opencode.yml(static-mutant-list-changed)"
     fi
     for r28_wf_mutant in $r28_wf_mutant_list; do
-      if python3 -I "$r28_static_py" "$r28_tmp/static-mutants/$r28_wf_mutant.yml" >/dev/null 2>&1; then
+      if python3 -I "$r28_static_py" "$r28_tmp/static-mutants/$r28_wf_mutant.yml" >/dev/null 2>"$r28_tmp/mutant-$r28_wf_mutant.err"; then
         r28_bad="${r28_bad} opencode.yml(${r28_wf_mutant}-not-caught)"
+      elif [ "$r28_wf_mutant" = "stage-trap-alias" ] \
+        && ! grep -qF 'staged-helper-overwrite' "$r28_tmp/mutant-$r28_wf_mutant.err"; then
+        r28_bad="${r28_bad} opencode.yml(stage-trap-alias-wrong-token:$(tr '\n' ';' < "$r28_tmp/mutant-$r28_wf_mutant.err" | cut -c1-200))"
       fi
     done
   fi
@@ -22754,7 +22898,7 @@ R28MUTCLASS
 fi
 rm -rf "$r28_tmp"
 if [ -z "$r28_bad" ]; then
-  check "R28" "phase auto-retry and forward targets bind to the trigger thread and its logical parent issue (never the newest open phase PR), retry counters accumulate per issue across the phase PR thread and its parent, and the build verify attributes a same-branch tip move to a builder: commit (foreign or unattributable moves fail closed as no-push) with recover-tag bookkeeping gated on a verified own push; every bound step is resolved from the parsed YAML with duplicate keys rejected and its exact if/id/env/key set and normalized run body pinned, every consumed steps.<id> resolves in its owning job to the expected step identity (actor gate, agent, baseline, verify-phase, verify) ahead of its consumer with the resolved gate/agent/baseline steps bound to their exact key surface, if, env, and executable output lines so a skipped decoy cannot shadow them, every bound job's key set, runs-on, timeout, and trigger if scalar are pinned exactly, the agent env/timeout/continue-on-error are pinned, composite uses paths are path-normalized before counting, the baseline run body is pinned exactly, job-level continue-on-error is rejected on every bound job, the attribution calls are pinned including their fail-closed closure with no pushed=yes inside a foreign branch, both merge-decision helper scripts plus the strip script are staged from the trusted default-branch checkout into root-owned /opt/lab-scripts (installed with sudo install -o root -g root -m 0755, so the agent can never replace a helper a post-agent owner-PAT step executes) before the agent starts and every post-agent step invokes the staged copy (never the agent-mutable workspace copy, which an in-flight branch may not even contain), the baseline fails loudly on a nonzero gh or git status (capture-first, so a failed ls-remote is never swallowed as branch-absent), so an empty branch means only a successful no-PR query, and no step outside the staging step may copy over, in-place edit (sed -i, perl -i, truncate, rm, chmod, a Python open-write), or redirect into the staged-helper directory, or edit the source helpers before staging (the write ban is scoped to the whole step body, so a cd-then-relative edit cannot evade it), the workflow-level permissions block is pinned exactly, the build forward is gated on a verified own push, the classifier reads subjects through a here-string so a large builder batch cannot SIGPIPE into a false foreign verdict, both real helper scripts are executed against fixture events (including an unparseable payload that must fail closed), an executable mock gh, and a local bare origin with Builder/Tester commit subjects (including a 1500-commit large-range fixture and a branch-without-helpers staging fixture), and 71 mutation self-tests (63 workflow static-pin mutants plus 8 helper-fixture mutants) prove the static pins and both fixture matrices load-bearing (issue #690, issue #803)" "ok"
+  check "R28" "phase auto-retry and forward targets bind to the trigger thread and its logical parent issue (never the newest open phase PR), retry counters accumulate per issue across the phase PR thread and its parent, and the build verify attributes a same-branch tip move to a builder: commit (foreign or unattributable moves fail closed as no-push) with recover-tag bookkeeping gated on a verified own push; every bound step is resolved from the parsed YAML with duplicate keys rejected and its exact if/id/env/key set and normalized run body pinned, every consumed steps.<id> resolves in its owning job to the expected step identity (actor gate, agent, baseline, verify-phase, verify) ahead of its consumer with the resolved gate/agent/baseline steps bound to their exact key surface, if, env, and executable output lines so a skipped decoy cannot shadow them, every bound job's key set, runs-on, timeout, and trigger if scalar are pinned exactly, the agent env/timeout/continue-on-error are pinned, composite uses paths are path-normalized before counting, the baseline run body, the nine strip bodies, and the eight approve bodies (env, key surface, and normalized run body) are pinned exactly, the \$gh_cfg prelude exemption requires the exact prelude prefix with no second \$gh_cfg binder or prelude-command shadow, job-level continue-on-error is rejected on every bound job, the attribution calls are pinned including their fail-closed closure with no pushed=yes inside a foreign branch, both merge-decision helper scripts plus the strip script are staged from the trusted default-branch checkout into root-owned /opt/lab-scripts (installed with sudo install -o root -g root -m 0755, so the agent can never replace a helper a post-agent owner-PAT step executes) before the agent starts and every post-agent step invokes the staged copy (never the agent-mutable workspace copy, which an in-flight branch may not even contain), the baseline fails loudly on a nonzero gh or git status (capture-first, so a failed ls-remote is never swallowed as branch-absent), so an empty branch means only a successful no-PR query, and no step outside the staging step may copy over, in-place edit (sed -i, perl -i, truncate, rm, chmod, a Python open-write), or redirect into the staged-helper directory, or edit the source helpers before staging (the write ban is scoped to the whole step body, so a cd-then-relative edit cannot evade it), the workflow-level permissions block is pinned exactly, the build forward is gated on a verified own push, the classifier reads subjects through a here-string so a large builder batch cannot SIGPIPE into a false foreign verdict, both real helper scripts are executed against fixture events (including an unparseable payload that must fail closed), an executable mock gh, and a local bare origin with Builder/Tester commit subjects (including a 1500-commit large-range fixture and a branch-without-helpers staging fixture), and 76 mutation self-tests (68 workflow static-pin mutants plus 8 helper-fixture mutants) prove the static pins and both fixture matrices load-bearing (issue #690, issue #803)" "ok"
 else
   check "R28" "phase thread binding or build-push attribution guard missing:${r28_bad} (issue #690: a design retry/forward migrated to the newest phase PR and the build verify read a foreign Tester push as its own)" "bad"
 fi
@@ -24022,12 +24166,6 @@ TRUSTED_HELPERS = (
     "strip-trailers.sh",
     "approve-held-runs.sh",
 )
-HELPER_EXECUTE_FORMS = {
-    "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | /bin/bash -p -s --',
-    "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | /bin/bash -p -s --',
-    "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | /bin/bash -p -s',
-    "approve-held-runs.sh": 'APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \\\n  /bin/bash -p -s <<< "$approve"',
-}
 # The maintainer lane is out of scope for issue #849 and keeps the reviewed
 # default-branch git-show read plus the plain bash invocation.
 MAINTAINER_HELPER_EXECUTE_FORMS = {
