@@ -147,7 +147,7 @@ Every subagent reports back with a concrete finding (file:line, numerical measur
 
 ## 7.1 Bounded Infrastructure-Audit Budget (issue #873)
 
-The full silent-stall audit (`R1-R37` plus its mutation and parser fixtures) is
+The full silent-stall audit (`R1-R38` plus its mutation and parser fixtures) is
 the single heaviest step of an infrastructure evaluation. Issue #873 showed a
 full audit filling the old 105-minute cap exactly at the wire, losing the
 verdict and forcing a redeploy. The evaluator now runs under a 150-minute agent

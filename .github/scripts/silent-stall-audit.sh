@@ -174,10 +174,18 @@
 # spellings empty, the control never contacts the proxy, the unset-removal
 # mutant contacts it and fails closed with the real tip intact, and every
 # owner-PAT step's effective env records no Authorization leak).
-# Wired into auditor.yml as the R1-R37 matrix.
+# The R38 decision-forward delivery guard (issue #857) pins the Auditor and
+# Curator forward steps so a failed post or board lookup can never conclude
+# green while the immediate Maintainer/Reviewer handoff is lost: every post
+# is guarded and annotated, the decision is processed without a pipeline
+# subshell, an absent decision file stays a clean no-op, and the real
+# extracted bodies are executed against a mock gh across 401, success,
+# absent-decision, board-fetch/helper/empty failure, mixed-target, and
+# malformed-decision fixtures with mutation self-tests.
+# Wired into auditor.yml as the R1-R38 matrix.
 #
 # Usage: silent-stall-audit.sh <path-to-opencode.yml> [health-issue-number]
-# R1-R6 are scoped to <path-to-opencode.yml>; R7-R37 audit the whole tree
+# R1-R6 are scoped to <path-to-opencode.yml>; R7-R38 audit the whole tree
 # (the review-arm read-only guard, the vendored runner, every schedule/dispatch
 # agent arm, dispatch-input indirection, the lab post-agent PAT gates, the
 # shared actor-write gate, the per-OS arm queue plus the comment-triggered
@@ -256,12 +264,12 @@ check() {
   if [ "$ok" = "ok" ]; then
     pass=$((pass + 1))
     report="${report}
-  [R1-R37 PASS] $name: $desc"
+  [R1-R38 PASS] $name: $desc"
     echo "PASS  $name: $desc"
   else
     fail=$((fail + 1))
     report="${report}
-  [R1-R37 FAIL] $name: $desc"
+  [R1-R38 FAIL] $name: $desc"
     echo "FAIL  $name: $desc"
   fi
 }
@@ -24310,8 +24318,8 @@ EXPECTED_CONCURRENCY = {
 # constants pin both the staged source content and the staging step bodies.
 # A legitimate prompt or staging-step change updates the matching constant in
 # the same PR.
-EXPECTED_EVAL_PROMPT_SHA256 = "e720ddf31142c9a30557393d8782841063c6ad216960e8ad53001044d41fb4fd"
-EXPECTED_TEST_PROMPT_SHA256 = "65d83454318e68844eee6241bf7906d2d6fa00a8519b4f5bc801a9359ff5d7e3"
+EXPECTED_EVAL_PROMPT_SHA256 = "e8817408a73934a796a4ba600c44c015a7381944d96d4e617d0a05b7f654885b"
+EXPECTED_TEST_PROMPT_SHA256 = "ef17ec4bd478b98e3ec5a812770e03bf75341271a3c4f666342adc59cb9d08f1"
 # Issue #713 review round 9: the Tester agent's with.prompt scalar is part of
 # the gate contract too (it carries the live-execution and decision-file
 # instructions). Pin it by SHA-256 instead of a substring check, so a workflow
@@ -36390,11 +36398,11 @@ R33APPEND
   python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/actions/opencode-run/action.yml" "Run opencode" 4 20001
   r33_expect_bad pad-composite "Run opencode"
   r33_prepare
-  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yml" "Silent-stall regression audit (R1-R37)" 6 20001
-  r33_expect_bad pad-tree-wide-third "Silent-stall regression audit (R1-R37)"
+  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yml" "Silent-stall regression audit (R1-R38)" 6 20001
+  r33_expect_bad pad-tree-wide-third "Silent-stall regression audit (R1-R38)"
   r33_prepare
-  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yaml" "Silent-stall regression audit (R1-R37)" 6 20001
-  r33_expect_bad pad-yaml-extension "Silent-stall regression audit (R1-R37)"
+  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yaml" "Silent-stall regression audit (R1-R38)" 6 20001
+  r33_expect_bad pad-yaml-extension "Silent-stall regression audit (R1-R38)"
   r33_prepare
   python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/actions/opencode-run/action.yaml" "Run opencode" 4 20001
   r33_expect_bad pad-yaml-action-extension "Run opencode"
@@ -43000,7 +43008,7 @@ else
   done
 fi
 r37_defer_line=$(grep -nF -- '- name: Re-arm stale PR deferrals (issue #853)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
-r37_audit_line=$(grep -nF -- '- name: Silent-stall regression audit (R1-R37)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
+r37_audit_line=$(grep -nF -- '- name: Silent-stall regression audit (R1-R38)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
 r37_agent_line=$(grep -nF -- '- name: Run auditor agent' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
 if [ -z "$r37_defer_line" ] || [ -z "$r37_audit_line" ] || [ -z "$r37_agent_line" ] \
     || [ "$r37_defer_line" -le "$r37_audit_line" ] || [ "$r37_defer_line" -ge "$r37_agent_line" ]; then
@@ -43382,17 +43390,28 @@ python3 - .github/workflows/auditor.yml "$r37_dir/auditor-post-direct.yml" <<'R3
 import sys
 src, dst = sys.argv[1], sys.argv[2]
 text = open(src, encoding='utf-8').read()
-old = '''                if [ -z "${TRUSTED_SHA:-}" ]; then
-                  echo "::warning::trusted default-branch commit is empty; cannot resolve the health board (fail closed)."
-                  health_issue=""
+old = '''                health_issue=""
+                board_error=0
+                if [ -z "${TRUSTED_SHA:-}" ]; then
+                  echo "::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed)."
+                  board_error=1
                 else
-                  helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\
-                    "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}" 2>/dev/null) || helper=""
-                  if [ -z "$helper" ]; then
-                    echo "::warning::health-board helper absent from trusted commit ${TRUSTED_SHA}; cannot resolve the health board (fail closed)."
-                    health_issue=""
-                  else
-                    health_issue=$(printf '%s' "$helper" | /bin/bash -p -s || true)
+                  if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\
+                    "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}"); then
+                    echo "::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed)."
+                    helper=""
+                    board_error=1
+                  fi
+                  if [ "$board_error" -eq 0 ] && [ -z "$helper" ]; then
+                    echo "::error::health-board.sh is empty at trusted commit ${TRUSTED_SHA}; cannot resolve the health board (issue #857, fail closed)."
+                    board_error=1
+                  fi
+                  if [ "$board_error" -eq 0 ]; then
+                    if ! health_issue=$(printf '%s' "$helper" | /bin/bash -p -s); then
+                      echo "::error::health-board.sh failed; cannot resolve the health board (issue #857, fail closed)."
+                      health_issue=""
+                      board_error=1
+                    fi
                   fi
                 fi'''
 new = '                health_issue=$(bash .github/scripts/health-board.sh || true)'
@@ -43570,16 +43589,291 @@ case "$r37_bad" in
     ;;
 esac
 
-summary="Silent-stall regression audit (R1-R37) on ${WF}: ${pass} passed, ${fail} failed."
+# [R38] Decision-forward delivery fail-closed (issue #857): the Auditor and
+# Curator forward steps are the only immediate handoff path to the Maintainer
+# and Reviewer. Wrapping `gh issue comment` in `|| echo` let an owner-PAT 401
+# conclude green while the dispatch was lost, and a failed board lookup was
+# reported as "no board". Both shipped forward bodies are pinned structurally
+# and executed against a mock gh: a failed post exits nonzero with a loud
+# annotation, a successful post passes, an absent decision file stays a clean
+# no-op, a failed board lookup fails instead of masquerading as "no board",
+# and a mixed batch stays failed after one target succeeds.
+r38_dir=$(mktemp -d)
+r38_bad=""
+r38_extract() {
+  python3 -I - "$1" <<'R38EXTRACT'
+import os
+import sys
+
+import yaml
+
+out = sys.argv[1]
+for wf, step_name, target in (
+    (".github/workflows/auditor.yml", "Forward auditor decision", "auditor.sh"),
+    (".github/workflows/curator.yml", "Forward curator decision", "curator.sh"),
+):
+    doc = yaml.safe_load(open(wf, encoding="utf-8"))
+    run = None
+    for job in (doc.get("jobs") or {}).values():
+        for step in (job.get("steps") or []):
+            if step.get("name") == step_name and isinstance(step.get("run"), str):
+                run = step["run"]
+                break
+        if run is not None:
+            break
+    if run is None:
+        raise SystemExit("missing %s in %s" % (step_name, wf))
+    open(os.path.join(out, target), "w", encoding="utf-8").write(run + "\n")
+R38EXTRACT
+}
+if ! r38_extract "$r38_dir"; then
+  r38_bad="${r38_bad} extract"
+fi
+
+r38_structure() {
+  python3 -I - "$r38_dir" <<'R38STRUCT'
+import os
+import sys
+
+root = sys.argv[1]
+REQUIRED = {
+    "auditor": (
+        "failed=0",
+        "if ! items=$(jq -c 'if type == \"array\" then .[] else . end' /tmp/random-lab-decision.json); then",
+        "while IFS= read -r item; do",
+        'done <<< "$items"',
+        'exit "$failed"',
+        'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then',
+        'echo "::error::Failed to forward the Auditor decision to #$target (owner PAT rejected?)"',
+        'if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\',
+        "echo \"::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed).\"",
+        "echo \"::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed).\"",
+        "if ! health_issue=$(printf '%s' \"$helper\" | /bin/bash -p -s); then",
+        'echo "::error::health-board.sh failed; cannot resolve the health board (issue #857, fail closed)."',
+        'if ! gh issue comment "$health_issue" --repo "${{ github.repository }}" --body "/oc maintainer"; then',
+        'echo "::error::Failed to forward the Auditor decision to health board #$health_issue (owner PAT rejected?)"',
+    ),
+    "curator": (
+        "failed=0",
+        "if ! items=$(jq -c 'if type == \"array\" then .[] else . end' /tmp/random-lab-decision.json); then",
+        "while IFS= read -r item; do",
+        'done <<< "$items"',
+        'exit "$failed"',
+        'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review"; then',
+        'echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"',
+        'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then',
+        'echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"',
+        "if ! gh issue comment \"$trigger_issue\" --repo \"${{ github.repository }}\" --body \"/oc maintainer\"; then",
+        "echo \"::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)\"",
+        'echo "::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed)."',
+    ),
+}
+FORBIDDEN = (
+    '|| echo "Failed to post comment',
+    "| while read -r item",
+    '2>/dev/null || helper=""',
+    "| /bin/bash -p -s || true)",
+)
+
+
+def defects(body, kind):
+    lines = [line.strip() for line in body.splitlines()]
+    found = []
+    for needle in REQUIRED[kind]:
+        if not any(line == needle for line in lines):
+            found.append("missing:" + needle)
+    for needle in FORBIDDEN:
+        if needle in body:
+            found.append("forbidden:" + needle)
+    return found
+
+
+bad = []
+for kind in ("auditor", "curator"):
+    path = os.path.join(root, kind + ".sh")
+    if not os.path.isfile(path):
+        bad.append(kind + ":body-missing")
+        continue
+    body = open(path, encoding="utf-8").read()
+    for defect in defects(body, kind):
+        bad.append(kind + ":" + defect)
+    if kind == "auditor":
+        mutant = body.replace('exit "$failed"', "exit 0")
+        if not defects(mutant, kind):
+            bad.append("auditor:exit-mutant-not-caught")
+        mutant = body.replace(
+            'if ! gh issue comment "$target"',
+            'gh issue comment "$target"',
+            1,
+        )
+        if not defects(mutant, kind):
+            bad.append("auditor:unwrapped-post-mutant-not-caught")
+    else:
+        mutant = body.replace(
+            '--body "/oc review"; then',
+            '--body "/oc review" || echo "Failed to post comment on #$target"; then',
+            1,
+        )
+        if not defects(mutant, kind):
+            bad.append("curator:swallowed-post-mutant-not-caught")
+if bad:
+    print("BAD:" + " ".join(bad[:12]))
+else:
+    print("OK")
+R38STRUCT
+}
+r38_struct_out=$(r38_structure)
+case "$r38_struct_out" in
+  OK) ;;
+  *) r38_bad="${r38_bad} ${r38_struct_out}" ;;
+esac
+
+mkdir -p "$r38_dir/bin"
+cat > "$r38_dir/bin/gh" <<'R38GH'
+#!/usr/bin/env bash
+set -u
+printf '%s\n' "$*" >> "${R38_LOG:?}"
+if [ "${1:-}" = "api" ]; then
+  case "$*" in
+    *"/contents/.github/scripts/health-board.sh?ref="*)
+      case "${R38_BOARD_FETCH:-ok}" in
+        fail) printf 'HTTP 401: Bad credentials (https://api.github.com/graphql)\n' >&2; exit 1 ;;
+        empty) exit 0 ;;
+        ok)
+          printf '#!/usr/bin/env bash\n'
+          if [ "${R38_BOARD_HELPER:-ok}" = "fail" ]; then
+            printf 'echo "health-board: could not read open issues" >&2\nexit 1\n'
+          else
+            printf 'printf "%%s\\n" "%s"\n' "${R38_BOARD:-70}"
+          fi
+          exit 0 ;;
+      esac ;;
+  esac
+  exit 0
+fi
+if [ "${1:-}" = "issue" ] && [ "${2:-}" = "comment" ]; then
+  target="${3:-}"
+  case "${R38_POST_FAIL:-none}" in
+    none) ;;
+    all) printf 'HTTP 401: Bad credentials (https://api.github.com/graphql)\n' >&2; exit 1 ;;
+    "$target") printf 'HTTP 401: Bad credentials (https://api.github.com/graphql)\n' >&2; exit 1 ;;
+  esac
+  printf 'POST %s\n' "$target" >> "${R38_POSTS:?}"
+  exit 0
+fi
+exit 1
+R38GH
+chmod +x "$r38_dir/bin/gh"
+
+r38_run() {
+  local label="$1" kind="$2" decision="$3" post_fail="$4" board_fetch="$5" board_helper="$6" trigger="$7"
+  local run_dir="$r38_dir/run-$label" body="$r38_dir/$kind.sh" copy
+  rm -rf "$run_dir"
+  mkdir -p "$run_dir"
+  copy="$run_dir/$kind.sh"
+  sed -e 's|\${{ github.repository }}|owner/repo|g' \
+    -e "s|\${{ github.event.issue.number }}|${trigger:-857}|g" \
+    -e 's|PATH=/usr/bin:/bin; export PATH|PATH="${R38_BIN}:/usr/bin:/bin"; export PATH|' \
+    -e 's|/tmp/random-lab-decision.json|"${R38_DECISION}"|g' \
+    "$body" > "$copy"
+  if [ "$decision" != "__absent__" ]; then
+    printf '%s\n' "$decision" > "$run_dir/decision.json"
+  fi
+  : > "$run_dir/posts"
+  : > "$run_dir/calls"
+  (
+    cd "$run_dir" || exit 90
+    env -i \
+      HOME="$run_dir" \
+      PATH="$r38_dir/bin:/usr/bin:/bin" \
+      GITHUB_REPOSITORY=owner/repo \
+      TRUSTED_SHA=deadbeef \
+      R38_BIN="$r38_dir/bin" \
+      R38_DECISION="$run_dir/decision.json" \
+      R38_LOG="$run_dir/calls" \
+      R38_POSTS="$run_dir/posts" \
+      R38_POST_FAIL="$post_fail" \
+      R38_BOARD_FETCH="${board_fetch:-ok}" \
+      R38_BOARD_HELPER="${board_helper:-ok}" \
+      R38_BOARD=70 \
+      bash "$copy"
+  ) > "$run_dir/stdout" 2> "$run_dir/stderr"
+  echo $? > "$run_dir/rc"
+}
+
+r38_expect() {
+  local label="$1" want_rc="$2" want_posts="$3" want_text="$4" want_absent="$5"
+  local run_dir="$r38_dir/run-$label" rc posts
+  rc=$(cat "$run_dir/rc" 2>/dev/null || echo 99)
+  posts=$(grep -c '^POST ' "$run_dir/posts" 2>/dev/null || true)
+  [ "$rc" = "$want_rc" ] || r38_bad="${r38_bad} ${label}(rc=${rc},want=${want_rc})"
+  [ "${posts:-0}" = "$want_posts" ] || r38_bad="${r38_bad} ${label}(posts=${posts:-0},want=${want_posts})"
+  cat "$run_dir/stdout" "$run_dir/stderr" > "$run_dir/all" 2>/dev/null || true
+  if [ -n "$want_text" ]; then
+    grep -qF -- "$want_text" "$run_dir/all" || r38_bad="${r38_bad} ${label}(missing:${want_text})"
+  fi
+  if [ -n "$want_absent" ]; then
+    grep -qF -- "$want_absent" "$run_dir/all" && r38_bad="${r38_bad} ${label}(unexpected:${want_absent})"
+  fi
+}
+
+r38_run aud-ok auditor '[{"action": "maintainer", "issue": 856}]' none ok ok 857
+r38_expect aud-ok 0 1 "Forwarding to Maintainer on issue #856" ""
+r38_run aud-401 auditor '[{"action": "maintainer", "issue": 856}]' all ok ok 857
+r38_expect aud-401 1 0 "::error::Failed to forward the Auditor decision to #856 (owner PAT rejected?)" ""
+r38_expect aud-401 1 0 "HTTP 401: Bad credentials" ""
+r38_run aud-absent auditor '__absent__' none ok ok 857
+r38_expect aud-absent 0 0 "No decision file found" ""
+r38_run aud-board-ok auditor '[{"action": "maintainer"}]' none ok ok 857
+r38_expect aud-board-ok 0 1 "Forwarding to Maintainer on health board #70" ""
+r38_run aud-board-fetch auditor '[{"action": "maintainer"}]' none fail ok 857
+r38_expect aud-board-fetch 1 0 "cannot resolve the health board (issue #857, fail closed)" "No health board resolved"
+r38_run aud-board-helper auditor '[{"action": "maintainer"}]' none ok fail 857
+r38_expect aud-board-helper 1 0 "health-board.sh failed; cannot resolve the health board (issue #857, fail closed)" "No health board resolved"
+r38_run aud-board-empty auditor '[{"action": "maintainer"}]' none empty ok 857
+r38_expect aud-board-empty 1 0 "health-board.sh is empty at trusted commit deadbeef" "No health board resolved"
+r38_run aud-mixed auditor '[{"action": "maintainer", "issue": 856}, {"action": "maintainer", "issue": 855}]' 855 ok ok 857
+r38_expect aud-mixed 1 1 "::error::Failed to forward the Auditor decision to #855" ""
+r38_run aud-malformed auditor 'not-json' none ok ok 857
+r38_expect aud-malformed 1 0 "Could not parse" ""
+
+r38_run cur-review curator '[{"action": "review", "pr": 855}]' none ok ok 857
+r38_expect cur-review 0 1 "Forwarding to Reviewer on PR #855 (/oc review)" ""
+grep -qF -- '--body /oc review' "$r38_dir/run-cur-review/calls" 2>/dev/null \
+  || r38_bad="${r38_bad} cur-review(body)"
+r38_run cur-review-401 curator '[{"action": "review", "pr": 855}]' all ok ok 857
+r38_expect cur-review-401 1 0 "::error::Failed to forward the Curator decision to PR #855 (owner PAT rejected?)" ""
+r38_run cur-absent curator '__absent__' none ok ok 857
+r38_expect cur-absent 0 0 "No decision file found" ""
+r38_run cur-maint curator '[{"action": "maintainer"}]' none ok ok 857
+r38_expect cur-maint 0 1 "Forwarding to Maintainer on trigger issue (/oc maintainer)" ""
+r38_run cur-maint-none curator '[{"action": "maintainer"}]' none ok ok null
+r38_expect cur-maint-none 1 0 "no target issue and no trigger issue" ""
+r38_run cur-mixed curator '[{"action": "review", "pr": 855}, {"action": "review", "pr": 856}]' 856 ok ok 857
+r38_expect cur-mixed 1 1 "::error::Failed to forward the Curator decision to PR #856" ""
+r38_run cur-malformed curator 'not-json' none ok ok 857
+r38_expect cur-malformed 1 0 "Could not parse" ""
+
+rm -rf "$r38_dir"
+case "$r38_bad" in
+  "")
+    check "R38" "the Auditor and Curator decision-forward steps deliver every handoff or fail the step: each post is guarded and annotated, the decision is processed without a pipeline subshell, an absent decision file stays a clean no-op, a failed or empty trusted board lookup fails instead of reporting 'no board', a malformed decision file fails closed, and a mixed batch stays failed after one target succeeds (structural pins plus the real extracted bodies executed against a mock gh across 401, success, absent, board-fetch, board-helper, board-empty, mixed, and malformed fixtures, with exit-removal, unwrapped-post, and swallowed-post mutants proving the pins load-bearing; issue #857)" "ok"
+    ;;
+  *)
+    check "R38" "decision-forward delivery can conclude green without delivering:${r38_bad} (issue #857: the Auditor and Curator forward steps must fail closed on a failed post or board lookup, process the decision outside a pipeline subshell, and keep an absent decision file a clean no-op)" "bad"
+    ;;
+esac
+
+summary="Silent-stall regression audit (R1-R38) on ${WF}: ${pass} passed, ${fail} failed."
 echo "$summary"
 
 if [ "$fail" -gt 0 ]; then
-  body="## Silent-stall regression audit FAILED (R1-R37)
+  body="## Silent-stall regression audit FAILED (R1-R38)
 
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep an absent decision file a clean no-op, and are pinned structurally plus executed against a mock gh across 401, success, absent-decision, board-fetch/helper/empty failure, mixed-target, and malformed-decision fixtures with mutation self-tests, issue #857)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then

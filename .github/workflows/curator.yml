@@ -399,36 +399,64 @@ jobs:
           echo "Decision file found. Contents:"
           cat /tmp/random-lab-decision.json
 
-          # Process both JSON array or single object
-          jq -c 'if type == "array" then .[] else . end' /tmp/random-lab-decision.json | while read -r item; do
-            action=$(echo "$item" | jq -r '.action // ""')
-            target_pr=$(echo "$item" | jq -r '.pr // ""')
-            target_issue=$(echo "$item" | jq -r '.issue // .target // ""')
+          # Issue #857: a decision file proves the agent decided, not that the
+          # decision was delivered. Process it in the current shell (no
+          # pipeline subshell), capture every post failure, and fail the step
+          # so the Maintainer's workflow_run failure trigger fires instead of
+          # losing the immediate handoff to a green no-op.
+          failed=0
+          if ! items=$(jq -c 'if type == "array" then .[] else . end' /tmp/random-lab-decision.json); then
+            echo "::error::Could not parse /tmp/random-lab-decision.json; the Curator decision was not delivered (issue #857, fail closed)."
+            exit 1
+          fi
+          while IFS= read -r item; do
+            [ -n "$item" ] || continue
+            action=$(printf '%s' "$item" | jq -r '.action // ""')
+            target_pr=$(printf '%s' "$item" | jq -r '.pr // ""')
+            target_issue=$(printf '%s' "$item" | jq -r '.issue // .target // ""')
 
             if [ "$action" = "review" ]; then
               target="${target_pr:-$target_issue}"
               if [ -n "$target" ] && [ "$target" != "null" ]; then
                 echo "Forwarding to Reviewer on PR #$target (/oc review)"
-                gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review" || echo "Failed to post comment on #$target"
+                if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review"; then
+                  echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"
+                  failed=1
+                fi
               else
-                echo "Warning: review action missing target PR number"
+                echo "::error::Curator review decision is missing a target PR number; nothing was forwarded (issue #857, fail closed)."
+                failed=1
               fi
             elif [ "$action" = "maintainer" ]; then
               target="${target_issue:-$target_pr}"
               if [ -n "$target" ] && [ "$target" != "null" ]; then
                 echo "Forwarding to Maintainer on issue #$target (/oc maintainer)"
-                gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer" || echo "Failed to post comment on #$target"
+                if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                  echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"
+                  failed=1
+                fi
               else
                 echo "Forwarding to Maintainer on trigger issue (/oc maintainer)"
                 trigger_issue="${{ github.event.issue.number }}"
                 if [ -n "$trigger_issue" ] && [ "$trigger_issue" != "null" ]; then
-                  gh issue comment "$trigger_issue" --repo "${{ github.repository }}" --body "/oc maintainer" || echo "Failed to post comment on #$trigger_issue"
+                  if ! gh issue comment "$trigger_issue" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                    echo "::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)"
+                    failed=1
+                  fi
+                else
+                  echo "::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed)."
+                  failed=1
                 fi
               fi
             else
               echo "Ignoring unsupported curator action: $action"
             fi
-          done
+          done <<< "$items"
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::One or more Curator decision handoffs failed; a green run here would hide the lost dispatch (issue #857)."
+          fi
+          exit "$failed"
 
       - name: Approve held CI runs on the PR
         continue-on-error: true

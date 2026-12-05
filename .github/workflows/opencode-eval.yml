@@ -50,7 +50,7 @@ jobs:
     # stream and burned the remainder silently. The evaluator is the lab's
     # heaviest verification arm (it compiles the deliverable and installs
     # runtime dependencies before the adversarial passes).
-    # Issue #873: the full infrastructure audit (R1-R37 with its mutation and
+    # Issue #873: the full infrastructure audit (R1-R38 with its mutation and
     # parser fixtures) then filled the 105-minute step budget exactly at the
     # wire: eval run 46840318374 on PR #872 timed out with no decision file,
     # and the replacement draw ran 105.1 minutes inside a 105.5-minute job and
