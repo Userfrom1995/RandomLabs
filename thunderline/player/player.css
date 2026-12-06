@@ -263,7 +263,7 @@ footer {
 
 footer a { color: var(--accent); }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .stems { grid-template-columns: 1fr; }
 }
 
