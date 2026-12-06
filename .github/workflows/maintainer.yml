@@ -1941,11 +1941,10 @@ jobs:
                       print(f"::error::Failed to post '{body}' on #{target}: {r.stderr.strip()}")
 
           if trigger_failed:
-              print("::error::One or more /oc trigger comments could not be posted (see errors above); failing loudly so the lost handoff pages triage instead of concluding green (issue #856)")
-              raise SystemExit(1)
-
+              print("::error::One or more /oc trigger comments could not be posted (see errors above); failing loudly so the run is red and the recurring schedule plus the Auditor survey surface the lost handoff (issue #856)")
           if sweep_failed:
-              print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the missing-run gap pages triage instead of silently blocking closure")
+              print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the run is red and the recurring schedule plus the Auditor survey surface the missing-run gap instead of silently blocking closure")
+          if trigger_failed or sweep_failed:
               raise SystemExit(1)
           PY
 

@@ -184,14 +184,16 @@
 # malformed-decision fixtures with mutation self-tests.
 # The R39 held-run approval guard (issue #856) pins the shared approve helper
 # so a 401 or CLI failure in a held-run query warns and returns nonzero
-# instead of printing a false empty sweep, the head poll falls back to the
-# repo-wide sweep, an owner-PAT preflight runs before any query, approve API
-# errors are logged, the bot-token notify still fires, and the Maintainer
-# trigger batch raises when any /oc comment post fails; the real helper is
-# executed against a mock gh across empty, 401, approve-failure,
-# approve-success, PR-head, PR-view-401, PR-gone, and preflight-failure
-# fixtures with stderr-hiding, rc-drop, return-drop, notify-drop, and
-# trigger-flag mutation self-tests.
+# instead of printing a false empty sweep, the head poll stops and falls back
+# to the repo-wide sweep after one failed query, an owner-PAT preflight runs
+# before any query, approve API errors are logged, the bot-token notify still
+# fires, and the Maintainer trigger batch prints both the trigger and sweep
+# errors before a single raise when any /oc comment post fails; the real
+# helper is executed against a mock gh across empty, 401, empty-stderr
+# failure, approve-failure, approve-success, PR-head, PR-head-silent-failure,
+# PR-view-401, PR-gone, and preflight-failure fixtures with stderr-hiding,
+# rc-drop, return-drop, notify-drop, trigger-flag, combined-raise, sweep-error,
+# and one-poll handoff mutation self-tests.
 # Wired into auditor.yml as the R1-R39 matrix.
 #
 # Usage: silent-stall-audit.sh <path-to-opencode.yml> [health-issue-number]
@@ -19137,10 +19139,10 @@ for d in decisions:
             trigger_failed = True
             print(f"::error::Failed to post '{body}' on #{target}: {r.stderr.strip()}")
 if trigger_failed:
-    print("::error::One or more /oc trigger comments could not be posted (see errors above); failing loudly so the lost handoff pages triage instead of concluding green (issue #856)")
-    raise SystemExit(1)
+    print("::error::One or more /oc trigger comments could not be posted (see errors above); failing loudly so the run is red and the recurring schedule plus the Auditor survey surface the lost handoff (issue #856)")
 if sweep_failed:
-    print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the missing-run gap pages triage instead of silently blocking closure")
+    print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the run is red and the recurring schedule plus the Auditor survey surface the missing-run gap instead of silently blocking closure")
+if trigger_failed or sweep_failed:
     raise SystemExit(1)
 PY
 R26FULL
@@ -24353,7 +24355,7 @@ EXPECTED_CONCURRENCY = {
 # A legitimate prompt or staging-step change updates the matching constant in
 # the same PR.
 EXPECTED_EVAL_PROMPT_SHA256 = "ed92d7133c210105834146c55e19ed53695ba301589db226f48fa6bc661e2a30"
-EXPECTED_TEST_PROMPT_SHA256 = "839c39c7fb6b563de1c25e6aad683cc8d42ad9ccc636feb83d4828643fd854dd"
+EXPECTED_TEST_PROMPT_SHA256 = "e52e11b5273a17bff7a188c85eaca899e8e37e274f68cd06d6d475a5b28f25fe"
 # Issue #713 review round 9: the Tester agent's with.prompt scalar is part of
 # the gate contract too (it carries the live-execution and decision-file
 # instructions). Pin it by SHA-256 instead of a substring check, so a workflow
@@ -44127,10 +44129,16 @@ esac
 # The shared helper now merges stderr, captures the query rc, warns and
 # returns nonzero (or falls back to the repo-wide sweep), runs an owner-PAT
 # auth preflight, and logs approve API errors. The Maintainer trigger batch
-# also fails loudly when a /oc comment post fails. Both live bodies are pinned
-# structurally with mutation self-tests and executed against a mock gh across
-# empty, 401, approve-failure, approve-success, PR-head, PR-view-401, PR-gone,
-# and preflight-failure fixtures.
+# also fails loudly when a /oc comment post fails, printing both the trigger
+# and sweep errors before a single raise so neither handoff loss is hidden.
+# Both live bodies are pinned structurally with mutation self-tests and
+# executed against a mock gh across empty, 401, empty-stderr failure,
+# approve-failure, approve-success, PR-head, PR-view-401, PR-gone, and
+# preflight-failure fixtures; the head poll is pinned to stop after one
+# failed query.
+if ! command -v python3 >/dev/null 2>&1; then
+  r39_bad="harness-missing-python3"
+else
 r39_bad=$(python3 -I - <<'R39PY'
 import json
 import os
@@ -44220,6 +44228,8 @@ def defects(body, maint):
         found.append("approve-error-not-captured")
     if 'echo "approve API error for run $1: $(one_line "$approve_error")"' not in body:
         found.append("approve-error-not-logged")
+    if "sed 's/%/%25/g'" not in body:
+        found.append("one-line-not-percent-escaped")
     if 'if [ -n "$APPROVE_NOTIFY_ISSUE" ]; then' not in body:
         found.append("notify-missing")
     if 'GH_TOKEN="$notify_token" gh api "repos/${REPO}/issues/${APPROVE_NOTIFY_ISSUE}/comments"' not in body:
@@ -44233,18 +44243,26 @@ def defects(body, maint):
     if not re.search(r"else:\n\s+trigger_failed = True\n\s+print\(f\"::error::Failed to post", maint):
         found.append("maintainer-no-trigger-set")
     trig = maint.find("if trigger_failed:")
+    sweep = maint.find("if sweep_failed:")
+    combined = maint.find("if trigger_failed or sweep_failed:")
     if trig < 0:
         found.append("maintainer-no-trigger-check")
+    if sweep < 0:
+        found.append("maintainer-no-sweep-check")
+    if combined < 0:
+        found.append("maintainer-no-combined-check")
     else:
-        sweep = maint.find("if sweep_failed:", trig + 1)
-        segment = maint[trig:sweep] if sweep > trig else maint[trig:]
+        if 0 <= trig and trig > combined:
+            found.append("maintainer-trigger-after-combined")
+        if 0 <= sweep and sweep > combined:
+            found.append("maintainer-sweep-after-combined")
+        segment = maint[trig:combined] if 0 <= trig < combined else ""
         if "One or more /oc trigger comments could not be posted" not in segment:
             found.append("maintainer-no-batch-error")
-        if "raise SystemExit(1)" not in segment:
-            found.append("maintainer-trigger-not-raised")
-    sweep = maint.find("if sweep_failed:")
-    if trig >= 0 and sweep >= 0 and trig > sweep:
-        found.append("maintainer-trigger-check-after-sweep")
+        if "Sweep dispatch or run-existence verification failed" not in segment:
+            found.append("maintainer-no-sweep-error")
+        if "raise SystemExit(1)" not in maint[combined:combined + 200]:
+            found.append("maintainer-combined-not-raised")
     return found
 
 
@@ -44252,10 +44270,10 @@ base_bad = defects(script, maintainer)
 bad.extend(base_bad)
 
 
-def mutant(name, text):
+def mutant(name, text, maint=None):
     if text is None:
         bad.append("mutant-anchor-missing:" + name)
-    elif not defects(text, maintainer):
+    elif not defects(text, maintainer if maint is None else maint):
         bad.append("mutant-not-caught:" + name)
 
 
@@ -44264,6 +44282,13 @@ def replace_once(name, old, new, source=script, count=1):
         bad.append("mutant-anchor-missing:" + name)
         return
     mutant(name, source.replace(old, new, count))
+
+
+def replace_maint_once(name, old, new, count=1):
+    if old not in maintainer:
+        bad.append("mutant-anchor-missing:" + name)
+        return
+    mutant(name, script, maintainer.replace(old, new, count))
 
 
 replace_once(
@@ -44306,14 +44331,27 @@ replace_once(
     "if approve_error=$(gh api --method POST",
     "if true; then",
 )
-if "trigger_failed = True" in maintainer:
-    mutant("maintainer-trigger-set-drop", maintainer.replace("trigger_failed = True", "pass", 1))
-else:
-    bad.append("mutant-anchor-missing:maintainer-trigger-set-drop")
-if "if trigger_failed:" in maintainer:
-    mutant("maintainer-trigger-check-drop", maintainer.replace("if trigger_failed:", "if False:", 1))
-else:
-    bad.append("mutant-anchor-missing:maintainer-trigger-check-drop")
+replace_once(
+    "one-line-percent-drop",
+    " | sed 's/%/%25/g'",
+    "",
+)
+replace_maint_once(
+    "maintainer-trigger-set-drop", "trigger_failed = True", "pass"
+)
+replace_maint_once(
+    "maintainer-trigger-check-drop", "if trigger_failed:", "if False:"
+)
+replace_maint_once(
+    "maintainer-combined-raise-drop",
+    "if trigger_failed or sweep_failed:",
+    "if False:",
+)
+replace_maint_once(
+    "maintainer-sweep-error-drop",
+    'print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the run is red and the recurring schedule plus the Auditor survey surface the missing-run gap instead of silently blocking closure")',
+    "pass",
+)
 
 tmp = tempfile.mkdtemp(prefix="r39-")
 try:
@@ -44350,6 +44388,8 @@ if args[:2] == ["pr", "view"]:
     mode = cfg.get("pr", "none")
     if mode == "fail401":
         fail("HTTP 401: Bad credentials (https://api.github.com/graphql)")
+    if mode == "fail-silent":
+        sys.exit(1)
     if mode == "gone":
         fail("GraphQL: Could not resolve to a PullRequest with the number of 856. (repository.pullRequest)")
     print(cfg.get("head", "deadbeef"))
@@ -44359,6 +44399,8 @@ if args[:2] == ["run", "list"]:
         mode = cfg.get("head_run", "empty")
         if mode == "fail401":
             fail("HTTP 401: Bad credentials (https://api.github.com/graphql)")
+        if mode == "fail-silent":
+            sys.exit(1)
         if mode == "held":
             print("42")
             sys.exit(0)
@@ -44367,6 +44409,10 @@ if args[:2] == ["run", "list"]:
     mode = cfg.get("repo_run", "empty")
     if mode == "fail401":
         fail("HTTP 401: Bad credentials (https://api.github.com/graphql)")
+    if mode == "fail-silent":
+        sys.exit(1)
+    if mode == "fail-percent":
+        fail("HTTP 401: 100% bad credentials")
     if mode == "held":
         print("42")
         sys.exit(0)
@@ -44454,6 +44500,25 @@ sys.exit(64)
                 if tokens != ["bot-token-fixture"]:
                     bad.append("%s:comment-token=%s" % (label, tokens))
 
+    def expect_once(label, output, needle):
+        count = output.count(needle)
+        if count != 1:
+            bad.append("%s:count=%s:%s" % (label, count, needle[:60]))
+
+    def count_calls(state, *needles):
+        path = os.path.join(state, "calls.log")
+        total = 0
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        argv = json.loads(line).get("argv", [])
+                    except ValueError:
+                        continue
+                    if all(needle in argv for needle in needles):
+                        total += 1
+        return total
+
     label, rc, output, state = run_case(
         "repo-empty", {"auth": "ok", "repo_run": "empty"}
     )
@@ -44483,6 +44548,36 @@ sys.exit(64)
             "::warning::held-run query failed (HTTP or CLI error, repo-wide sweep 1): HTTP 401: Bad credentials",
         ),
         absent=("No held runs remain",),
+        comments=1,
+    )
+
+    label, rc, output, state = run_case(
+        "repo-silent-fail", {"auth": "ok", "repo_run": "fail-silent"}, notify=856
+    )
+    expect(
+        label,
+        rc,
+        output,
+        state,
+        has=(
+            "::warning::held-run query failed (HTTP or CLI error, repo-wide sweep 1):",
+        ),
+        absent=("No held runs remain",),
+        comments=1,
+    )
+
+    label, rc, output, state = run_case(
+        "repo-percent", {"auth": "ok", "repo_run": "fail-percent"}, notify=856
+    )
+    expect(
+        label,
+        rc,
+        output,
+        state,
+        has=(
+            "::warning::held-run query failed (HTTP or CLI error, repo-wide sweep 1): HTTP 401: 100%25 bad credentials",
+        ),
+        absent=("No held runs remain", "100% bad"),
         comments=1,
     )
 
@@ -44535,6 +44630,9 @@ sys.exit(64)
         ),
         absent=("::warning::",),
     )
+    polls = count_calls(state, "run", "list", "--commit")
+    if polls != 1:
+        bad.append("%s:commit-poll-count=%s" % (label, polls))
 
     label, rc, output, state = run_case(
         "head-401",
@@ -44553,6 +44651,31 @@ sys.exit(64)
         ),
         absent=("No held runs on current head",),
     )
+    expect_once(label, output, "::warning::held-run query for PR #856")
+    polls = count_calls(state, "run", "list", "--commit")
+    if polls != 1:
+        bad.append("%s:commit-poll-count=%s" % (label, polls))
+
+    label, rc, output, state = run_case(
+        "head-silent-fail",
+        {"auth": "ok", "pr": "head", "head": "abc123", "head_run": "fail-silent", "repo_run": "empty"},
+        pr=856,
+    )
+    expect(
+        label,
+        rc,
+        output,
+        state,
+        has=(
+            "::warning::held-run query for PR #856 head abc123 failed (HTTP or CLI error, poll 1):",
+            "No held runs remain (repo-wide sweep 1)",
+        ),
+        absent=("No held runs on current head", "poll 2"),
+    )
+    expect_once(label, output, "::warning::held-run query for PR #856")
+    polls = count_calls(state, "run", "list", "--commit")
+    if polls != 1:
+        bad.append("%s:commit-poll-count=%s" % (label, polls))
 
     label, rc, output, state = run_case(
         "pr-view-401",
@@ -44571,6 +44694,31 @@ sys.exit(64)
         ),
         absent=("No held runs on current head",),
     )
+    expect_once(label, output, "::warning::PR head query failed")
+    views = count_calls(state, "pr", "view")
+    if views != 1:
+        bad.append("%s:pr-view-count=%s" % (label, views))
+
+    label, rc, output, state = run_case(
+        "pr-view-silent-fail",
+        {"auth": "ok", "pr": "fail-silent", "repo_run": "empty"},
+        pr=856,
+    )
+    expect(
+        label,
+        rc,
+        output,
+        state,
+        has=(
+            "::warning::PR head query failed (HTTP or CLI error, poll 1):",
+            "No held runs remain (repo-wide sweep 1)",
+        ),
+        absent=("No held runs on current head", "poll 2"),
+    )
+    expect_once(label, output, "::warning::PR head query failed")
+    views = count_calls(state, "pr", "view")
+    if views != 1:
+        bad.append("%s:pr-view-count=%s" % (label, views))
 
     label, rc, output, state = run_case(
         "pr-gone", {"auth": "ok", "pr": "gone", "repo_run": "empty"}, pr=856
@@ -44583,6 +44731,10 @@ sys.exit(64)
         has=("PR #856 gone (poll 1); moving to repo-wide sweep", "No held runs remain (repo-wide sweep 1)"),
         absent=("::warning::PR head query failed",),
     )
+    expect_once(label, output, "PR #856 gone (poll 1)")
+    views = count_calls(state, "pr", "view")
+    if views != 1:
+        bad.append("%s:pr-view-count=%s" % (label, views))
 
     label, rc, output, state = run_case(
         "preflight-fail", {"auth": "fail", "repo_run": "empty"}
@@ -44604,12 +44756,17 @@ finally:
 print(";".join(bad[:12]))
 R39PY
 )
+r39_rc=$?
+if [ "$r39_rc" -ne 0 ]; then
+  r39_bad="harness-exit-${r39_rc}${r39_bad:+;${r39_bad}}"
+fi
+fi
 case "$r39_bad" in
   "")
-    check "R39" "held-run approval fails closed and never reports a failed query as an empty sweep: the shared helper merges query stderr, captures and checks each query rc, warns and returns nonzero (or hands off to the repo-wide sweep from the head poll), prints the success line only after a genuinely empty query, runs an owner-PAT auth preflight, logs approve API errors, and notifies through the bot token on sweep failure; the Maintainer trigger batch sets a failure flag on any failed /oc comment post and raises after the loop; the live bodies are pinned with query-stderr, rc-drop, return-drop, preflight-drop, notify-drop, approve-capture-drop, and trigger-flag mutants plus a mock-gh fixture matrix across empty, 401, approve-failure, approve-success, head-empty, head-401, PR-view-401, PR-gone, and preflight-failure paths, asserting rc, exact annotations, success-line absence, and bot-token notification (issue #856)" "ok"
+    check "R39" "held-run approval fails closed and never reports a failed query as an empty sweep: the shared helper merges query stderr, captures and checks each query rc, percent-escapes annotation text, warns and returns nonzero (or hands off to the repo-wide sweep from the head poll, stopping the poll after one failed query), prints the success line only after a genuinely empty query, runs an owner-PAT auth preflight, logs approve API errors, and notifies through the bot token on sweep failure; the Maintainer trigger batch sets a failure flag on any failed /oc comment post, prints both the trigger and sweep errors before a single raise after the loop; the live bodies are pinned with query-stderr, rc-drop, return-drop, preflight-drop, notify-drop, approve-capture-drop, annotation-percent-escape, trigger-flag, combined-raise, and sweep-error mutants plus a mock-gh fixture matrix across empty, 401, empty-stderr failure, percent-bearing failure, approve-failure, approve-success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight-failure paths, asserting rc, exact annotations, one-poll handoff, success-line absence, and bot-token notification (issue #856)" "ok"
     ;;
   *)
-    check "R39" "held-run approval can still conclude green on a failed query or a lost trigger batch:${r39_bad} (issue #856: a 401 or CLI failure in the held-run query must warn and notify, never print 'No held runs remain'; approve failures must be logged; the Maintainer must fail loudly when any /oc trigger comment post fails)" "bad"
+    check "R39" "held-run approval can still conclude green on a failed query or a lost trigger batch:${r39_bad} (issue #856: a 401 or CLI failure in the held-run query must warn and notify, never print 'No held runs remain'; approve failures must be logged; the head poll must stop after one failed query; the Maintainer must print both batch errors and fail loudly when any /oc trigger comment post fails)" "bad"
     ;;
 esac
 
@@ -44622,7 +44779,7 @@ if [ "$fail" -gt 0 ]; then
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, warns and returns nonzero instead of printing a false empty sweep, hands off from the head poll to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch raises when any /oc comment post fails, with structural mutation controls and mock-gh fixtures, issue #856)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
