@@ -319,6 +319,13 @@ class PlayerStatic(unittest.TestCase):
         self.assertIn("@media (max-width: 480px)", css)
         self.assertIn("focus-visible", css)
         self.assertIn("grid-template-columns: 1fr", css)
+        stems = re.search(
+            r"@media \(max-width: (\d+)px\) \{\s*"
+            r"\.stems \{ grid-template-columns: 1fr; \}\s*\}", css)
+        self.assertIsNotNone(stems, "missing stems stacking breakpoint")
+        self.assertGreaterEqual(
+            int(stems.group(1)), 660,
+            "stems must stack before classic desktop scrollbars clip the row")
         for marker in STUB_MARKERS:
             self.assertNotIn(marker, css, "stub marker in player.css")
 
