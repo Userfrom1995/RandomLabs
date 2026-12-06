@@ -397,60 +397,109 @@ jobs:
           fi
 
           echo "Decision file found. Contents:"
-          cat /tmp/random-lab-decision.json
+          if ! cat /tmp/random-lab-decision.json; then
+            echo "::error::Could not read /tmp/random-lab-decision.json; the Curator decision was not delivered (issue #857, fail closed)."
+            exit 1
+          fi
 
           # Issue #857: a decision file proves the agent decided, not that the
           # decision was delivered. Process it in the current shell (no
           # pipeline subshell), capture every post failure, and fail the step
           # so the Maintainer's workflow_run failure trigger fires instead of
-          # losing the immediate handoff to a green no-op.
+          # losing the immediate handoff to a green no-op. The action and
+          # target contract is strict: an empty file, an unknown action, a
+          # non-numeric target (gh parses a leading "-" as a flag and exits
+          # green without posting), or a malformed item is a delivery
+          # failure, never a silent no-op.
           failed=0
+          if ! decision_type=$(jq -er 'type' /tmp/random-lab-decision.json 2>/dev/null); then
+            echo "::error::Could not parse /tmp/random-lab-decision.json; the Curator decision was not delivered (issue #857, fail closed)."
+            exit 1
+          fi
+          case "$decision_type" in
+            array|object) ;;
+            *)
+              printf '::error::Decision file is a JSON %q, not an object or array; the Curator decision was not delivered (issue #857, fail closed).\n' "$decision_type"
+              exit 1
+              ;;
+          esac
           if ! items=$(jq -c 'if type == "array" then .[] else . end' /tmp/random-lab-decision.json); then
             echo "::error::Could not parse /tmp/random-lab-decision.json; the Curator decision was not delivered (issue #857, fail closed)."
             exit 1
           fi
           while IFS= read -r item; do
             [ -n "$item" ] || continue
-            action=$(printf '%s' "$item" | jq -r '.action // ""')
-            target_pr=$(printf '%s' "$item" | jq -r '.pr // ""')
-            target_issue=$(printf '%s' "$item" | jq -r '.issue // .target // ""')
-
-            if [ "$action" = "review" ]; then
-              target="${target_pr:-$target_issue}"
-              if [ -n "$target" ] && [ "$target" != "null" ]; then
-                echo "Forwarding to Reviewer on PR #$target (/oc review)"
-                if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review"; then
-                  echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"
-                  failed=1
-                fi
-              else
-                echo "::error::Curator review decision is missing a target PR number; nothing was forwarded (issue #857, fail closed)."
-                failed=1
-              fi
-            elif [ "$action" = "maintainer" ]; then
-              target="${target_issue:-$target_pr}"
-              if [ -n "$target" ] && [ "$target" != "null" ]; then
-                echo "Forwarding to Maintainer on issue #$target (/oc maintainer)"
-                if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then
-                  echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"
-                  failed=1
-                fi
-              else
-                echo "Forwarding to Maintainer on trigger issue (/oc maintainer)"
-                trigger_issue="${{ github.event.issue.number }}"
-                if [ -n "$trigger_issue" ] && [ "$trigger_issue" != "null" ]; then
-                  if ! gh issue comment "$trigger_issue" --repo "${{ github.repository }}" --body "/oc maintainer"; then
-                    echo "::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)"
-                    failed=1
-                  fi
-                else
-                  echo "::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed)."
-                  failed=1
-                fi
-              fi
-            else
-              echo "Ignoring unsupported curator action: $action"
+            if ! action=$(printf '%s' "$item" | jq -er 'if type == "object" then (.action // "") else error("not an object") end' 2>/dev/null) \
+              || ! target_pr=$(printf '%s' "$item" | jq -er 'if type == "object" then (.pr // "") else error("not an object") end' 2>/dev/null) \
+              || ! target_issue=$(printf '%s' "$item" | jq -er 'if type == "object" then (.issue // .target // "") else error("not an object") end' 2>/dev/null); then
+              echo "::error::Malformed Curator decision item; its action or target could not be read (issue #857, fail closed)."
+              failed=1
+              continue
             fi
+
+            case "$action" in
+              review)
+                target="${target_pr:-$target_issue}"
+                case "$target" in
+                  ''|null)
+                    echo "::error::Curator review decision is missing a target PR number; nothing was forwarded (issue #857, fail closed)."
+                    failed=1
+                    ;;
+                  *[!0-9]*|0*)
+                    printf '::error::Curator review target %q is not a numeric PR number; nothing was forwarded (issue #857, fail closed).\n' "$target"
+                    failed=1
+                    ;;
+                  *)
+                    echo "Forwarding to Reviewer on PR #$target (/oc review)"
+                    if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review"; then
+                      echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"
+                      failed=1
+                    fi
+                    ;;
+                esac
+                ;;
+              maintainer)
+                target="${target_issue:-$target_pr}"
+                if [ -n "$target" ] && [ "$target" != "null" ]; then
+                  case "$target" in
+                    *[!0-9]*|0*)
+                      printf '::error::Curator maintainer target %q is not a numeric issue number; nothing was forwarded (issue #857, fail closed).\n' "$target"
+                      failed=1
+                      ;;
+                    *)
+                      echo "Forwarding to Maintainer on issue #$target (/oc maintainer)"
+                      if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                        echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"
+                        failed=1
+                      fi
+                      ;;
+                  esac
+                else
+                  echo "Forwarding to Maintainer on trigger issue (/oc maintainer)"
+                  trigger_issue="${{ github.event.issue.number }}"
+                  case "$trigger_issue" in
+                    ''|null)
+                      echo "::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed)."
+                      failed=1
+                      ;;
+                    *[!0-9]*|0*)
+                      printf '::error::Curator trigger issue %q is not a numeric issue number; nothing was forwarded (issue #857, fail closed).\n' "$trigger_issue"
+                      failed=1
+                      ;;
+                    *)
+                      if ! gh issue comment "$trigger_issue" --repo "${{ github.repository }}" --body "/oc maintainer"; then
+                        echo "::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)"
+                        failed=1
+                      fi
+                      ;;
+                  esac
+                fi
+                ;;
+              *)
+                printf '::error::Unsupported Curator decision action %q; nothing was forwarded (issue #857, fail closed).\n' "$action"
+                failed=1
+                ;;
+            esac
           done <<< "$items"
 
           if [ "$failed" -ne 0 ]; then

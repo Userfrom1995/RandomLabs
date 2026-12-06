@@ -92,7 +92,16 @@ concurrency:
 # PR head directly behind a same-repository check and a rewrite-only
 # opencode/ namespace guard, while the issue path keeps the strict
 # issue-number namespace refusal and filters its open-PR lookup to
-# same-repository PRs, issue #689).
+# same-repository PRs, issue #689). R30-R38 extend the same matrix: R30
+# guards evaluator verdict publication and the PAT merge gate binding
+# (issue #713), R31 guards agent bootstrap token scope plus staged-prompt and
+# plugin reachability (issues #713/#831), R32 guards open-PR selection on the
+# fix and review arms, R33 guards the run scalar size budget, R34 guards
+# quota-wall recovery, cross-arm heartbeat, and per-OS commit-scope
+# sanitization (issues #775/#836/#612), R35 guards the owner-PAT pager pin,
+# R36 guards owner-PAT isolation in the remaining utility workflows (issue
+# #742), R37 guards the universal lab-health board selector (issue #848), and
+# R38 guards decision-forward delivery fail-closed (issue #857).
 # =============================================================================
 
 jobs:
