@@ -462,7 +462,7 @@ Round 13 also
   job, produced no report, and the leftover wrong-nonce decision was discarded
   with no auto-retry), the evaluator agent step 150 under 180 (issue #873: eval
   run 46840318374 on #872 timed out with no decision file after the full
-  R1-R38 audit filled the old 105-minute cap exactly at the wire, and the
+  R1-R39 audit filled the old 105-minute cap exactly at the wire, and the
   replacement draw ran 105.1 minutes inside a 105.5-minute job), the tester
   agent step 90 under 120 (issue #812 review round 18: the Tester arm was the
   remaining agent cap outside R25's headroom contract), and the curator agent
@@ -2214,7 +2214,7 @@ docs/                          the lab's documentation site (docs/index.html)
 .github/agents/                prompt files + REGISTRY.md + decisions/ protocol
 .github/workflows/             the wiring above
 .github/actions/               the vendored opencode runner (composite action, issue #422) + the model fallback ladder (resolve-model.sh, model-ladder.txt, issue #591)
-.github/scripts/               shared CI scripts: universal lab-health board selector, schedule self-heal, silent-stall audit (R1-R38), phase thread target resolution, build push attribution, per-OS findings poster and tester commit-scope guard, review-comment and tester-verdict publication evidence, tester and eval marker publishers, CI approval sweep, PR recovery, trailer strip
+.github/scripts/               shared CI scripts: universal lab-health board selector, schedule self-heal, silent-stall audit (R1-R39), phase thread target resolution, build push attribution, per-OS findings poster and tester commit-scope guard, review-comment and tester-verdict publication evidence, tester and eval marker publishers, CI approval sweep, PR recovery, trailer strip
 maintainer/logs branch         STATE.md · personality.md · logs/YYYY-MM-DD.md · REGISTRY.md mirror
 ```
 
@@ -2609,6 +2609,30 @@ the shallow restore and forced refspec that must fail the same fixture.
   unknown/missing/non-string actions, 401, success, absent, empty-array,
   empty-file, malformed-item, board-fetch/helper/empty/none/selector,
   trusted-empty, first-fail, mixed, and exact posted-target fixtures.
+- Held-run approval fails closed (issue #856): the shared
+  `.github/scripts/approve-held-runs.sh` helper piped every held-run query
+  through `2>/dev/null` and treated empty stdout as "no held runs", so an
+  owner-PAT 401 or CLI error looked like a clean sweep, skipped the
+  bot-token manual-approval ping, and left runs held while the step
+  concluded green. The helper now merges stderr, captures and checks each
+  query rc, annotates the HTTP or CLI failure, returns nonzero from the
+  repo-wide sweep, and hands off from the head poll to the repo-wide sweep
+  instead of printing a false success; the success line prints only after a
+  genuinely empty query. A `gh auth status` owner-PAT preflight annotates
+  credential health before the first query, approve API errors are logged
+  with the run id, and phase 3 still posts the manual-approval ping as
+  `github-actions[bot]` through `APPROVE_BOT_TOKEN`. The Maintainer's
+  `Run /oc triggers as owner` handler now sets `trigger_failed` on any
+  failed `/oc` comment post and raises `SystemExit(1)` after the loop, so a
+  lost handoff pages triage instead of concluding green. R39 pins the
+  merged query stderr, rc branches, failure returns, success placement,
+  preflight, approve-error logging, notify token, and trigger-failure
+  raise, proves query-stderr hiding, rc-drop, return-drop, preflight-drop,
+  notify-drop, approve-capture-drop, and trigger-flag removal load-bearing
+  with mutants, then executes the real helper against a mock `gh` across
+  empty, 401, approve-failure, approve-success, head-empty, head-401,
+  PR-view-401, PR-gone, and preflight-failure fixtures asserting rc, exact
+  annotations, success-line absence, and bot-token notification.
 - The PAT merge sweep only merges a workflow-touching PR on a shape-anchored,
   head-bound tester verdict (issue #619): an unanchored substring match let a
   Maintainer decisions summary that merely quoted the tester marker while
