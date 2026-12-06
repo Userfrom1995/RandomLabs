@@ -2623,16 +2623,21 @@ the shallow restore and forced refspec that must fail the same fixture.
   with the run id, and phase 3 still posts the manual-approval ping as
   `github-actions[bot]` through `APPROVE_BOT_TOKEN`. The Maintainer's
   `Run /oc triggers as owner` handler now sets `trigger_failed` on any
-  failed `/oc` comment post and raises `SystemExit(1)` after the loop, so a
-  lost handoff pages triage instead of concluding green. R39 pins the
+  failed `/oc` comment post, prints the trigger and sweep errors
+  independently, and raises `SystemExit(1)` once after the loop, so a lost
+  handoff turns the run red and the recurring schedule plus the Auditor
+  survey surface it instead of concluding green. R39 pins the
   merged query stderr, rc branches, failure returns, success placement,
-  preflight, approve-error logging, notify token, and trigger-failure
-  raise, proves query-stderr hiding, rc-drop, return-drop, preflight-drop,
-  notify-drop, approve-capture-drop, and trigger-flag removal load-bearing
-  with mutants, then executes the real helper against a mock `gh` across
-  empty, 401, approve-failure, approve-success, head-empty, head-401,
-  PR-view-401, PR-gone, and preflight-failure fixtures asserting rc, exact
-  annotations, success-line absence, and bot-token notification.
+  preflight, approve-error logging, annotation percent-escaping, notify
+  token, and the combined trigger/sweep raise, proves query-stderr hiding,
+  rc-drop, return-drop, preflight-drop, notify-drop, approve-capture-drop,
+  escape-drop, trigger-flag, combined-raise, and sweep-error removal
+  load-bearing with mutants, then executes the real helper against a mock
+  `gh` across empty, 401, empty-stderr failure, percent-bearing failure,
+  approve-failure, approve-success, head-empty, head-401,
+  head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and
+  preflight-failure fixtures asserting rc, exact annotations, the
+  one-poll handoff, success-line absence, and bot-token notification.
 - The PAT merge sweep only merges a workflow-touching PR on a shape-anchored,
   head-bound tester verdict (issue #619): an unanchored substring match let a
   Maintainer decisions summary that merely quoted the tester marker while

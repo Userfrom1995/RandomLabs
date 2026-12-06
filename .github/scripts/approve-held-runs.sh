@@ -44,7 +44,7 @@ REPO="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 SERVER="${APPROVE_SERVER:-https://github.com}"
 
 one_line() {
-  printf '%s' "$1" | tr '\n\r' '  ' | cut -c1-500
+  printf '%s' "$1" | tr '\n\r' '  ' | cut -c1-500 | sed 's/%/%25/g'
 }
 
 owner_pat_preflight() {
