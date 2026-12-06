@@ -324,8 +324,8 @@ class PlayerStatic(unittest.TestCase):
             r"\.stems \{ grid-template-columns: 1fr; \}\s*\}", css)
         self.assertIsNotNone(stems, "missing stems stacking breakpoint")
         self.assertGreaterEqual(
-            int(stems.group(1)), 660,
-            "stems must stack before classic desktop scrollbars clip the row")
+            int(stems.group(1)), 768,
+            "stems must stack before the two-column rows overlap")
         for marker in STUB_MARKERS:
             self.assertNotIn(marker, css, "stub marker in player.css")
 
