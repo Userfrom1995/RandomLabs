@@ -43390,31 +43390,31 @@ python3 - .github/workflows/auditor.yml "$r37_dir/auditor-post-direct.yml" <<'R3
 import sys
 src, dst = sys.argv[1], sys.argv[2]
 text = open(src, encoding='utf-8').read()
-old = '''                health_issue=""
-                board_error=0
-                if [ -z "${TRUSTED_SHA:-}" ]; then
-                  echo "::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed)."
-                  board_error=1
-                else
-                  if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\
-                    "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}"); then
-                    echo "::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed)."
-                    helper=""
+old = '''                  health_issue=""
+                  board_error=0
+                  if [ -z "${TRUSTED_SHA:-}" ]; then
+                    echo "::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed)."
                     board_error=1
-                  fi
-                  if [ "$board_error" -eq 0 ] && [ -z "$helper" ]; then
-                    echo "::error::health-board.sh is empty at trusted commit ${TRUSTED_SHA}; cannot resolve the health board (issue #857, fail closed)."
-                    board_error=1
-                  fi
-                  if [ "$board_error" -eq 0 ]; then
-                    if ! health_issue=$(printf '%s' "$helper" | /bin/bash -p -s); then
-                      echo "::error::health-board.sh failed; cannot resolve the health board (issue #857, fail closed)."
-                      health_issue=""
+                  else
+                    if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\
+                      "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/health-board.sh?ref=${TRUSTED_SHA}"); then
+                      echo "::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed)."
+                      helper=""
                       board_error=1
                     fi
-                  fi
-                fi'''
-new = '                health_issue=$(bash .github/scripts/health-board.sh || true)'
+                    if [ "$board_error" -eq 0 ] && [ -z "$helper" ]; then
+                      echo "::error::health-board.sh is empty at trusted commit ${TRUSTED_SHA}; cannot resolve the health board (issue #857, fail closed)."
+                      board_error=1
+                    fi
+                    if [ "$board_error" -eq 0 ]; then
+                      if ! health_issue=$(printf '%s' "$helper" | /bin/bash -p -s); then
+                        echo "::error::health-board.sh failed; cannot resolve the health board (issue #857, fail closed)."
+                        health_issue=""
+                        board_error=1
+                      fi
+                    fi
+                  fi'''
+new = '                  health_issue=$(bash .github/scripts/health-board.sh || true)'
 if old not in text:
     raise SystemExit('anchor absent')
 open(dst, 'w', encoding='utf-8').write(text.replace(old, new, 1))
@@ -43636,15 +43636,19 @@ import os
 import sys
 
 root = sys.argv[1]
+FAILED = "failed=1"
+EXIT1 = "exit 1"
 REQUIRED = {
     "auditor": (
         "failed=0",
+        "if ! decision_type=$(jq -er 'type' /tmp/random-lab-decision.json 2>/dev/null); then",
         "if ! items=$(jq -c 'if type == \"array\" then .[] else . end' /tmp/random-lab-decision.json); then",
         "while IFS= read -r item; do",
         'done <<< "$items"',
         'exit "$failed"',
+        'if ! cat /tmp/random-lab-decision.json; then',
+        "if ! action=$(printf '%s' \"$item\" | jq -er 'if type == \"object\" then (.action // \"\") else error(\"not an object\") end' 2>/dev/null) \\",
         'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then',
-        'echo "::error::Failed to forward the Auditor decision to #$target (owner PAT rejected?)"',
         'if ! helper=$(gh api --hostname github.com -H "Accept: application/vnd.github.raw" \\',
         "echo \"::error::trusted default-branch commit is empty; cannot resolve the health board (issue #857, fail closed).\"",
         "echo \"::error::Failed to read health-board.sh from trusted commit ${TRUSTED_SHA} (owner PAT rejected or API failure?); cannot resolve the health board (issue #857, fail closed).\"",
@@ -43655,17 +43659,51 @@ REQUIRED = {
     ),
     "curator": (
         "failed=0",
+        "if ! decision_type=$(jq -er 'type' /tmp/random-lab-decision.json 2>/dev/null); then",
         "if ! items=$(jq -c 'if type == \"array\" then .[] else . end' /tmp/random-lab-decision.json); then",
         "while IFS= read -r item; do",
         'done <<< "$items"',
         'exit "$failed"',
+        'if ! cat /tmp/random-lab-decision.json; then',
+        "if ! action=$(printf '%s' \"$item\" | jq -er 'if type == \"object\" then (.action // \"\") else error(\"not an object\") end' 2>/dev/null) \\",
         'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc review"; then',
-        'echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"',
         'if ! gh issue comment "$target" --repo "${{ github.repository }}" --body "/oc maintainer"; then',
-        'echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"',
         "if ! gh issue comment \"$trigger_issue\" --repo \"${{ github.repository }}\" --body \"/oc maintainer\"; then",
+        'echo "::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)"',
+        'echo "::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)"',
         "echo \"::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)\"",
         'echo "::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed)."',
+        'trigger_issue="${{ github.event.issue.number }}"',
+    ),
+}
+# Every fail-closed branch must set its failure flag on the next executable
+# line: deleting that line is the exact regression that restores the #857
+# green loss, so each pair below is pinned by location, not only by text.
+BRANCHES = {
+    "auditor": (
+        ("echo \"::error::Could not read /tmp/random-lab-decision.json; the Auditor decision was not delivered (issue #857, fail closed).\"", EXIT1),
+        ("printf '::error::Decision file is a JSON %q, not an object or array; the Auditor decision was not delivered (issue #857, fail closed).\\n' \"$decision_type\"", EXIT1),
+        ("echo \"::error::Malformed Auditor decision item; its action or target could not be read (issue #857, fail closed).\"", FAILED),
+        ("printf '::error::Auditor decision target %q is not a numeric issue number; nothing was forwarded (issue #857, fail closed).\\n' \"$target\"", FAILED),
+        ("printf '::error::Unsupported Auditor decision action %q; nothing was forwarded (issue #857, fail closed).\\n' \"$action\"", FAILED),
+        ("echo \"::error::Failed to forward the Auditor decision to #$target (owner PAT rejected?)\"", FAILED),
+        ("echo \"::error::Failed to forward the Auditor decision to health board #$health_issue (owner PAT rejected?)\"", FAILED),
+        ('if [ "$board_error" -ne 0 ]; then', FAILED),
+        ("printf '::error::Health board selector %q is not a numeric issue number; cannot forward the Auditor decision (issue #857, fail closed).\\n' \"$health_issue\"", FAILED),
+    ),
+    "curator": (
+        ("echo \"::error::Could not read /tmp/random-lab-decision.json; the Curator decision was not delivered (issue #857, fail closed).\"", EXIT1),
+        ("printf '::error::Decision file is a JSON %q, not an object or array; the Curator decision was not delivered (issue #857, fail closed).\\n' \"$decision_type\"", EXIT1),
+        ("echo \"::error::Malformed Curator decision item; its action or target could not be read (issue #857, fail closed).\"", FAILED),
+        ("echo \"::error::Curator review decision is missing a target PR number; nothing was forwarded (issue #857, fail closed).\"", FAILED),
+        ("printf '::error::Curator review target %q is not a numeric PR number; nothing was forwarded (issue #857, fail closed).\\n' \"$target\"", FAILED),
+        ("echo \"::error::Failed to forward the Curator decision to PR #$target (owner PAT rejected?)\"", FAILED),
+        ("printf '::error::Curator maintainer target %q is not a numeric issue number; nothing was forwarded (issue #857, fail closed).\\n' \"$target\"", FAILED),
+        ("echo \"::error::Failed to forward the Curator decision to #$target (owner PAT rejected?)\"", FAILED),
+        ("echo \"::error::Curator maintainer decision has no target issue and no trigger issue; nothing was forwarded (issue #857, fail closed).\"", FAILED),
+        ("printf '::error::Curator trigger issue %q is not a numeric issue number; nothing was forwarded (issue #857, fail closed).\\n' \"$trigger_issue\"", FAILED),
+        ("echo \"::error::Failed to forward the Curator decision to trigger issue #$trigger_issue (owner PAT rejected?)\"", FAILED),
+        ("printf '::error::Unsupported Curator decision action %q; nothing was forwarded (issue #857, fail closed).\\n' \"$action\"", FAILED),
     ),
 }
 FORBIDDEN = (
@@ -43680,12 +43718,45 @@ def defects(body, kind):
     lines = [line.strip() for line in body.splitlines()]
     found = []
     for needle in REQUIRED[kind]:
-        if not any(line == needle for line in lines):
+        if needle not in lines:
             found.append("missing:" + needle)
     for needle in FORBIDDEN:
         if needle in body:
             found.append("forbidden:" + needle)
+    for anchor, successor in BRANCHES[kind]:
+        try:
+            index = lines.index(anchor)
+        except ValueError:
+            found.append("missing-branch:" + anchor)
+            continue
+        cursor = index + 1
+        while cursor < len(lines) and not lines[cursor]:
+            cursor += 1
+        if cursor >= len(lines) or lines[cursor] != successor:
+            found.append("branch-successor:" + anchor)
     return found
+
+
+def drop_successor(body, anchor, successor):
+    lines = body.splitlines()
+    out = []
+    index = 0
+    changed = False
+    while index < len(lines):
+        out.append(lines[index])
+        if not changed and lines[index].strip() == anchor:
+            cursor = index + 1
+            blanks = []
+            while cursor < len(lines) and not lines[cursor].strip():
+                blanks.append(lines[cursor])
+                cursor += 1
+            if cursor < len(lines) and lines[cursor].strip() == successor:
+                out.extend(blanks)
+                index = cursor + 1
+                changed = True
+                continue
+        index += 1
+    return "\n".join(out), changed
 
 
 bad = []
@@ -43697,18 +43768,44 @@ for kind in ("auditor", "curator"):
     body = open(path, encoding="utf-8").read()
     for defect in defects(body, kind):
         bad.append(kind + ":" + defect)
-    if kind == "auditor":
-        mutant = body.replace('exit "$failed"', "exit 0")
-        if not defects(mutant, kind):
-            bad.append("auditor:exit-mutant-not-caught")
-        mutant = body.replace(
-            'if ! gh issue comment "$target"',
-            'gh issue comment "$target"',
-            1,
-        )
-        if not defects(mutant, kind):
-            bad.append("auditor:unwrapped-post-mutant-not-caught")
-    else:
+    for anchor, successor in BRANCHES[kind]:
+        mutant, changed = drop_successor(body, anchor, successor)
+        if not changed:
+            bad.append(kind + ":branch-mutant-anchor-missing")
+        elif not defects(mutant, kind):
+            bad.append(kind + ":branch-successor-mutant-not-caught")
+    mutant = body.replace('exit "$failed"', "exit 0")
+    if not defects(mutant, kind):
+        bad.append(kind + ":exit-mutant-not-caught")
+    mutant = body.replace(
+        'if ! gh issue comment "$target"',
+        'gh issue comment "$target"',
+        1,
+    )
+    if not defects(mutant, kind):
+        bad.append(kind + ":unwrapped-post-mutant-not-caught")
+    mutant = body.replace(
+        'if ! cat /tmp/random-lab-decision.json; then',
+        "cat /tmp/random-lab-decision.json",
+        1,
+    )
+    if not defects(mutant, kind):
+        bad.append(kind + ":bare-cat-mutant-not-caught")
+    mutant = body.replace(
+        "if ! action=$(printf '%s' \"$item\"",
+        "action=$(printf '%s' \"$item\"",
+        1,
+    )
+    if not defects(mutant, kind):
+        bad.append(kind + ":bare-item-jq-mutant-not-caught")
+    mutant = body.replace(
+        "while IFS= read -r item; do",
+        "printf '%s\\n' \"$items\" | while IFS= read -r item; do",
+        1,
+    ).replace('done <<< "$items"', "done", 1)
+    if not defects(mutant, kind):
+        bad.append(kind + ":subshell-loop-mutant-not-caught")
+    if kind == "curator":
         mutant = body.replace(
             '--body "/oc review"; then',
             '--body "/oc review" || echo "Failed to post comment on #$target"; then',
@@ -43741,11 +43838,13 @@ if [ "${1:-}" = "api" ]; then
         empty) exit 0 ;;
         ok)
           printf '#!/usr/bin/env bash\n'
-          if [ "${R38_BOARD_HELPER:-ok}" = "fail" ]; then
-            printf 'echo "health-board: could not read open issues" >&2\nexit 1\n'
-          else
-            printf 'printf "%%s\\n" "%s"\n' "${R38_BOARD:-70}"
-          fi
+          case "${R38_BOARD_HELPER:-ok}" in
+            fail) printf 'echo "health-board: could not read open issues" >&2\nexit 1\n' ;;
+            none) printf 'exit 0\n' ;;
+            option) printf 'printf "%%s\\n" "--help"\n' ;;
+            nonnumeric) printf 'printf "%%s\\n" "seventy"\n' ;;
+            *) printf 'printf "%%s\\n" "%s"\n' "${R38_BOARD:-70}" ;;
+          esac
           exit 0 ;;
       esac ;;
   esac
@@ -43766,8 +43865,8 @@ R38GH
 chmod +x "$r38_dir/bin/gh"
 
 r38_run() {
-  local label="$1" kind="$2" decision="$3" post_fail="$4" board_fetch="$5" board_helper="$6" trigger="$7"
-  local run_dir="$r38_dir/run-$label" body="$r38_dir/$kind.sh" copy
+  local label="$1" kind="$2" decision="$3" post_fail="$4" board_fetch="$5" board_helper="$6" trigger="$7" trusted="${8:-deadbeef}"
+  local run_dir="$r38_dir/run-$label" body="$r38_dir/$kind.sh" copy run_sha
   rm -rf "$run_dir"
   mkdir -p "$run_dir"
   copy="$run_dir/$kind.sh"
@@ -43776,8 +43875,15 @@ r38_run() {
     -e 's|PATH=/usr/bin:/bin; export PATH|PATH="${R38_BIN}:/usr/bin:/bin"; export PATH|' \
     -e 's|/tmp/random-lab-decision.json|"${R38_DECISION}"|g' \
     "$body" > "$copy"
-  if [ "$decision" != "__absent__" ]; then
+  if [ "$decision" = "__empty__" ]; then
+    : > "$run_dir/decision.json"
+  elif [ "$decision" != "__absent__" ]; then
     printf '%s\n' "$decision" > "$run_dir/decision.json"
+  fi
+  if [ "$trusted" = "__empty__" ]; then
+    run_sha=""
+  else
+    run_sha="$trusted"
   fi
   : > "$run_dir/posts"
   : > "$run_dir/calls"
@@ -43787,7 +43893,7 @@ r38_run() {
       HOME="$run_dir" \
       PATH="$r38_dir/bin:/usr/bin:/bin" \
       GITHUB_REPOSITORY=owner/repo \
-      TRUSTED_SHA=deadbeef \
+      TRUSTED_SHA="$run_sha" \
       R38_BIN="$r38_dir/bin" \
       R38_DECISION="$run_dir/decision.json" \
       R38_LOG="$run_dir/calls" \
@@ -43796,7 +43902,7 @@ r38_run() {
       R38_BOARD_FETCH="${board_fetch:-ok}" \
       R38_BOARD_HELPER="${board_helper:-ok}" \
       R38_BOARD=70 \
-      bash "$copy"
+      bash --noprofile --norc -e -o pipefail "$copy"
   ) > "$run_dir/stdout" 2> "$run_dir/stderr"
   echo $? > "$run_dir/rc"
 }
@@ -43817,50 +43923,167 @@ r38_expect() {
   fi
 }
 
+r38_post_is() {
+  local label="$1" want="$2"
+  if ! grep -qxF -- "POST $want" "$r38_dir/run-$label/posts" 2>/dev/null; then
+    r38_bad="${r38_bad} ${label}(missing-post-${want})"
+  fi
+}
+
+r38_post_not() {
+  local label="$1" unwanted="$2"
+  if grep -qxF -- "POST $unwanted" "$r38_dir/run-$label/posts" 2>/dev/null; then
+    r38_bad="${r38_bad} ${label}(unexpected-post-${unwanted})"
+  fi
+}
+
+r38_no_post_call() {
+  local label="$1"
+  if grep -q -- '^issue comment ' "$r38_dir/run-$label/calls" 2>/dev/null; then
+    r38_bad="${r38_bad} ${label}(unexpected-post-call)"
+  fi
+}
+
 r38_run aud-ok auditor '[{"action": "maintainer", "issue": 856}]' none ok ok 857
 r38_expect aud-ok 0 1 "Forwarding to Maintainer on issue #856" ""
+r38_post_is aud-ok 856
+r38_run aud-object auditor '{"action": "maintainer", "issue": 856}' none ok ok 857
+r38_expect aud-object 0 1 "Forwarding to Maintainer on issue #856" ""
+r38_post_is aud-object 856
 r38_run aud-401 auditor '[{"action": "maintainer", "issue": 856}]' all ok ok 857
 r38_expect aud-401 1 0 "::error::Failed to forward the Auditor decision to #856 (owner PAT rejected?)" ""
 r38_expect aud-401 1 0 "HTTP 401: Bad credentials" ""
 r38_run aud-absent auditor '__absent__' none ok ok 857
 r38_expect aud-absent 0 0 "No decision file found" ""
+r38_run aud-empty-array auditor '[]' none ok ok 857
+r38_expect aud-empty-array 0 0 "Decision file found" "::error::"
+r38_no_post_call aud-empty-array
+r38_run aud-empty-file auditor '__empty__' none ok ok 857
+r38_expect aud-empty-file 1 0 "Could not parse" ""
+r38_no_post_call aud-empty-file
+r38_run aud-malformed auditor 'not-json' none ok ok 857
+r38_expect aud-malformed 1 0 "Could not parse" ""
+r38_run aud-item-malformed auditor '[42]' none ok ok 857
+r38_expect aud-item-malformed 1 0 "Malformed Auditor decision item" ""
+r38_no_post_call aud-item-malformed
+r38_run aud-action-missing auditor '[{"pr": 855}]' none ok ok 857
+r38_expect aud-action-missing 1 0 "Unsupported Auditor decision action" ""
+r38_no_post_call aud-action-missing
+r38_run aud-action-unknown auditor '[{"action": "reviwe", "pr": 855}]' none ok ok 857
+r38_expect aud-action-unknown 1 0 "Unsupported Auditor decision action" ""
+r38_no_post_call aud-action-unknown
+r38_run aud-action-nonstring auditor '[{"action": 123, "issue": 855}]' none ok ok 857
+r38_expect aud-action-nonstring 1 0 "Unsupported Auditor decision action" ""
+r38_no_post_call aud-action-nonstring
+r38_run aud-target-help auditor '[{"action": "maintainer", "issue": "--help"}]' none ok ok 857
+r38_expect aud-target-help 1 0 "not a numeric issue number" ""
+r38_no_post_call aud-target-help
+r38_run aud-target-h auditor '[{"action": "maintainer", "target": "-h"}]' none ok ok 857
+r38_expect aud-target-h 1 0 "not a numeric issue number" ""
+r38_no_post_call aud-target-h
+r38_run aud-target-zero auditor '[{"action": "maintainer", "issue": 0}]' none ok ok 857
+r38_expect aud-target-zero 1 0 "not a numeric issue number" ""
+r38_no_post_call aud-target-zero
 r38_run aud-board-ok auditor '[{"action": "maintainer"}]' none ok ok 857
 r38_expect aud-board-ok 0 1 "Forwarding to Maintainer on health board #70" ""
+r38_post_is aud-board-ok 70
+r38_run aud-board-post-401 auditor '[{"action": "maintainer"}]' 70 ok ok 857
+r38_expect aud-board-post-401 1 0 "::error::Failed to forward the Auditor decision to health board #70 (owner PAT rejected?)" ""
 r38_run aud-board-fetch auditor '[{"action": "maintainer"}]' none fail ok 857
 r38_expect aud-board-fetch 1 0 "cannot resolve the health board (issue #857, fail closed)" "No health board resolved"
 r38_run aud-board-helper auditor '[{"action": "maintainer"}]' none ok fail 857
 r38_expect aud-board-helper 1 0 "health-board.sh failed; cannot resolve the health board (issue #857, fail closed)" "No health board resolved"
 r38_run aud-board-empty auditor '[{"action": "maintainer"}]' none empty ok 857
 r38_expect aud-board-empty 1 0 "health-board.sh is empty at trusted commit deadbeef" "No health board resolved"
+r38_run aud-board-none auditor '[{"action": "maintainer"}]' none ok none 857
+r38_expect aud-board-none 0 0 "No health board resolved" "::error::"
+r38_no_post_call aud-board-none
+r38_run aud-board-numeric auditor '[{"action": "maintainer"}]' none ok nonnumeric 857
+r38_expect aud-board-numeric 1 0 "Health board selector" ""
+r38_no_post_call aud-board-numeric
+r38_run aud-board-option auditor '[{"action": "maintainer"}]' none ok option 857
+r38_expect aud-board-option 1 0 "Health board selector" ""
+r38_no_post_call aud-board-option
+r38_run aud-trusted-empty auditor '[{"action": "maintainer"}]' none ok ok 857 '__empty__'
+r38_expect aud-trusted-empty 1 0 "trusted default-branch commit is empty" "No health board resolved"
+r38_no_post_call aud-trusted-empty
 r38_run aud-mixed auditor '[{"action": "maintainer", "issue": 856}, {"action": "maintainer", "issue": 855}]' 855 ok ok 857
 r38_expect aud-mixed 1 1 "::error::Failed to forward the Auditor decision to #855" ""
-r38_run aud-malformed auditor 'not-json' none ok ok 857
-r38_expect aud-malformed 1 0 "Could not parse" ""
+r38_post_is aud-mixed 856
+r38_run aud-first-fail auditor '[{"action": "maintainer", "issue": 855}, {"action": "maintainer", "issue": 856}]' 855 ok ok 857
+r38_expect aud-first-fail 1 1 "Forwarding to Maintainer on issue #856" ""
+r38_post_is aud-first-fail 856
 
 r38_run cur-review curator '[{"action": "review", "pr": 855}]' none ok ok 857
 r38_expect cur-review 0 1 "Forwarding to Reviewer on PR #855 (/oc review)" ""
+r38_post_is cur-review 855
 grep -qF -- '--body /oc review' "$r38_dir/run-cur-review/calls" 2>/dev/null \
   || r38_bad="${r38_bad} cur-review(body)"
 r38_run cur-review-401 curator '[{"action": "review", "pr": 855}]' all ok ok 857
 r38_expect cur-review-401 1 0 "::error::Failed to forward the Curator decision to PR #855 (owner PAT rejected?)" ""
+r38_run cur-review-no-target curator '[{"action": "review"}]' none ok ok 857
+r38_expect cur-review-no-target 1 0 "missing a target PR number" ""
+r38_no_post_call cur-review-no-target
+r38_run cur-review-option curator '[{"action": "review", "pr": "--help"}]' none ok ok 857
+r38_expect cur-review-option 1 0 "not a numeric PR number" ""
+r38_no_post_call cur-review-option
+r38_run cur-review-zero curator '[{"action": "review", "pr": 0}]' none ok ok 857
+r38_expect cur-review-zero 1 0 "not a numeric PR number" ""
+r38_no_post_call cur-review-zero
 r38_run cur-absent curator '__absent__' none ok ok 857
 r38_expect cur-absent 0 0 "No decision file found" ""
+r38_run cur-empty-array curator '[]' none ok ok 857
+r38_expect cur-empty-array 0 0 "Decision file found" "::error::"
+r38_no_post_call cur-empty-array
+r38_run cur-empty-file curator '__empty__' none ok ok 857
+r38_expect cur-empty-file 1 0 "Could not parse" ""
+r38_run cur-malformed curator 'not-json' none ok ok 857
+r38_expect cur-malformed 1 0 "Could not parse" ""
+r38_run cur-item-malformed curator '[42]' none ok ok 857
+r38_expect cur-item-malformed 1 0 "Malformed Curator decision item" ""
+r38_no_post_call cur-item-malformed
+r38_run cur-action-missing curator '[{"pr": 855}]' none ok ok 857
+r38_expect cur-action-missing 1 0 "Unsupported Curator decision action" ""
+r38_no_post_call cur-action-missing
+r38_run cur-action-unknown curator '[{"action": "reviwe", "pr": 855}]' none ok ok 857
+r38_expect cur-action-unknown 1 0 "Unsupported Curator decision action" ""
+r38_no_post_call cur-action-unknown
+r38_run cur-action-nonstring curator '[{"action": 123, "pr": 855}]' none ok ok 857
+r38_expect cur-action-nonstring 1 0 "Unsupported Curator decision action" ""
+r38_no_post_call cur-action-nonstring
 r38_run cur-maint curator '[{"action": "maintainer"}]' none ok ok 857
 r38_expect cur-maint 0 1 "Forwarding to Maintainer on trigger issue (/oc maintainer)" ""
+r38_post_is cur-maint 857
+r38_run cur-maint-target curator '[{"action": "maintainer", "issue": 855}]' none ok ok 857
+r38_expect cur-maint-target 0 1 "Forwarding to Maintainer on issue #855" ""
+r38_post_is cur-maint-target 855
+r38_post_not cur-maint-target 857
+r38_run cur-maint-401 curator '[{"action": "maintainer", "issue": 855}]' all ok ok 857
+r38_expect cur-maint-401 1 0 "::error::Failed to forward the Curator decision to #855 (owner PAT rejected?)" ""
+r38_run cur-maint-option curator '[{"action": "maintainer", "issue": "--help"}]' none ok ok 857
+r38_expect cur-maint-option 1 0 "not a numeric issue number" ""
+r38_no_post_call cur-maint-option
+r38_run cur-trigger-401 curator '[{"action": "maintainer"}]' 857 ok ok 857
+r38_expect cur-trigger-401 1 0 "::error::Failed to forward the Curator decision to trigger issue #857 (owner PAT rejected?)" ""
+r38_run cur-trigger-option curator '[{"action": "maintainer"}]' none ok ok '--help'
+r38_expect cur-trigger-option 1 0 "Curator trigger issue" ""
+r38_no_post_call cur-trigger-option
 r38_run cur-maint-none curator '[{"action": "maintainer"}]' none ok ok null
 r38_expect cur-maint-none 1 0 "no target issue and no trigger issue" ""
 r38_run cur-mixed curator '[{"action": "review", "pr": 855}, {"action": "review", "pr": 856}]' 856 ok ok 857
 r38_expect cur-mixed 1 1 "::error::Failed to forward the Curator decision to PR #856" ""
-r38_run cur-malformed curator 'not-json' none ok ok 857
-r38_expect cur-malformed 1 0 "Could not parse" ""
+r38_post_is cur-mixed 855
+r38_run cur-first-fail curator '[{"action": "review", "pr": 855}, {"action": "review", "pr": 856}]' 855 ok ok 857
+r38_expect cur-first-fail 1 1 "Forwarding to Reviewer on PR #856" ""
+r38_post_is cur-first-fail 856
 
 rm -rf "$r38_dir"
 case "$r38_bad" in
   "")
-    check "R38" "the Auditor and Curator decision-forward steps deliver every handoff or fail the step: each post is guarded and annotated, the decision is processed without a pipeline subshell, an absent decision file stays a clean no-op, a failed or empty trusted board lookup fails instead of reporting 'no board', a malformed decision file fails closed, and a mixed batch stays failed after one target succeeds (structural pins plus the real extracted bodies executed against a mock gh across 401, success, absent, board-fetch, board-helper, board-empty, mixed, and malformed fixtures, with exit-removal, unwrapped-post, and swallowed-post mutants proving the pins load-bearing; issue #857)" "ok"
+    check "R38" "the Auditor and Curator decision-forward steps deliver every handoff or fail the step: each post is guarded and annotated, only a numeric target (never an option-like or zero argument that gh would parse as a flag) can reach a post, an unknown, missing, or non-string action fails closed, the decision is processed without a pipeline subshell, an absent decision file and an empty action array stay clean no-ops, a failed or empty trusted board lookup fails instead of reporting 'no board', a genuine no-board helper result is the documented no-op, a non-numeric board selector fails closed, an empty or malformed decision file fails closed, and a mixed or first-fails batch stays failed while the later target still posts (structural pins plus per-branch failed=1/exit removal, bare-cat, bare-jq, subshell-loop, exit-removal, unwrapped-post, and swallowed-post mutants, then both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and target-assertion fixtures; issue #857)" "ok"
     ;;
   *)
-    check "R38" "decision-forward delivery can conclude green without delivering:${r38_bad} (issue #857: the Auditor and Curator forward steps must fail closed on a failed post or board lookup, process the decision outside a pipeline subshell, and keep an absent decision file a clean no-op)" "bad"
+    check "R38" "decision-forward delivery can conclude green without delivering:${r38_bad} (issue #857: the Auditor and Curator forward steps must reject option-like or non-numeric targets, unknown actions, and malformed decisions, fail closed on a failed post or board lookup, process the decision outside a pipeline subshell, and keep only an absent decision file or empty action array a clean no-op)" "bad"
     ;;
 esac
 
@@ -43873,7 +44096,7 @@ if [ "$fail" -gt 0 ]; then
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep an absent decision file a clean no-op, and are pinned structurally plus executed against a mock gh across 401, success, absent-decision, board-fetch/helper/empty failure, mixed-target, and malformed-decision fixtures with mutation self-tests, issue #857)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then

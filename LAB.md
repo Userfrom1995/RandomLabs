@@ -2580,20 +2580,35 @@ the shallow restore and forced refspec that must fail the same fixture.
   Maintainer handoff was lost (run 43809323905, 2026-11-16), and the
   Auditor reported a failed trusted board lookup as "no board". Both steps
   now process the decision in the current shell (no `jq | while` subshell),
-  capture every post and board-lookup failure, print `::error::`
-  annotations, and `exit "$failed"` so the Maintainer's workflow_run
-  failure trigger fires. An absent decision file stays a clean no-op; a
-  malformed decision file, a failed or empty trusted board read, a failed
-  board helper, a maintainer action with no target and no trigger issue,
-  and any failed post fail closed, and a mixed batch stays failed after one
-  target succeeds. A failed post leaves gh's HTTP 401 in the step log and
+  validate the contract, capture every post and board-lookup failure,
+  print `::error::` annotations, and `exit "$failed"` so the Maintainer's
+  workflow_run failure trigger fires. Only a positive numeric issue/PR
+  number (digits with no leading zero) can reach a post, so an option-like
+  target that `gh` would parse as a flag (`--help`, `-h`) fails closed
+  instead of exiting green with nothing posted; only the workflow's known
+  actions are accepted (Auditor: `maintainer`; Curator: `review`,
+  `maintainer`), so a missing, unknown, or non-string action fails closed.
+  An empty or non-object/array decision file, a malformed item, a failed
+  or empty trusted board read, a failed board helper, a non-numeric board
+  selector, a curator maintainer action with no target and no trigger
+  issue, and any failed post fail closed. An absent decision file and an
+  empty action array stay clean no-ops, and a genuine no-board helper
+  result (trusted helper exit 0 with empty stdout) is the documented
+  Auditor no-op, not an error. A mixed or first-fails batch stays failed
+  after one target succeeds while every later valid item is still
+  delivered. A failed post leaves gh's HTTP 401 in the step log and
   annotates the target, so the credential diagnosis travels with the first
-  failure. R38 pins the guarded posts, the no-subshell loop, the board
-  fail-closed branches, and `exit "$failed"` as exact lines, then executes
-  both real extracted forward bodies against a mock `gh` across 401,
-  success, absent-decision, board-fetch/helper/empty failure,
-  mixed-target, and malformed-decision fixtures, with exit-removal,
-  unwrapped-post, and swallowed-post mutants proving the pins load-bearing.
+  failure. R38 pins the guarded posts, the strict action/target cases, the
+  no-subshell loop, the guarded decision read, the board fail-closed
+  branches, and `exit "$failed"` as exact lines, proves each fail-closed
+  branch load-bearing with per-branch `failed=1`/`exit 1` removal,
+  bare-cat, bare-jq, subshell-loop, exit-removal, unwrapped-post, and
+  swallowed-post mutants, then executes both real extracted forward bodies
+  under the production shell flags (`bash --noprofile --norc -e -o
+  pipefail`) against a mock `gh` across option-like and zero targets,
+  unknown/missing/non-string actions, 401, success, absent, empty-array,
+  empty-file, malformed-item, board-fetch/helper/empty/none/selector,
+  trusted-empty, first-fail, mixed, and exact posted-target fixtures.
 - The PAT merge sweep only merges a workflow-touching PR on a shape-anchored,
   head-bound tester verdict (issue #619): an unanchored substring match let a
   Maintainer decisions summary that merely quoted the tester marker while
