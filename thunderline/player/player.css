@@ -263,11 +263,14 @@ footer {
 
 footer a { color: var(--accent); }
 
+@media (max-width: 640px) {
+  .stems { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 480px) {
   h1 { font-size: 2rem; }
   .player { padding: 0.75rem; }
   .panes { grid-template-columns: 1fr; }
-  .stems { grid-template-columns: 1fr; }
   .transport-row { flex-wrap: wrap; }
   #seek { flex-basis: 100%; order: 3; }
   .play { flex: 1; }
