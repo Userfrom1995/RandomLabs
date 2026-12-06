@@ -37,6 +37,7 @@ PLAYER_JS = os.path.join(ROOT, "player", "player.js")
 PLAYER_CSS = os.path.join(ROOT, "player", "player.css")
 DRIVER = os.path.join(HERE, "cdp_selftest.mjs")
 OVERVIEW_DRIVER = os.path.join(HERE, "cdp_overview.mjs")
+LAYOUT_DRIVER = os.path.join(HERE, "cdp_layout.mjs")
 EXPORT_PREVIEW = os.path.join(ROOT, "tools", "export_preview.py")
 SUBPROCESS_TIMEOUT = 120
 BROWSER_TIMEOUT = 180
@@ -167,6 +168,36 @@ def drive_overview(page_url, width, height, dpr, mobile=False, selftest=True,
             timeout=BROWSER_TIMEOUT)
         if proc2.returncode != 0:
             raise AssertionError("overview driver failed: %s" %
+                                 proc2.stderr[-1000:])
+        return json.loads(proc2.stdout.strip().splitlines()[-1])
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def drive_layout(page_url, widths, scrollbar=0):
+    port = free_port()
+    profile = tempfile.mkdtemp(prefix="thunderline-chrome-")
+    proc = subprocess.Popen(
+        [chrome_binary(), "--headless=new", "--no-sandbox", "--disable-gpu",
+         "--mute-audio", "--autoplay-policy=no-user-gesture-required",
+         "--remote-debugging-port=%d" % port,
+         "--user-data-dir=%s" % profile, "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        if not wait_for_cdp(port):
+            raise AssertionError("chrome CDP never came up")
+        proc2 = subprocess.run(
+            ["node", LAYOUT_DRIVER, page_url, str(port),
+             ",".join(str(w) for w in widths), str(scrollbar)],
+            capture_output=True, text=True, cwd=REPO,
+            timeout=BROWSER_TIMEOUT)
+        if proc2.returncode != 0:
+            raise AssertionError("layout driver failed: %s" %
                                  proc2.stderr[-1000:])
         return json.loads(proc2.stdout.strip().splitlines()[-1])
     finally:
@@ -587,6 +618,79 @@ class OverviewRendering(unittest.TestCase):
                          verdict["ready"])
         self.assertIn("peaks computed", verdict["ready"]["detail"],
                       "selftest failure reason: %r" % verdict["ready"])
+
+
+class PlayerResponsiveLayout(unittest.TestCase):
+    """Rendered mixer fit across the stems stacking boundary."""
+
+    BOUNDARY = (320, 390, 480, 481, 640, 641, 660, 661, 700, 767,
+                768, 769, 800, 1024, 1440)
+
+    def drive(self, widths, scrollbar=0):
+        browser_available(self)
+        server, port = serve_tree(REPO)
+        try:
+            verdict = drive_layout(
+                "http://127.0.0.1:%d/thunderline/index.html?selftest=1"
+                % port, widths, scrollbar)
+        finally:
+            stop_server(server)
+        self.assertNotIn("error", verdict, "layout driver: %r" % verdict)
+        self.assertTrue(verdict["ready"]["ready"],
+                        "player never became ready: %r" % verdict["ready"])
+        self.assertEqual(verdict["ready"]["result"], "PASS",
+                         "selftest: %r" % verdict["ready"])
+        self.assertEqual(verdict["exceptions"], [], "page exceptions")
+        self.assertEqual(verdict["consoleErrors"], [], "console errors")
+        self.assertEqual(len(verdict["samples"]), len(widths),
+                         "layout samples: %r" % verdict["samples"])
+        return verdict["samples"]
+
+    def assert_fits(self, sample, scrollbar):
+        width = sample["innerWidth"]
+        self.assertEqual(sample["scrollbar"], scrollbar,
+                         "scrollbar width at %d px: %r" % (width, sample))
+        self.assertLessEqual(sample["scrollWidth"], sample["clientWidth"],
+                             "page overflows at %d px: %r" % (width, sample))
+        self.assertFalse(
+            sample["anyInternalOverflow"],
+            "row overflows itself at %d px: %r" % (width, sample))
+        self.assertFalse(
+            sample["anyKidOutsideStem"],
+            "control leaves its row at %d px: %r" % (width, sample))
+        self.assertFalse(
+            sample["anyOutsideFieldset"],
+            "control leaves the stems fieldset at %d px: %r" % (width, sample))
+        self.assertFalse(
+            sample["anyOutsidePlayer"],
+            "control leaves the player card at %d px: %r" % (width, sample))
+        self.assertEqual(sample["collisions"], [],
+                         "stem rows collide at %d px: %r" % (width, sample))
+
+    def test_stems_stack_through_768_and_fit_above(self):
+        for sample in self.drive(self.BOUNDARY, scrollbar=15):
+            self.assert_fits(sample, 15)
+            if sample["innerWidth"] <= 768:
+                self.assertEqual(
+                    sample["rowCount"], 4,
+                    "stems must stack at %d px: %r" %
+                    (sample["innerWidth"], sample))
+            else:
+                self.assertEqual(
+                    sample["rowCount"], 2,
+                    "stems should use two columns at %d px: %r" %
+                    (sample["innerWidth"], sample))
+
+    def test_stems_fit_with_wider_scrollbars(self):
+        for scrollbar in (17, 20, 25):
+            for sample in self.drive((769, 780, 800),
+                                     scrollbar=scrollbar):
+                self.assert_fits(sample, scrollbar)
+                self.assertEqual(
+                    sample["rowCount"], 2,
+                    "stems should use two columns at %d px with a %d px "
+                    "scrollbar: %r" %
+                    (sample["innerWidth"], scrollbar, sample))
 
 
 if __name__ == "__main__":
