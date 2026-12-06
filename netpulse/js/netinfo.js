@@ -28,7 +28,7 @@
         "Network Information is not exposed by this browser",
         "Firefox and Safari do not implement navigator.connection. " +
         "Netpulse shows this empty state instead of guessing a speed or type. " +
-        "Use the online indicator and active probes (later phases) for what this browser can actually observe.",
+        "Use the online indicator and the Quality tab probes for what this browser can actually observe.",
         "missing: Network Information API"
       ));
       var note = helpers.el("p", "np-sub",
