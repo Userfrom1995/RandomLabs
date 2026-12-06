@@ -1672,6 +1672,7 @@ jobs:
 
           posted = set()
           sweep_failed = False
+          trigger_failed = False
           # SELF-TRIAGE (issue #450): content created with GITHUB_TOKEN never
           # emits issues/pull_request opened events, so without a follow-up
           # nothing summons triage for the new item. Dispatch a
@@ -1936,7 +1937,12 @@ jobs:
                       posted.add(key)
                       print(f"posted '{body}' on #{target}")
                   else:
+                      trigger_failed = True
                       print(f"::error::Failed to post '{body}' on #{target}: {r.stderr.strip()}")
+
+          if trigger_failed:
+              print("::error::One or more /oc trigger comments could not be posted (see errors above); failing loudly so the lost handoff pages triage instead of concluding green (issue #856)")
+              raise SystemExit(1)
 
           if sweep_failed:
               print("::error::Sweep dispatch or run-existence verification failed (see errors above); failing loudly so the missing-run gap pages triage instead of silently blocking closure")
