@@ -1,5 +1,5 @@
 /* Umbra service worker: versioned offline-first shell, scope /umbra/. */
-const UMBRA_CACHE = 'umbra-v5';
+const UMBRA_CACHE = 'umbra-v6';
 
 const SHELL = [
   './',

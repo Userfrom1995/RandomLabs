@@ -89,10 +89,10 @@ describe('tester-m5: banner live region + slow-mo gate (static shell pins)', () 
 });
 
 describe('tester-m5: SW cache generation + evidence', () => {
-  it('service worker pins the current umbra-v5 cache with stale purge', () => {
+  it('service worker pins the current umbra-v6 cache with stale purge', () => {
     const sw = read('sw.js');
-    assert.ok(sw.includes('umbra-v5'), 'current cache tag present');
-    assert.ok(!sw.includes('umbra-v4'), 'no stale v4 tag');
+    assert.ok(sw.includes('umbra-v6'), 'current cache tag present');
+    assert.ok(!sw.includes('umbra-v5'), 'no stale v5 tag');
     assert.ok(sw.includes("startsWith('umbra-')"), 'purge-old-caches guard present');
   });
 });

@@ -1,6 +1,6 @@
 // Umbra M5: shell-integration regression tests (headless, node:test).
 // Covers the M5 product-hardening surface that stays import-safe in node:
-// muted config persistence, SW v5 shell list, tutorial graduation award
+// muted config persistence, SW v6 shell list, tutorial graduation award
 // shape. DOM wiring (screens, overlays, bench hook) is verified by the
 // headless-Chromium evidence pass, not here.
 import { describe, it } from "node:test";
@@ -52,9 +52,9 @@ describe("M5 muted config", () => {
 describe("M5 service worker shell", () => {
   const sw = readFileSync(join(root, "sw.js"), "utf8");
 
-  it("is versioned umbra-v5", () => {
-    assert.match(sw, /umbra-v5/);
-    assert.doesNotMatch(sw, /umbra-v4['"]/);
+  it("is versioned umbra-v6", () => {
+    assert.match(sw, /umbra-v6/);
+    assert.doesNotMatch(sw, /umbra-v5['"]/);
   });
 
   it("caches every M5 module", () => {

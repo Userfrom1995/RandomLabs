@@ -12,7 +12,7 @@ Full binding blueprint: [`ideas/2026-09-22-umbra-shadow-fight-webgpu-combat.md`]
   awards + career stats, trial claims, export/import, per-event SFX/haptics,
   adaptive music, flash/shake overlays (motion-gated), KO slow-mo clock,
   tutorial gate + 25-ember graduation, focus placement + Tab trap,
-  `?bench=N` G1/G2 hook, SW v5 registration.
+  `?bench=N` G1/G2 hook, SW v6 registration.
 - `src/poses.js`: rig + idle solver + `hashRig` golden hook; attack/state
   deltas and combat angles (idle solver pinned by golden hashes).
 - `src/rng.js`: mulberry32 (the sim's only RNG) + hash helpers.
