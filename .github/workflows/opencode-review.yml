@@ -526,12 +526,31 @@ jobs:
           # job token.
           # Issue #781 F4: a PR that closes between the guard and this step
           # must not receive a new verdict comment. Re-read the live state
-          # immediately before publishing and skip cleanly.
+          # immediately before publishing and skip only on a positive CLOSED
+          # or MERGED state (issue #860).
           live_pr="${{ steps.pr-info.outputs.pr_number }}"
-          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq '.state' 2>/dev/null || echo "")
-          if [ "$live_state" != "OPEN" ]; then
-            echo "::notice::Target PR #$live_pr is no longer OPEN (state='${live_state:-unknown}'); skipping reviewer report publication (issue #781)."
+          live_read_error=""
+          # Issue #860: probe with the bot token so an owner-PAT 401 can never
+          # masquerade as a closed PR, and capture the error separately so an
+          # unreadable state fails closed instead of skipping publication.
+          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq '.state' 2>&1) || live_read_error="$live_state"
+          if [ -n "$live_read_error" ]; then
+            echo "::error::Could not read the live state of PR #$live_pr with the bot token ($(printf '%s' "$live_read_error" | tr '\n\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to treat an unreadable state as closed (issue #860, fail closed)."
+            exit 1
+          fi
+          if [ "$live_state" = "CLOSED" ] || [ "$live_state" = "MERGED" ]; then
+            echo "::notice::Target PR #$live_pr is no longer OPEN (state='$live_state'); skipping reviewer report publication (issues #781, #860)."
             exit 0
+          fi
+          if [ "$live_state" != "OPEN" ]; then
+            echo "::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed (issue #860, fail closed)."
+            exit 1
+          fi
+          # Issue #856: diagnose a dead owner credential before the write so
+          # the first rejected call is an explicit preflight failure.
+          if ! auth_error=$(gh auth status 2>&1); then
+            echo "::error::Owner PAT preflight failed before reviewer report publication ($(printf '%s' "$auth_error" | tr '\n\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to publish without a working owner credential (issues #856, #860, fail closed)."
+            exit 1
           fi
           if [ ! -f /tmp/random-lab-decision.json ]; then
             echo "No decision file; the verify step below handles the crash."
@@ -649,15 +668,34 @@ jobs:
 
           # Issue #781 F4: a PR that closes while the reviewer runs must not
           # auto-retry, force-lab-route, or forward a verdict. Re-read the
-          # live state HERE (the guard's snapshot is the start of the run) and
-          # publish skip_forward so both downstream handoff steps stay
-          # skipped even if one of them would otherwise pass.
+          # live state HERE (the guard's snapshot is the start of the run),
+          # publish skip_forward only on a positive CLOSED or MERGED state,
+          # and fail closed on an unreadable state instead of treating it as
+          # closed (issue #860).
           live_pr="${{ steps.pr-info.outputs.pr_number }}"
-          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq '.state' 2>/dev/null || echo "")
-          if [ "$live_state" != "OPEN" ]; then
-            echo "::notice::Target PR #$live_pr is no longer OPEN (state='${live_state:-unknown}'); skipping the verdict forward and auto-retry (issue #781)."
+          live_read_error=""
+          # Issue #860: probe with the bot token so an owner-PAT 401 can never
+          # masquerade as a closed PR, and capture the error separately so an
+          # unreadable state fails closed instead of skipping the retry lane.
+          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq '.state' 2>&1) || live_read_error="$live_state"
+          if [ -n "$live_read_error" ]; then
+            echo "::error::Could not read the live state of PR #$live_pr with the bot token ($(printf '%s' "$live_read_error" | tr '\n\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to treat an unreadable state as closed or to skip the retry lane (issue #860, fail closed)."
+            exit 1
+          fi
+          if [ "$live_state" = "CLOSED" ] || [ "$live_state" = "MERGED" ]; then
+            echo "::notice::Target PR #$live_pr is no longer OPEN (state='$live_state'); skipping the verdict forward and auto-retry (issues #781, #860)."
             echo "skip_forward=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$live_state" != "OPEN" ]; then
+            echo "::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed or to skip the retry lane (issue #860, fail closed)."
+            exit 1
+          fi
+          # Issue #856: diagnose a dead owner credential before the evidence
+          # read and retry post so the first rejected call is explicit.
+          if ! auth_error=$(gh auth status 2>&1); then
+            echo "::error::Owner PAT preflight failed before verdict verification ($(printf '%s' "$auth_error" | tr '\n\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to auto-retry or forward without a working owner credential (issues #856, #860, fail closed)."
+            exit 1
           fi
 
           pr="${{ github.event.issue.number }}"
