@@ -56,8 +56,15 @@ const MIME = {
   ".wasm": "application/wasm",
 };
 
-function startServer(rootDir, cacheControl = "no-store") {
+function startServer(rootDir, cacheControl = "no-store", requestLog = null) {
   const server = http.createServer((req, res) => {
+    if (requestLog) {
+      requestLog.push({
+        url: req.url,
+        cacheControl: req.headers["cache-control"] || "",
+        pragma: req.headers.pragma || "",
+      });
+    }
     try {
       const url = new URL(req.url, "http://127.0.0.1");
       let rel = decodeURIComponent(url.pathname);
@@ -328,6 +335,11 @@ describe("tester issue882: shop backup row static contract", () => {
     assert.match(sw, /['"]\.\/theme\.css['"]/);
     assert.match(sw, /caches\.match\(request/);
     assert.match(sw, /new Request\(url,\s*\{\s*cache:\s*['"]reload['"]\s*\}\)/);
+    assert.match(
+      sw,
+      /cache\.addAll\(\s*SHELL\.map\(\(url\)\s*=>\s*new Request\(url,\s*\{\s*cache:\s*['"]reload['"]\s*\}\s*\)\)\s*\)/,
+      "every shell entry, not a single asset, must install with cache: reload",
+    );
   });
 });
 
@@ -468,6 +480,7 @@ describe("tester issue882: returning-user cache delivery", { skip: skipLive }, (
   let profileDir;
   let baseUrl;
   let cachedOldCss;
+  let requestLog;
 
   const launch = async () => {
     const debugPort = await freePort();
@@ -526,7 +539,8 @@ describe("tester issue882: returning-user cache delivery", { skip: skipLive }, (
     cpSync(join(root, "umbra"), join(deployRoot, "umbra"), { recursive: true });
     writeFileSync(join(deployRoot, "umbra", "theme.css"), preFixTheme());
     writeFileSync(join(deployRoot, "umbra", "sw.js"), preFixServiceWorker());
-    server = await startServer(deployRoot, "public, max-age=600");
+    requestLog = [];
+    server = await startServer(deployRoot, "public, max-age=600", requestLog);
     baseUrl = "http://127.0.0.1:" + server.address().port;
     profileDir = mkdtempSync(join(tmpdir(), "umbra-882-http-cache-profile-"));
     await launch();
@@ -551,6 +565,7 @@ describe("tester issue882: returning-user cache delivery", { skip: skipLive }, (
 
     writeFileSync(join(deployRoot, "umbra", "sw.js"), read("umbra/sw.js"));
     writeFileSync(join(deployRoot, "umbra", "theme.css"), read("umbra/theme.css"));
+    const logStart = requestLog.length;
 
     await launch();
     await openShop();
@@ -568,6 +583,16 @@ describe("tester issue882: returning-user cache delivery", { skip: skipLive }, (
     );
     assert.match(freshCss, /min\(220px, 100%\)/, "v6 cache kept the HTTP-cached pre-deploy stylesheet");
     assert.match(freshCss, /flex-wrap: wrap/, "v6 cache is missing the wrap fix");
+    assert.equal(freshCss, read("umbra/theme.css"), "v6 cache must hold the deployed stylesheet byte-for-byte");
+
+    const installThemeRequests = requestLog
+      .slice(logStart)
+      .filter((entry) => entry.url.includes("/umbra/theme.css"));
+    assert.ok(installThemeRequests.length >= 1, "v6 install did not fetch theme.css over the network");
+    assert.ok(
+      installThemeRequests.some((entry) => /no-cache/i.test(entry.cacheControl) || /no-cache/i.test(entry.pragma)),
+      "v6 install request did not bypass the HTTP cache: " + JSON.stringify(installThemeRequests),
+    );
 
     await openShop();
     await waitFor(
