@@ -11499,6 +11499,7 @@ elif [ -f "$REVIEW_WF" ]; then
       | sed -e 's/\${{ github\.event\.issue\.number }}/614/g' \
             -e 's/\${{ github\.repository_owner }}/mockowner/g' \
             -e 's/\${{ github\.repository }}/mockrepo/g' \
+            -e 's/\${{ github\.token }}/fixture-bot-token/g' \
             -e 's/\${{ steps\.pr-info\.outputs\.pr_number }}/614/g' \
             -e 's/\${{ steps\.pr-info\.outputs\.head_oid }}/614head/g' \
             -e 's/\${{ steps\.review\.outcome }}/\${R19P_OUTCOME}/g' \
@@ -11592,7 +11593,21 @@ case "$*" in
     printf '%s\n' "$*" >> "$R19P_POSTS"
     ;;
   *"pr view"*"--json state"*)
-    printf '%s\n' "${R19P_PR_STATE:-OPEN}"
+    # Issue #860: a failed state read must be distinguishable from a positive
+    # closed state. An explicitly empty R19P_PR_STATE stays empty.
+    if [ "${R19P_PR_VIEW_FAIL:-0}" = "1" ]; then
+      echo "mock gh: Bad credentials (HTTP 401)" >&2
+      exit 1
+    fi
+    printf '%s\n' "${R19P_PR_STATE-OPEN}"
+    ;;
+  *"auth status"*)
+    # Issue #856: the owner-PAT preflight is a separate observed call.
+    if [ "${R19P_AUTH_FAIL:-0}" = "1" ]; then
+      echo "mock gh: Bad credentials (HTTP 401)" >&2
+      exit 1
+    fi
+    echo "Logged in to github.com account mockowner (GH_TOKEN)"
     ;;
   *)
     echo "mock gh: unexpected call: $*" >&2
@@ -11635,7 +11650,7 @@ R19P_GH
             "$r19p_tmp/bin/gh" api "repos/mockrepo/issues/614/comments" -f body="/oc review (auto-retry 1)" > /dev/null 2>&1 || true
           grep -qF -- "/oc review (auto-retry 1)" "$r19p_tmp/posts" 2>/dev/null || r19_bad="${r19_bad} verify-behavioral(mock-probe-failed)"
           r19p_case() {
-            local name="$1" want_rc="$2" ev_rc="$3" outcome="$4" dec_before="$5" dec_after="$6" payload="$7" enum_fail="$8" want_post="$9" gate="${10}" want_re="${11:-}" post_fail="${12:-}" want_retry="${13:-0}" pr_state="${14:-OPEN}" want_skip="${15:-0}" head_fail="${16:-0}" head_date="${17:-2026-10-18T00:00:00Z}"
+            local name="$1" want_rc="$2" ev_rc="$3" outcome="$4" dec_before="$5" dec_after="$6" payload="$7" enum_fail="$8" want_post="$9" gate="${10}" want_re="${11:-}" post_fail="${12:-}" want_retry="${13:-0}" pr_state="${14-OPEN}" want_skip="${15:-0}" head_fail="${16:-0}" head_date="${17:-2026-10-18T00:00:00Z}" view_fail="${18:-0}" auth_fail="${19:-0}"
             : > "$r19p_tmp/posts"
             : > "$r19p_tmp/run/github_output"
             if [ "$dec_before" = "1" ]; then
@@ -11655,6 +11670,7 @@ R19P_GH
                 AGENT_GATE="$gate" R19P_OUTCOME="$outcome" R19P_DECISION="$r19p_tmp/decision.json" \
                 R19P_EVIDENCE_RC="$ev_rc" R19P_PAYLOAD="$payload" R19P_ENUM_FAIL="$enum_fail" R19P_POSTS="$r19p_tmp/posts" \
                 R19P_POST_FAIL="$post_fail" R19P_PR_STATE="$pr_state" \
+                R19P_PR_VIEW_FAIL="$view_fail" R19P_AUTH_FAIL="$auth_fail" \
                 R19P_HEAD_FAIL="$head_fail" R19P_HEAD_DATE="$head_date" \
                 R19P_SHA="$r19p_sha" R19P_STUB="$r19p_tmp/evidence-stub.sh" R19P_POISONED="$r19p_repo/.github/scripts/review-comment-published.sh" \
                 "$r19p_bash_bin" -e "$r19p_block"
@@ -11736,6 +11752,14 @@ R19P_GH
           # on a closed PR (a present published verdict would exit through the
           # normal verdict gate and mask a deleted exit).
           r19p_case mid-run-close 0 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "no longer OPEN" "" 0 MERGED 1
+          r19p_case mid-run-close-closed 0 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "no longer OPEN" "" 0 CLOSED 1
+          # Issue #860: an unreadable live state (owner-PAT 401 or an empty
+          # read) must fail the verify step, never take the closed clean skip,
+          # and never post a retry or set skip_forward. The bot-token probe
+          # isolates the owner-PAT preflight as a separate, fatal check.
+          r19p_case mid-run-unreadable-401 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Could not read" "" 0 OPEN 0 0 2026-10-18T00:00:00Z 1
+          r19p_case mid-run-unreadable-empty 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Unexpected live state" "" 0 "" 0 0 2026-10-18T00:00:00Z 0
+          r19p_case owner-pat-auth-failure 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Owner PAT preflight failed" "" 0 OPEN 0 0 2026-10-18T00:00:00Z 0 1
         fi
       fi
     fi
@@ -11751,7 +11775,7 @@ else
   r19_bad="${r19_bad} reviewer.md(missing)"
 fi
 if [ -z "$r19_bad" ]; then
-  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a report containing a command trigger or the eval merge marker in any line, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1) (issues #616, #637)" "ok"
+  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a report containing a command trigger or the eval merge marker in any line, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1); issue #860 extends the behavioral matrix with a bot-token state read: the verify block fails closed on an owner-PAT 401 and on an explicitly empty state without posting a retry or setting skip_forward, still takes the clean skip only on a positive CLOSED or MERGED state, and fails the owner-PAT preflight with no retry or forward when the credential is dead (issues #616, #637, #860)" "ok"
 else
   check "R19" "review-comment publication-evidence guard missing:${r19_bad} (issues #616/#637: an unread verdict can be forwarded, or a lost success+unpublished verdict can skip the bounded auto-retry)" "bad"
 fi
@@ -33574,17 +33598,31 @@ REVIEW_OPEN_OR_NON_PR_IF = (
 )
 REVIEW_GUARD_PR_BINDING = 'pr="${{ steps.pr-info.outputs.pr_number }}"'
 REVIEW_LIVE_QUERY = (
-    'live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}"'
-    " --json state --jq '.state' 2>/dev/null || echo \"\")"
+    'live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr"'
+    " --repo \"${{ github.repository }}\" --json state --jq '.state' 2>&1)"
+    ' || live_read_error="$live_state"'
 )
-REVIEW_LIVE_CLOSE_CHECK = 'if [ "$live_state" != "OPEN" ]; then'
 REVIEW_LIVE_PR_BINDING = 'live_pr="${{ steps.pr-info.outputs.pr_number }}"'
+REVIEW_LIVE_READ_ERROR_INIT = 'live_read_error=""'
+REVIEW_LIVE_READ_CHECK = 'if [ -n "$live_read_error" ]; then'
+# Issue #860: only a positive CLOSED or MERGED state may take the clean-skip
+# path; an unreadable or unexpected state must fail the step.
+REVIEW_LIVE_CLOSE_CHECK = 'if [ "$live_state" = "CLOSED" ] || [ "$live_state" = "MERGED" ]; then'
+REVIEW_LIVE_UNREADABLE_CHECK = 'if [ "$live_state" != "OPEN" ]; then'
 # Issue #781 review round 3 B2: the close block is pinned as an exact ordered
 # sequence per body (publisher without skip_forward, verify with it), so the
 # tested notice line must match the shipped one word for word.
 REVIEW_LIVE_NOTICE = {
-    False: "echo \"::notice::Target PR #$live_pr is no longer OPEN (state='${live_state:-unknown}'); skipping reviewer report publication (issue #781).\"",
-    True: "echo \"::notice::Target PR #$live_pr is no longer OPEN (state='${live_state:-unknown}'); skipping the verdict forward and auto-retry (issue #781).\"",
+    False: "echo \"::notice::Target PR #$live_pr is no longer OPEN (state='$live_state'); skipping reviewer report publication (issues #781, #860).\"",
+    True: "echo \"::notice::Target PR #$live_pr is no longer OPEN (state='$live_state'); skipping the verdict forward and auto-retry (issues #781, #860).\"",
+}
+REVIEW_LIVE_READ_ERROR = {
+    False: "echo \"::error::Could not read the live state of PR #$live_pr with the bot token ($(printf '%s' \"$live_read_error\" | tr '\\n\\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to treat an unreadable state as closed (issue #860, fail closed).\"",
+    True: "echo \"::error::Could not read the live state of PR #$live_pr with the bot token ($(printf '%s' \"$live_read_error\" | tr '\\n\\r' '  ' | cut -c1-300 | sed 's/%/%25/g')); refusing to treat an unreadable state as closed or to skip the retry lane (issue #860, fail closed).\"",
+}
+REVIEW_LIVE_UNREADABLE_ERROR = {
+    False: "echo \"::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed (issue #860, fail closed).\"",
+    True: "echo \"::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed or to skip the retry lane (issue #860, fail closed).\"",
 }
 # Issue #781 B3: the linked-issue producer must come from an open-PR query
 # filtered to this issue's opencode/issue<N>-* branch. The old F1 regression
@@ -33647,10 +33685,23 @@ REVIEW_PUBLISH_BODY = (
     'trap \'rm -rf "$gh_cfg"\' EXIT',
     'unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true',
     'live_pr="${{ steps.pr-info.outputs.pr_number }}"',
-    'live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")',
-    'if [ "$live_state" != "OPEN" ]; then',
-    'echo "::notice::Target PR #$live_pr is no longer OPEN (state=\'${live_state:-unknown}\'); skipping reviewer report publication (issue #781)."',
+    'live_read_error=""',
+    'live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"',
+    'if [ -n "$live_read_error" ]; then',
+    'echo "::error::Could not read the live state of PR #$live_pr with the bot token ($(printf \'%s\' "$live_read_error" | tr \'\\n\\r\' \'  \' | cut -c1-300 | sed \'s/%/%25/g\')); refusing to treat an unreadable state as closed (issue #860, fail closed)."',
+    'exit 1',
+    'fi',
+    'if [ "$live_state" = "CLOSED" ] || [ "$live_state" = "MERGED" ]; then',
+    'echo "::notice::Target PR #$live_pr is no longer OPEN (state=\'$live_state\'); skipping reviewer report publication (issues #781, #860)."',
     'exit 0',
+    'fi',
+    'if [ "$live_state" != "OPEN" ]; then',
+    'echo "::error::Unexpected live state for PR #$live_pr (state=\'${live_state:-empty}\'); refusing to treat it as closed (issue #860, fail closed)."',
+    'exit 1',
+    'fi',
+    'if ! auth_error=$(gh auth status 2>&1); then',
+    'echo "::error::Owner PAT preflight failed before reviewer report publication ($(printf \'%s\' "$auth_error" | tr \'\\n\\r\' \'  \' | cut -c1-300 | sed \'s/%/%25/g\')); refusing to publish without a working owner credential (issues #856, #860, fail closed)."',
+    'exit 1',
     'fi',
     'if [ ! -f /tmp/random-lab-decision.json ]; then',
     'echo "No decision file; the verify step below handles the crash."',
@@ -33692,11 +33743,24 @@ REVIEW_VERIFY_BODY = (
     'exit 0',
     'fi',
     'live_pr="${{ steps.pr-info.outputs.pr_number }}"',
-    'live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")',
-    'if [ "$live_state" != "OPEN" ]; then',
-    'echo "::notice::Target PR #$live_pr is no longer OPEN (state=\'${live_state:-unknown}\'); skipping the verdict forward and auto-retry (issue #781)."',
+    'live_read_error=""',
+    'live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"',
+    'if [ -n "$live_read_error" ]; then',
+    'echo "::error::Could not read the live state of PR #$live_pr with the bot token ($(printf \'%s\' "$live_read_error" | tr \'\\n\\r\' \'  \' | cut -c1-300 | sed \'s/%/%25/g\')); refusing to treat an unreadable state as closed or to skip the retry lane (issue #860, fail closed)."',
+    'exit 1',
+    'fi',
+    'if [ "$live_state" = "CLOSED" ] || [ "$live_state" = "MERGED" ]; then',
+    'echo "::notice::Target PR #$live_pr is no longer OPEN (state=\'$live_state\'); skipping the verdict forward and auto-retry (issues #781, #860)."',
     'echo "skip_forward=true" >> "$GITHUB_OUTPUT"',
     'exit 0',
+    'fi',
+    'if [ "$live_state" != "OPEN" ]; then',
+    'echo "::error::Unexpected live state for PR #$live_pr (state=\'${live_state:-empty}\'); refusing to treat it as closed or to skip the retry lane (issue #860, fail closed)."',
+    'exit 1',
+    'fi',
+    'if ! auth_error=$(gh auth status 2>&1); then',
+    'echo "::error::Owner PAT preflight failed before verdict verification ($(printf \'%s\' "$auth_error" | tr \'\\n\\r\' \'  \' | cut -c1-300 | sed \'s/%/%25/g\')); refusing to auto-retry or forward without a working owner credential (issues #856, #860, fail closed)."',
+    'exit 1',
     'fi',
     'pr="${{ github.event.issue.number }}"',
     'outcome="${{ steps.review.outcome }}"',
@@ -33779,6 +33843,7 @@ REVIEW_VERIFY_BODY = (
     'echo "::error::Reviewer step reported success but wrote no decision file (silent no-op); failing loudly instead of exiting green."',
     'exit 1',
 )
+
 # Issue #781 M2: the PR-head bookkeeping steps must honor the guard too.
 
 # Issue #781 review round 3 (adversarial pass): the fix guard/verify, the
@@ -34127,6 +34192,15 @@ PEROS_LIVE_STATE_QUERY = (
 
 MOCK_GH = """#!/usr/bin/env bash
 set -u
+if [ "${1:-}" = "auth" ] && [ "${2:-}" = "status" ]; then
+  # Issue #856: the owner-PAT preflight must be independently observable.
+  if [ "${MOCK_AUTH_FAIL:-}" = "1" ]; then
+    echo "mock gh: Bad credentials (HTTP 401)" >&2
+    exit 1
+  fi
+  echo "Logged in to github.com account mockowner (GH_TOKEN)"
+  exit 0
+fi
 if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
   # Issue #781 review F1: token-for-token state-query contract. A guard that
   # asks about the event issue instead of the resolved PR is a wrong-target
@@ -34157,8 +34231,25 @@ if [ "${1:-}" = "pr" ] && [ "${2:-}" = "view" ]; then
   exit 0
 fi
 if [ "${1:-}" = "api" ]; then
-  url="${2:-}"
+  # The publisher fetch passes global flags (--hostname, -H) before the URL,
+  # so locate the URL by shape instead of assuming it is the second token.
+  url=""
+  for arg in "$@"; do
+    case "$arg" in
+      repos/*) url="$arg"; break ;;
+    esac
+  done
   case "$url" in
+    *"/contents/.github/scripts/publish-agent-report.sh"*)
+      # Issue #860: the publisher body fetches the trusted poster from the
+      # workflow commit; serve the sandbox stub so its invocation is visible.
+      if [ "${MOCK_PUBLISHER_FETCH_FAIL:-}" = "1" ]; then
+        echo "mock gh: injected publisher fetch failure" >&2
+        exit 1
+      fi
+      cat "${MOCK_PUBLISHER_STUB:?}"
+      exit 0
+      ;;
     *"/commits/"*)
       # Issue #803: the retry budget is head-scoped. The verify body reads the
       # head commit's committer date; a failure fixture must leave scope_since
@@ -34373,6 +34464,9 @@ def expand(body, issue="781", pr_number="781", allow_pr_info=True):
         ("${{ github.repository_owner }}", "RandomLabs"),
         ("${{ github.repository }}", PEROS_REPO),
         ("${{ github.event.issue.pull_request.html_url }}", PEROS_PR_URL),
+        # Issue #860: the review state probes run under the bot token even
+        # inside the owner-PAT steps; the sandbox supplies a fixture value.
+        ("${{ github.token }}", "fixture-bot-token"),
     )
     for old, new in replacements:
         # Issue #781 M3: the fix job has no pr-info step, so substituting a
@@ -34950,6 +35044,122 @@ def behavioral_review_guard(doc, problems):
         shutil.rmtree(root, ignore_errors=True)
 
 
+def behavioral_review_publish(doc, problems):
+    # Issue #860: execute the real publisher body. The state probe runs with
+    # the bot token, so an owner-PAT 401 must not be mistaken for a closed PR
+    # and an unreadable state must fail the step without invoking the poster.
+    # A positive CLOSED or MERGED state stays a clean skip, and OPEN proceeds
+    # to the owner-PAT preflight and the trusted publisher invocation.
+    steps = steps_in(doc, "review")
+    publish = exactly_one(steps, REVIEW_PUBLISH, "review-publish", problems)
+    if publish is None:
+        return
+    try:
+        root, mock_dir = make_sandbox()
+    except OSError:
+        problems.append("review-publish-sandbox-unavailable")
+        return
+    try:
+        stub = os.path.join(root, "publisher-stub.sh")
+        with open(stub, "w") as handle:
+            handle.write(
+                "#!/usr/bin/env bash\n"
+                "printf 'publisher:%s|%s|%s\\n' \"${1:-}\" \"${2:-}\" \"${3:-}\""
+                " >> \"${MOCK_BODY_LOG:?}\"\n"
+                "exit \"${MOCK_PUBLISH_RC:-0}\"\n"
+            )
+        os.chmod(stub, 0o755)
+        decision = os.path.join(root, "decision.json")
+        report = os.path.join(root, "report.md")
+        body = expand(run_of(publish), pr_number="781")
+        body = body.replace(
+            "PATH=/usr/bin:/bin; export PATH",
+            "PATH=%s:/usr/bin:/bin; export PATH" % mock_dir,
+        )
+        body = body.replace("/tmp/random-lab-decision.json", decision)
+        body = body.replace("/tmp/random-lab-report.md", report)
+        if "${{" in body:
+            problems.append("review-publish(unexpanded-expression)")
+            return
+        scenarios = (
+            # name, state, view_fail, auth_fail, decision, report_file,
+            # publish_rc, want_rc, want_publish, want_re
+            ("open", "OPEN", False, False, True, True, 0, 0, True, None),
+            ("closed", "CLOSED", False, False, False, False, 0, 0, False, "no longer OPEN"),
+            ("merged", "MERGED", False, False, False, False, 0, 0, False, "no longer OPEN"),
+            ("unreadable-401", "OPEN", True, False, True, True, 0, 1, False, "Could not read"),
+            ("unreadable-empty", "", False, False, True, True, 0, 1, False, "Unexpected live state"),
+            ("owner-pat-401", "OPEN", False, True, True, True, 0, 1, False, "Owner PAT preflight failed"),
+            ("publisher-failure", "OPEN", False, False, True, True, 1, 1, True, None),
+            ("no-decision", "OPEN", False, False, False, False, 0, 0, False, None),
+        )
+        for (
+            name,
+            state,
+            view_fail,
+            auth_fail,
+            have_decision,
+            have_report,
+            publish_rc,
+            want_rc,
+            want_publish,
+            want_re,
+        ) in scenarios:
+            log = body_log(root, "publish-%s" % name)
+            out = os.path.join(root, "out-publish-%s" % name)
+            for path in (decision, report):
+                if os.path.exists(path):
+                    os.remove(path)
+            if have_decision:
+                with open(decision, "w") as handle:
+                    json.dump({"action": "test", "run_nonce": "sandboxnonce"}, handle)
+            if have_report:
+                with open(report, "w") as handle:
+                    handle.write("## Findings\n\n- the Reviewer\n")
+            extra = {
+                "GITHUB_OUTPUT": out,
+                "GITHUB_SHA": "0" * 40,
+                "MOCK_PR_STATE": state,
+                "MOCK_BODY_LOG": log,
+                "MOCK_EXPECTED_PR": "781",
+                "MOCK_PUBLISHER_STUB": stub,
+                "MOCK_PUBLISH_RC": str(publish_rc),
+                "TARGET": "900",
+                "TMPDIR": root,
+            }
+            if view_fail:
+                extra["MOCK_PR_VIEW_FAIL"] = "1"
+            if auth_fail:
+                extra["MOCK_AUTH_FAIL"] = "1"
+            result = run_script(body, sandbox_env(mock_dir, extra), root)
+            if result.returncode != want_rc:
+                problems.append(
+                    "review-publish-%s(rc=%d,want=%d,out=%r,err=%r)"
+                    % (name, result.returncode, want_rc, result.stdout, result.stderr)
+                )
+                continue
+            lines = comment_bodies(log)
+            if want_publish:
+                expected = ["publisher:900|%s|- the Reviewer" % report]
+                if lines != expected:
+                    problems.append(
+                        "review-publish-%s(invocation=%r,want=%r)"
+                        % (name, lines, expected)
+                    )
+            elif lines:
+                problems.append(
+                    "review-publish-%s(unexpected-publish=%r)" % (name, lines)
+                )
+            if want_re and want_re not in result.stdout + result.stderr:
+                problems.append(
+                    "review-publish-%s(missing-output:%s)" % (name, want_re)
+                )
+    except (OSError, subprocess.TimeoutExpired):
+        problems.append("review-publish-behavioral-harness-failure")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def behavioral_force_lab(step, problems):
     # Issue #798 review round 18 F1/F2: execute the real force-lab owner-PAT
     # body twice. First with the hostile pager variables layered under the
@@ -35238,36 +35448,40 @@ def assignment_target(line):
 
 
 def pin_live_close_body(body, label, problems, require_skip=False):
-    # Issue #781 B1/B2/B4 and review round 3 B1/B2: the live re-read is a hard
-    # stop, not a log line. Exactly one live_pr binding (the resolved PR),
-    # immediately before the state query; exactly one live_state assignment,
-    # and it must BE the pinned query line; the close block must be the exact
-    # canonical sequence (check, notice, optional skip_forward, exit 0). Any
-    # alternate assignment spelling, any rebind, any override after the query,
-    # a deleted exit, or an inserted line fails the audit, because a spent
-    # wrong-target read or a live_state override makes the close check dead
-    # while every presence pin stays green.
+    # Issue #781 B1/B2/B4, review round 3 B1/B2, and issue #860: the live
+    # re-read is a hard stop, not a log line. Exactly one live_pr binding (the
+    # resolved PR), followed by the empty read-error initialization and the
+    # bot-token state query; exactly one live_state assignment, and it must BE
+    # the pinned query line. Only a positive CLOSED or MERGED state may skip;
+    # an unreadable or unexpected state must fail closed. Any alternate
+    # assignment spelling, any rebind, any override after the query, a deleted
+    # exit, or an inserted line fails the audit, because a spent wrong-target
+    # read or a live_state override makes the close check dead while every
+    # presence pin stays green.
     lines = norm_pinned_lines(body)
     try:
         query_at = lines.index(REVIEW_LIVE_QUERY)
     except ValueError:
         problems.append("%s(no-live-state-query)" % label)
         return
+    region_at = query_at - 2
     live_prs = [
         i for i, line in enumerate(lines) if assignment_target(line) == "live_pr"
     ]
-    if live_prs != [query_at - 1]:
+    if live_prs != [region_at]:
         problems.append(
-            "%s(live-pr-assignments=%r,want=[query-1])" % (label, live_prs)
+            "%s(live-pr-assignments=%r,want=[query-2])" % (label, live_prs)
         )
-    elif lines[live_prs[0]] != REVIEW_LIVE_PR_BINDING:
+    elif region_at < 0 or lines[live_prs[0]] != REVIEW_LIVE_PR_BINDING:
         problems.append("%s(live-pr-not-resolved-pr)" % label)
+    if region_at < 0 or lines[region_at + 1] != REVIEW_LIVE_READ_ERROR_INIT:
+        problems.append("%s(live-read-error-init-not-before-query)" % label)
     # A line that mentions `live_pr=` anywhere (eval/printf/let spellings
     # included) is a second write unless it is the one canonical binding.
     live_pr_mentions = [i for i, line in enumerate(lines) if "live_pr=" in line]
-    if live_pr_mentions != [query_at - 1]:
+    if live_pr_mentions != [region_at]:
         problems.append(
-            "%s(live-pr-mentions=%r,want=[query-1])" % (label, live_pr_mentions)
+            "%s(live-pr-mentions=%r,want=[query-2])" % (label, live_pr_mentions)
         )
     state_assigns = [
         i for i, line in enumerate(lines) if assignment_target(line) == "live_state"
@@ -35285,16 +35499,23 @@ def pin_live_close_body(body, label, problems, require_skip=False):
         if re.search(r"\b(?:printf\s+-v|read|mapfile|readarray)\b[^#]*\blive_(?:pr|state)\b", line):
             problems.append("%s(live-alternate-writer:%s)" % (label, line))
     close_seq = [
+        REVIEW_LIVE_READ_CHECK,
+        REVIEW_LIVE_READ_ERROR[require_skip],
+        "exit 1",
+        "fi",
         REVIEW_LIVE_CLOSE_CHECK,
         REVIEW_LIVE_NOTICE[require_skip],
         'echo "skip_forward=true" >> "$GITHUB_OUTPUT"' if require_skip else None,
         "exit 0",
         "fi",
+        REVIEW_LIVE_UNREADABLE_CHECK,
+        REVIEW_LIVE_UNREADABLE_ERROR[require_skip],
+        "exit 1",
+        "fi",
     ]
     close_seq = [line for line in close_seq if line is not None]
-    region = [REVIEW_LIVE_PR_BINDING, REVIEW_LIVE_QUERY] + close_seq
-    if live_prs == [query_at - 1] and state_assigns == [query_at]:
-        region_at = query_at - 1
+    region = [REVIEW_LIVE_PR_BINDING, REVIEW_LIVE_READ_ERROR_INIT, REVIEW_LIVE_QUERY] + close_seq
+    if region_at >= 0 and live_prs == [region_at] and state_assigns == [query_at]:
         if lines[region_at:region_at + len(region)] != region:
             problems.append("%s(live-close-region-not-exact)" % label)
         close_at = region_at + len(region) - 1
@@ -35305,7 +35526,7 @@ def pin_live_close_body(body, label, problems, require_skip=False):
         return
     if any(
         "github.event.issue.number" in line
-        for line in lines[query_at - 1:close_at]
+        for line in lines[max(query_at - 2, 0):close_at]
     ):
         problems.append("%s(live-block-queries-event-issue)" % label)
     # The close region must precede every side effect of the step.
@@ -35541,6 +35762,7 @@ def validate_review(doc, problems):
             problems.append("review-order(%s-not-before-%s)" % (before, after))
     simulate_review(doc, problems)
     behavioral_review_guard(doc, problems)
+    behavioral_review_publish(doc, problems)
 
 
 def behavioral_peros(arm, tag, forward_body, problems):
@@ -35982,8 +36204,8 @@ MUTANTS = (
     (
         "review-publish-live-close-exit",
         REVIEW,
-        "            exit 0\n          fi\n          if [ ! -f /tmp/random-lab-decision.json ]; then",
-        "          fi\n          if [ ! -f /tmp/random-lab-decision.json ]; then",
+        '            exit 0\n          fi\n          if [ "$live_state" != "OPEN" ]; then',
+        '          fi\n          if [ "$live_state" != "OPEN" ]; then',
     ),
     (
         "review-verify-live-close-exit",
@@ -36000,14 +36222,14 @@ MUTANTS = (
     (
         "review-publish-live-pr-rebind",
         REVIEW,
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ github.event.issue.number }}"',
+        '          # or MERGED state (issue #860).\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
+        '          # or MERGED state (issue #860).\n          live_pr="${{ github.event.issue.number }}"',
     ),
     (
         "review-verify-live-pr-second",
         REVIEW,
-        '          # skipped even if one of them would otherwise pass.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
-        '          # skipped even if one of them would otherwise pass.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_pr="${{ github.event.issue.number }}"',
+        '          # closed (issue #860).\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
+        '          # closed (issue #860).\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_pr="${{ github.event.issue.number }}"',
     ),
     (
         "review-record-gate",
@@ -36039,22 +36261,37 @@ MUTANTS = (
     (
         "review-publish-live-pr-export",
         REVIEW,
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          export live_pr=900',
+        '          # or MERGED state (issue #860).\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"',
+        '          # or MERGED state (issue #860).\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          export live_pr=900',
     ),
     # Issue #781 review round 3 B2: a live_state override after the state query
     # makes the close check dead; the exact close region pin must fail it.
     (
         "review-publish-live-state-override",
         REVIEW,
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")',
-        '          # immediately before publishing and skip cleanly.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")\n          live_state="OPEN"',
+        '          # unreadable state fails closed instead of skipping publication.\n          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"',
+        '          # unreadable state fails closed instead of skipping publication.\n          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"\n          live_state="OPEN"',
     ),
     (
         "review-verify-live-state-override",
         REVIEW,
-        '          # skipped even if one of them would otherwise pass.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")',
-        '          # skipped even if one of them would otherwise pass.\n          live_pr="${{ steps.pr-info.outputs.pr_number }}"\n          live_state=$(gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>/dev/null || echo "")\n          live_state="OPEN"',
+        '          # unreadable state fails closed instead of skipping the retry lane.\n          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"',
+        '          # unreadable state fails closed instead of skipping the retry lane.\n          live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"\n          live_state="OPEN"',
+    ),
+    # Issue #860: reverting the read-error guard to the old fail-open skip, or
+    # deleting the owner-PAT preflight, must fail the exact-body pins and the
+    # sandbox fixtures.
+    (
+        "review-live-read-error-bypass",
+        REVIEW,
+        '          if [ -n "$live_read_error" ]; then',
+        "          if false; then",
+    ),
+    (
+        "review-owner-pat-preflight",
+        REVIEW,
+        "          if ! auth_error=$(gh auth status 2>&1); then",
+        "          if false; then",
     ),
     # Issue #781 review round 3 B3: a prefixed second linked_pr binding
     # restores the F1 producer regression (query an issue as a PR).
@@ -36069,8 +36306,8 @@ MUTANTS = (
     (
         "review-publish-inserted-line",
         REVIEW,
-        "            exit 0\n          fi\n          if [ ! -f /tmp/random-lab-decision.json ]; then",
-        "            exit 0\n          fi\n          echo tamper\n          if [ ! -f /tmp/random-lab-decision.json ]; then",
+        '            exit 0\n          fi\n          if [ "$live_state" != "OPEN" ]; then',
+        '            exit 0\n          fi\n          echo tamper\n          if [ "$live_state" != "OPEN" ]; then',
     ),
     (
         "review-verify-inserted-line",
@@ -36237,10 +36474,10 @@ PY
 )
 case "$r32_out" in
   OK)
-    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, the baseline step is actor-gated so a denied trigger stays a clean skip while the verify denial branch runs, the verify BASELINE_HEAD and AGENT_GATE env mappings are pinned to their source outputs, and reverting the capture to the swallowed read, removing the empty-baseline guard, dropping the actor gate, or rewiring either env fails this rule alone)" "ok"
+    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, the baseline step is actor-gated so a denied trigger stays a clean skip while the verify denial branch runs, the verify BASELINE_HEAD and AGENT_GATE env mappings are pinned to their source outputs, and reverting the capture to the swallowed read, removing the empty-baseline guard, dropping the actor gate, or rewiring either env fails this rule alone; issue #860 extends the publisher and verify state reads to the bot token with a separately captured error, a positive CLOSED/MERGED-only clean skip, a fail-closed unexpected state, and a fatal owner-PAT preflight, with the publisher body executed across OPEN, CLOSED, MERGED, 401, empty, auth-failure, publisher-failure, and no-decision fixtures)" "ok"
     ;;
   *)
-    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head, the fail-closed baseline could red a denied trigger, and the verify baseline and actor-gate env mappings could be rewired to constants; the pre-fix unguarded shapes are the regression)" "bad"
+    check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head, the fail-closed baseline could red a denied trigger, and the verify baseline and actor-gate env mappings could be rewired to constants; issue #860: the publisher and verify used the owner-PAT read with a swallowed error and treated any non-OPEN result as closed, so a 401 skipped publication and retry; the pre-fix unguarded shapes are the regression)" "bad"
     ;;
 esac
 
