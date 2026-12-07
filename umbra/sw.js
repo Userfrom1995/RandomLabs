@@ -60,7 +60,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(UMBRA_CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });

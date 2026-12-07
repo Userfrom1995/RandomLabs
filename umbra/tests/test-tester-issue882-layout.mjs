@@ -6,7 +6,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createReadStream, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
@@ -56,7 +56,7 @@ const MIME = {
   ".wasm": "application/wasm",
 };
 
-function startServer(rootDir) {
+function startServer(rootDir, cacheControl = "no-store") {
   const server = http.createServer((req, res) => {
     try {
       const url = new URL(req.url, "http://127.0.0.1");
@@ -67,7 +67,7 @@ function startServer(rootDir) {
       if (!statSync(abs).isFile()) throw new Error("not a file");
       res.writeHead(200, {
         "content-type": MIME[extname(abs)] || "application/octet-stream",
-        "cache-control": "no-store",
+        "cache-control": cacheControl,
       });
       createReadStream(abs).pipe(res);
     } catch {
@@ -90,6 +90,35 @@ function freePort() {
       probe.close(() => resolve(port));
     });
   });
+}
+
+function preFixTheme() {
+  const css = read("umbra/theme.css")
+    .replace(
+      "  flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px;\n  max-width: 100%;\n",
+      "  flex-direction: row; align-items: center; gap: 8px;\n",
+    )
+    .replace(
+      '.file-btn input[type="file"] { max-width: min(220px, 100%); min-width: 0; color: var(--muted); }',
+      '.file-btn input[type="file"] { max-width: 220px; color: var(--muted); }',
+    );
+  if (css.includes("min(220px, 100%)") || /\.file-btn\s*\{[^}]*flex-wrap:\s*wrap/.test(css)) {
+    throw new Error("could not derive the pre-fix stylesheet from theme.css");
+  }
+  return css;
+}
+
+function preFixServiceWorker() {
+  const sw = read("umbra/sw.js")
+    .replace("umbra-v6", "umbra-v5")
+    .replace(
+      "cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))",
+      "cache.addAll(SHELL)",
+    );
+  if (sw.includes("cache: 'reload'") || !sw.includes("umbra-v5")) {
+    throw new Error("could not derive the pre-fix service worker from sw.js");
+  }
+  return sw;
 }
 
 class Cdp {
@@ -298,6 +327,7 @@ describe("tester issue882: shop backup row static contract", () => {
     assert.doesNotMatch(sw, /UMBRA_CACHE\s*=\s*['"]umbra-v5['"]/);
     assert.match(sw, /['"]\.\/theme\.css['"]/);
     assert.match(sw, /caches\.match\(request/);
+    assert.match(sw, /new Request\(url,\s*\{\s*cache:\s*['"]reload['"]\s*\}\)/);
   });
 });
 
@@ -427,5 +457,128 @@ describe("tester issue882: live shop layout over CDP", { skip: skipLive }, () =>
 
   it("loads the shop without uncaught page errors", { timeout: 60000 }, async () => {
     assert.deepEqual(cdp.errors, [], "page console errors or exceptions: " + cdp.errors.join(" | "));
+  });
+});
+
+describe("tester issue882: returning-user cache delivery", { skip: skipLive }, () => {
+  let server;
+  let chrome;
+  let cdp;
+  let deployRoot;
+  let profileDir;
+  let baseUrl;
+  let cachedOldCss;
+
+  const launch = async () => {
+    const debugPort = await freePort();
+    chrome = spawn(
+      browserPath,
+      [
+        "--headless",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--remote-debugging-port=" + debugPort,
+        "--user-data-dir=" + profileDir,
+        "about:blank",
+      ],
+      { stdio: "ignore" },
+    );
+    await waitForCdp(debugPort);
+    const targetRes = await fetch(
+      `http://127.0.0.1:${debugPort}/json/new?url=about:blank`,
+      { method: "PUT" },
+    );
+    const target = await targetRes.json();
+    cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 320,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  };
+
+  const shutdown = async () => {
+    if (cdp) {
+      cdp.close();
+      cdp = null;
+    }
+    if (chrome) {
+      const exited = new Promise((resolve) => chrome.once("exit", resolve));
+      chrome.kill("SIGKILL");
+      await exited;
+      chrome = null;
+    }
+  };
+
+  const openShop = async () => {
+    await cdp.send("Page.navigate", { url: baseUrl + "/umbra/?screen=shop" });
+    await waitFor(cdp, `document.readyState === "complete"`);
+  };
+
+  before(async () => {
+    deployRoot = mkdtempSync(join(tmpdir(), "umbra-882-http-cache-"));
+    cpSync(join(root, "umbra"), join(deployRoot, "umbra"), { recursive: true });
+    writeFileSync(join(deployRoot, "umbra", "theme.css"), preFixTheme());
+    writeFileSync(join(deployRoot, "umbra", "sw.js"), preFixServiceWorker());
+    server = await startServer(deployRoot, "public, max-age=600");
+    baseUrl = "http://127.0.0.1:" + server.address().port;
+    profileDir = mkdtempSync(join(tmpdir(), "umbra-882-http-cache-profile-"));
+    await launch();
+    await openShop();
+    await waitFor(cdp, `navigator.serviceWorker.controller !== null`);
+    await waitFor(cdp, `caches.keys().then((keys) => keys.length === 1 && keys[0] === "umbra-v5")`);
+    cachedOldCss = await cdp.evaluate(
+      `caches.open("umbra-v5").then((cache) => cache.match(new Request(location.origin + "/umbra/theme.css"))).then((res) => res.text())`,
+    );
+    await shutdown();
+  });
+
+  after(async () => {
+    await shutdown();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    if (profileDir) rmSync(profileDir, { recursive: true, force: true });
+    if (deployRoot) rmSync(deployRoot, { recursive: true, force: true });
+  });
+
+  it("delivers the fixed stylesheet after a v5 to v6 update without clearing the HTTP cache", { timeout: 90000 }, async () => {
+    assert.doesNotMatch(cachedOldCss, /min\(220px, 100%\)/, "pre-fix fixture unexpectedly carries the new rule");
+
+    writeFileSync(join(deployRoot, "umbra", "sw.js"), read("umbra/sw.js"));
+    writeFileSync(join(deployRoot, "umbra", "theme.css"), read("umbra/theme.css"));
+
+    await launch();
+    await openShop();
+    // Force the worker script update to be seen while the HTTP cache still
+    // holds the pre-deploy assets; the v6 install must bypass that cache.
+    await cdp.evaluate(`(() => { navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }); return true; })()`);
+    await waitFor(
+      cdp,
+      `caches.keys().then((keys) => keys.includes("umbra-v6") && !keys.includes("umbra-v5"))`,
+      30000,
+    );
+
+    const freshCss = await cdp.evaluate(
+      `caches.open("umbra-v6").then((cache) => cache.match(new Request(location.origin + "/umbra/theme.css"))).then((res) => res.text())`,
+    );
+    assert.match(freshCss, /min\(220px, 100%\)/, "v6 cache kept the HTTP-cached pre-deploy stylesheet");
+    assert.match(freshCss, /flex-wrap: wrap/, "v6 cache is missing the wrap fix");
+
+    await openShop();
+    await waitFor(
+      cdp,
+      `(() => { const s = document.getElementById("screen-shop"); return !!s && !s.hidden && document.querySelectorAll("#shop-weapons > *").length >= 3; })()`,
+    );
+    await sleep(150);
+    const m = await cdp.evaluate(METRICS);
+    assert.ok(m.scrollWidth <= m.clientWidth + 1, `returning user still overflows: ${m.scrollWidth} > ${m.clientWidth}`);
+    assert.equal(m.worst, null, `returning user: element crosses viewport: ${JSON.stringify(m.worst)}`);
+    assert.ok(m.label.right <= 320.5, `returning user: label right ${m.label.right} crosses viewport`);
+    assert.equal(m.inputBelow, true, "returning user: file input did not wrap");
   });
 });
