@@ -459,6 +459,13 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GH_HOST: github.com
+          # Issue #860 (review of #885): pin every fallback token spelling
+          # empty so an agent-exported GITHUB_TOKEN can never authenticate a
+          # post-agent owner-PAT step when the owner secret is empty; only
+          # the owner credential may authorize these calls (issue #856).
+          GITHUB_TOKEN: ""
+          GH_ENTERPRISE_TOKEN: ""
+          GITHUB_ENTERPRISE_TOKEN: ""
           GIT_NO_REPLACE_OBJECTS: "1"
           GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
           GIT_ASKPASS: /bin/false
@@ -517,6 +524,12 @@ jobs:
           export GH_CONFIG_DIR="$gh_cfg"
           trap 'rm -rf "$gh_cfg"' EXIT
           unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          # Issue #860 (review of #885): gh falls back to GITHUB_TOKEN (or an
+          # enterprise spelling) when GH_TOKEN is empty, so an agent-exported
+          # job token could satisfy the owner-PAT preflight and author the
+          # write; strip the fallbacks in-body as well as in the env map so
+          # only the owner credential can authenticate (issue #856).
+          unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true
           # Issue #713: the reviewer agent executes PR-controlled code, and its
           # job token holds issues: write only so the CLI session can start
           # (issue #743). The reviewer writes its signed report to a file;
@@ -592,6 +605,13 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GH_HOST: github.com
+          # Issue #860 (review of #885): pin every fallback token spelling
+          # empty so an agent-exported GITHUB_TOKEN can never authenticate a
+          # post-agent owner-PAT step when the owner secret is empty; only
+          # the owner credential may authorize these calls (issue #856).
+          GITHUB_TOKEN: ""
+          GH_ENTERPRISE_TOKEN: ""
+          GITHUB_ENTERPRISE_TOKEN: ""
           GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
           GIT_ASKPASS: /bin/false
           GIT_COMMON_DIR: ${{ github.workspace }}/.git
@@ -654,6 +674,13 @@ jobs:
           export GH_CONFIG_DIR="$gh_cfg"
           trap 'rm -rf "$gh_cfg"' EXIT
           unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true
+          # Issue #860 (review of #885): gh falls back to GITHUB_TOKEN (or an
+          # enterprise spelling) when GH_TOKEN is empty, so an agent-exported
+          # job token could satisfy the owner-PAT preflight and post a retry
+          # that never triggers a run; strip the fallbacks in-body as well as
+          # in the env map so only the owner credential can authenticate
+          # (issue #856).
+          unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true
           # Terminal third outcome for a gate skip (issue #428): the reviewer
           # step never started, so "failed + no decision file" is a DENIAL, not
           # a crash. A denial must not post an owner auto-retry (that would
@@ -937,6 +964,13 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GH_HOST: github.com
+          # Issue #860 (review of #885): pin every fallback token spelling
+          # empty so an agent-exported GITHUB_TOKEN can never authenticate a
+          # post-agent owner-PAT step when the owner secret is empty; only
+          # the owner credential may authorize these calls (issue #856).
+          GITHUB_TOKEN: ""
+          GH_ENTERPRISE_TOKEN: ""
+          GITHUB_ENTERPRISE_TOKEN: ""
           GIT_NO_REPLACE_OBJECTS: "1"
           GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
           GIT_ASKPASS: /bin/false
@@ -1064,6 +1098,13 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GH_HOST: github.com
+          # Issue #860 (review of #885): pin every fallback token spelling
+          # empty so an agent-exported GITHUB_TOKEN can never authenticate a
+          # post-agent owner-PAT step when the owner secret is empty; only
+          # the owner credential may authorize these calls (issue #856).
+          GITHUB_TOKEN: ""
+          GH_ENTERPRISE_TOKEN: ""
+          GITHUB_ENTERPRISE_TOKEN: ""
           GIT_NO_REPLACE_OBJECTS: "1"
           GIT_ALTERNATE_OBJECT_DIRECTORIES: ""
           GIT_ASKPASS: /bin/false
