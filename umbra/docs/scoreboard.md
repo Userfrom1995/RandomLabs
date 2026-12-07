@@ -13,7 +13,7 @@ approve-eval >= 9.8/10.
 | G4 determinism | replay hash equality | pass | golden bout `e9ef3be3` pinned by test-combat + gate suites (600-tick replay, 10k-tick soak); 3000-tick versus + dusk-boss fuzz (NaN-free, finite hash every 500 ticks) with same-seed replay byte-identical; tutorial machine idempotent; story walker pure and fully walked in tests (17/17 nodes) |
 | G5 persistence | round-trip | pass | config round-trip; bindings v1 serialize/load/rebind; profile v2 (config + unlocks + story cursor) migrate/load/save; muted flag + economy round-trip; export-to-fresh-import equality plus hostile rejects; browser profile survives the offline reload below (same profile, SW cache) |
 | G6 a11y | contrast >= 4.5:1, keyboard-only, reduced motion | pass | 24 token pairs computed: 22 pass, 2 fixed (disabled cards 0.55->0.75, locked rows 0.45->0.6; 1px borders documented decorative). All screens native buttons; focus placement on screen/result/pause/dialogue + modal Tab trap; single live region; OS motion default; haptics + flash + shake skipped under reduced motion; phone fighter names restored (screenshot-pinned) |
-| G7 deploy + offline | Pages green at /umbra/, offline reload | pass (offline half) | SW umbra-v6 (58 shell entries); server killed -> reload serves "Umbra ready on WebGL2" from cache. The Pages deploy is verified green by the Pages workflow on merge |
+| G7 deploy + offline | Pages green at /umbra/, offline reload | pass (offline half) | SW umbra-v6 (52 shell entries); server killed -> reload serves "Umbra ready on WebGL2" from cache. The Pages deploy is verified green by the Pages workflow on merge |
 
 ## Verification rounds
 
