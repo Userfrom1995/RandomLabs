@@ -11049,6 +11049,12 @@ else
     awk '/^  review:$/ { f=1; next } f && /^  [A-Za-z_]+:/ { exit } f && /^    (defaults|shell|continue-on-error):/ { print }' "$REVIEW_WF" | grep -q . && r19_bad="${r19_bad} review.yml(job-run-attribute-override)"
     grep -qE '^defaults:' "$REVIEW_WF" && r19_bad="${r19_bad} review.yml(workflow-run-defaults-override)"
     printf '%s\n' "$r19_step_header" | grep -qxF '          GH_TOKEN: ${{ secrets.OPENCODE_PAT }}' || r19_bad="${r19_bad} review.yml(verify-gh-token-not-PAT)"
+    # Issue #860 (review of #885): an empty owner secret must not let gh fall
+    # back to an agent-exported job token; the fallback spellings are pinned
+    # empty and the body unsets them before the preflight.
+    printf '%s\n' "$r19_step_header" | grep -qxF '          GITHUB_TOKEN: ""' || r19_bad="${r19_bad} review.yml(verify-github-token-fallback)"
+    printf '%s\n' "$r19_step_header" | grep -qxF '          GH_ENTERPRISE_TOKEN: ""' || r19_bad="${r19_bad} review.yml(verify-gh-enterprise-token-fallback)"
+    printf '%s\n' "$r19_step_header" | grep -qxF '          GITHUB_ENTERPRISE_TOKEN: ""' || r19_bad="${r19_bad} review.yml(verify-github-enterprise-token-fallback)"
     # The trigger timestamp must arrive via env indirection, never expanded
     # into the run script text (R10).
     printf '%s\n' "$r19_verify_block" | sed 's/^[[:space:]]*//' | grep -qxF 'SINCE: ${{ github.event.comment.created_at }}' || r19_bad="${r19_bad} review.yml(no-since-env)"
@@ -11112,6 +11118,9 @@ else
       printf '%s\n' "$r19_pub_step" | grep -qE 'git (cat-file|show).*publish-agent-report\.sh' && r19_bad="${r19_bad} review.yml(report-publisher-object-store-read)"
       printf '%s\n' "$r19_pub_step" | sed 's/^[[:space:]]*//' | grep -qxF "if ! printf '%s' \"\$publisher\" | /bin/bash -p -s -- \"\$TARGET\" \"\$report\" \"- the Reviewer\"; then" || r19_bad="${r19_bad} review.yml(report-publisher-invocation-not-pipe-form)"
       printf '%s\n' "$r19_pub_step" | grep -qxF '          GH_TOKEN: ${{ secrets.OPENCODE_PAT }}' || r19_bad="${r19_bad} review.yml(report-publish-gh-token-not-PAT)"
+      printf '%s\n' "$r19_pub_step" | grep -qxF '          GITHUB_TOKEN: ""' || r19_bad="${r19_bad} review.yml(report-publish-github-token-fallback)"
+      printf '%s\n' "$r19_pub_step" | grep -qxF '          GH_ENTERPRISE_TOKEN: ""' || r19_bad="${r19_bad} review.yml(report-publish-gh-enterprise-token-fallback)"
+      printf '%s\n' "$r19_pub_step" | grep -qxF '          GITHUB_ENTERPRISE_TOKEN: ""' || r19_bad="${r19_bad} review.yml(report-publish-github-enterprise-token-fallback)"
     fi
     if [ -z "$r19_ev_line" ] || [ -z "$r19_verdict_line" ] || [ "$r19_ev_line" -ge "$r19_verdict_line" ]; then
       r19_bad="${r19_bad} review.yml(evidence-not-before-verdict:${r19_ev_line:-none}/${r19_verdict_line:-none})"
@@ -11604,8 +11613,17 @@ case "$*" in
     ;;
   *"auth status"*)
     # Issue #856: the owner-PAT preflight is a separate observed call.
+    # Issue #860 (review of #885): model gh's real token precedence,
+    # including its fallback from an empty GH_TOKEN to GITHUB_TOKEN and the
+    # enterprise spellings, so an injected job token is visible as a false
+    # green if the body or env map stops isolating the owner credential.
     if [ "${R19P_AUTH_FAIL:-0}" = "1" ]; then
       echo "mock gh: Bad credentials (HTTP 401)" >&2
+      exit 1
+    fi
+    if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ] \
+       && [ -z "${GH_ENTERPRISE_TOKEN:-}" ] && [ -z "${GITHUB_ENTERPRISE_TOKEN:-}" ]; then
+      echo "You are not logged into any GitHub hosts." >&2
       exit 1
     fi
     echo "Logged in to github.com account mockowner (GH_TOKEN)"
@@ -11651,7 +11669,7 @@ R19P_GH
             "$r19p_tmp/bin/gh" api "repos/mockrepo/issues/614/comments" -f body="/oc review (auto-retry 1)" > /dev/null 2>&1 || true
           grep -qF -- "/oc review (auto-retry 1)" "$r19p_tmp/posts" 2>/dev/null || r19_bad="${r19_bad} verify-behavioral(mock-probe-failed)"
           r19p_case() {
-            local name="$1" want_rc="$2" ev_rc="$3" outcome="$4" dec_before="$5" dec_after="$6" payload="$7" enum_fail="$8" want_post="$9" gate="${10}" want_re="${11:-}" post_fail="${12:-}" want_retry="${13:-0}" pr_state="${14-OPEN}" want_skip="${15:-0}" head_fail="${16:-0}" head_date="${17:-2026-10-18T00:00:00Z}" view_fail="${18:-0}" auth_fail="${19:-0}"
+            local name="$1" want_rc="$2" ev_rc="$3" outcome="$4" dec_before="$5" dec_after="$6" payload="$7" enum_fail="$8" want_post="$9" gate="${10}" want_re="${11:-}" post_fail="${12:-}" want_retry="${13:-0}" pr_state="${14-OPEN}" want_skip="${15:-0}" head_fail="${16:-0}" head_date="${17:-2026-10-18T00:00:00Z}" view_fail="${18:-0}" auth_fail="${19:-0}" owner_token="${20-fixture-owner-token}" job_token="${21:-}"
             : > "$r19p_tmp/posts"
             : > "$r19p_tmp/run/github_output"
             if [ "$dec_before" = "1" ]; then
@@ -11663,7 +11681,9 @@ R19P_GH
               cd "$r19p_repo" || exit 1
               exec "$r19p_timeout_bin" 30 "$r19p_env_bin" \
                 -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN -u GITHUB_RUN_ID \
+                -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
                 -u GITHUB_WORKFLOW -u GITHUB_JOB -u GITHUB_EVENT_NAME -u GITHUB_ACTOR -u RUNNER_OS -u CI \
+                GH_TOKEN="$owner_token" GITHUB_TOKEN="$job_token" \
                 GITHUB_ACTIONS="true" GITHUB_REPOSITORY="mockowner/mockrepo" \
                 SINCE="2026-10-17T17:12:07Z" GITHUB_EVENT_PATH="$r19p_tmp/run/event.json" \
                 PATH="$r19p_tmp/bin:$PATH" HOME="$r19p_tmp/home" TMPDIR="$r19p_tmp/run" \
@@ -11761,6 +11781,12 @@ R19P_GH
           r19p_case mid-run-unreadable-401 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Could not read" "" 0 OPEN 0 0 2026-10-18T00:00:00Z 1
           r19p_case mid-run-unreadable-empty 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Unexpected live state" "" 0 "" 0 0 2026-10-18T00:00:00Z 0
           r19p_case owner-pat-auth-failure 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Owner PAT preflight failed" "" 0 OPEN 0 0 2026-10-18T00:00:00Z 0 1
+          # Issue #860 (review of #885): an empty owner secret must fail the
+          # preflight even when a valid job token is present; gh's fallback
+          # would otherwise validate the job token and let this crash shape
+          # (failure outcome, no decision) post a retry that cannot trigger a
+          # new run. The fixture is load-bearing on the in-body token unset.
+          r19p_case owner-pat-empty-job-token 1 1 failure 0 0 "$r19p_tmp/p0.json" 0 "" true "Owner PAT preflight failed" "" 0 OPEN 0 0 2026-10-18T00:00:00Z 0 0 "" "fixture-job-token"
         fi
       fi
     fi
@@ -11776,7 +11802,7 @@ else
   r19_bad="${r19_bad} reviewer.md(missing)"
 fi
 if [ -z "$r19_bad" ]; then
-  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the report publisher step's owner-PAT GH_TOKEN mapping, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a report containing a command trigger or the eval merge marker in any line, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1); issue #860 extends the behavioral matrix with a bot-token state read: the verify block fails closed on a bot-token state read 401 and on an explicitly empty state without posting a retry or setting skip_forward, still takes the clean skip only on a positive CLOSED or MERGED state, and fails the owner-PAT preflight with no retry or forward when the credential is dead (issues #616, #637, #860)" "ok"
+  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the report publisher step's owner-PAT GH_TOKEN mapping, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a report containing a command trigger or the eval merge marker in any line, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1); issue #860 extends the behavioral matrix with a bot-token state read: the verify block fails closed on a bot-token state read 401 and on an explicitly empty state without posting a retry or setting skip_forward, still takes the clean skip only on a positive CLOSED or MERGED state, and fails the owner-PAT preflight with no retry or forward when the credential is dead, and pins the fallback token spellings empty so an empty owner secret cannot fall back to an agent-exported GITHUB_TOKEN, with an empty-owner-plus-job-token fixture that must fail the preflight (issues #616, #637, #856, #860)" "ok"
 else
   check "R19" "review-comment publication-evidence guard missing:${r19_bad} (issues #616/#637: an unread verdict can be forwarded, or a lost success+unpublished verdict can skip the bounded auto-retry)" "bad"
 fi
@@ -33625,6 +33651,17 @@ REVIEW_LIVE_UNEXPECTED_ERROR = {
     False: "echo \"::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed (issue #860, fail closed).\"",
     True: "echo \"::error::Unexpected live state for PR #$live_pr (state='${live_state:-empty}'); refusing to treat it as closed or to skip the retry lane (issue #860, fail closed).\"",
 }
+# Issue #860 (review of #885): gh falls back to GITHUB_TOKEN (or an
+# enterprise spelling) when the owner PAT is empty, so the untrusted agent
+# could export GITHUB_TOKEN through $GITHUB_ENV and satisfy the owner-PAT
+# preflight, then author an auto-retry that never triggers a new run. Every
+# post-agent owner-PAT step in this workflow pins the fallback spellings
+# empty; the publisher and verify bodies also unset them in-body.
+REVIEW_OWNER_PAT_FALLBACK_ENV = {
+    "GITHUB_TOKEN": "",
+    "GH_ENTERPRISE_TOKEN": "",
+    "GITHUB_ENTERPRISE_TOKEN": "",
+}
 # Issue #781 B3: the linked-issue producer must come from an open-PR query
 # filtered to this issue's opencode/issue<N>-* branch. The old F1 regression
 # (linked_pr="$issue") makes the guard query an issue as a PR, read unknown,
@@ -33685,6 +33722,7 @@ REVIEW_PUBLISH_BODY = (
     'export GH_CONFIG_DIR="$gh_cfg"',
     'trap \'rm -rf "$gh_cfg"\' EXIT',
     'unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true',
+    'unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true',
     'live_pr="${{ steps.pr-info.outputs.pr_number }}"',
     'live_read_error=""',
     'live_state=$(GH_TOKEN="${{ github.token }}" gh pr view "$live_pr" --repo "${{ github.repository }}" --json state --jq \'.state\' 2>&1) || live_read_error="$live_state"',
@@ -33738,6 +33776,7 @@ REVIEW_VERIFY_BODY = (
     'export GH_CONFIG_DIR="$gh_cfg"',
     'trap \'rm -rf "$gh_cfg"\' EXIT',
     'unset all_proxy http_proxy https_proxy no_proxy 2>/dev/null || true',
+    'unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true',
     'if [ "${AGENT_GATE:-}" != "true" ]; then',
     'echo "::notice::Actor write gate skipped the reviewer agent (issue #428): denial is not a crash - no auto-retry, no escalation."',
     'echo "outcome=skipped" >> "$GITHUB_OUTPUT"',
@@ -34195,8 +34234,17 @@ MOCK_GH = """#!/usr/bin/env bash
 set -u
 if [ "${1:-}" = "auth" ] && [ "${2:-}" = "status" ]; then
   # Issue #856: the owner-PAT preflight must be independently observable.
+  # Issue #860 (review of #885): model gh's real token precedence, including
+  # the fallback from an empty GH_TOKEN to GITHUB_TOKEN and the enterprise
+  # spellings, so an injected job token shows up as a false green when the
+  # owner credential is empty.
   if [ "${MOCK_AUTH_FAIL:-}" = "1" ]; then
     echo "mock gh: Bad credentials (HTTP 401)" >&2
+    exit 1
+  fi
+  if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ] \
+     && [ -z "${GH_ENTERPRISE_TOKEN:-}" ] && [ -z "${GITHUB_ENTERPRISE_TOKEN:-}" ]; then
+    echo "You are not logged into any GitHub hosts." >&2
     exit 1
   fi
   echo "Logged in to github.com account mockowner (GH_TOKEN)"
@@ -35091,6 +35139,7 @@ def behavioral_review_publish(doc, problems):
             ("unreadable-401", "OPEN", True, False, True, True, 0, 1, False, "Could not read", False),
             ("unreadable-empty", "", False, False, True, True, 0, 1, False, "Unexpected live state", False),
             ("owner-pat-401", "OPEN", False, True, True, True, 0, 1, False, "Owner PAT preflight failed", False),
+            ("owner-pat-empty-job-token", "OPEN", False, False, True, True, 0, 1, False, "Owner PAT preflight failed", False),
             ("publisher-failure", "OPEN", False, False, True, True, 1, 1, True, None, False),
             ("publisher-fetch-failure", "OPEN", False, False, True, True, 0, 1, False, "Report publisher absent", True),
             ("no-decision", "OPEN", False, False, False, False, 0, 0, False, None, False),
@@ -35134,6 +35183,13 @@ def behavioral_review_publish(doc, problems):
                 extra["MOCK_PR_VIEW_FAIL"] = "1"
             if auth_fail:
                 extra["MOCK_AUTH_FAIL"] = "1"
+            if name == "owner-pat-empty-job-token":
+                # Issue #860 (review of #885): an empty owner secret plus a
+                # valid job token must fail the preflight, never validate the
+                # job token through gh's fallback. Load-bearing on the
+                # in-body token unset.
+                extra["GH_TOKEN"] = ""
+                extra["GITHUB_TOKEN"] = "fixture-job-token"
             if fetch_fail:
                 extra["MOCK_PUBLISHER_FETCH_FAIL"] = "1"
             result = run_script(body, sandbox_env(mock_dir, extra), root)
@@ -35673,6 +35729,9 @@ def validate_review(doc, problems):
         publish_env = publish.get("env") if isinstance(publish.get("env"), dict) else {}
         if publish_env.get("TARGET") != "${{ github.event.issue.number }}":
             problems.append("review-publish(target-env=%r)" % publish_env.get("TARGET"))
+        for key, value in REVIEW_OWNER_PAT_FALLBACK_ENV.items():
+            if publish_env.get(key) != value:
+                problems.append("review-publish(no-token-fallback-pin:%s)" % key)
     verify = exactly_one(steps, REVIEW_VERIFY, "review-verify", problems)
     if verify is not None:
         if if_of(verify) != REVIEW_VERIFY_IF:
@@ -35685,10 +35744,18 @@ def validate_review(doc, problems):
         # cannot leave the close check dead while every presence pin is green.
         if norm_pinned_lines(run_of(verify)) != list(REVIEW_VERIFY_BODY):
             problems.append("review-verify(body-not-exact)")
+        verify_env = verify.get("env") if isinstance(verify.get("env"), dict) else {}
+        for key, value in REVIEW_OWNER_PAT_FALLBACK_ENV.items():
+            if verify_env.get(key) != value:
+                problems.append("review-verify(no-token-fallback-pin:%s)" % key)
     forward = exactly_one(steps, REVIEW_FORWARD, "review-forward", problems)
     if forward is not None and if_of(forward) != REVIEW_FORWARD_GATED_IF:
         problems.append("review-forward(if=%r)" % if_of(forward))
     if forward is not None:
+        forward_env = forward.get("env") if isinstance(forward.get("env"), dict) else {}
+        for key, value in REVIEW_OWNER_PAT_FALLBACK_ENV.items():
+            if forward_env.get(key) != value:
+                problems.append("review-forward(no-token-fallback-pin:%s)" % key)
         # Issue #781 review round 3 M3: the decision handoff targets the
         # resolved PR (a linked-issue trigger forwards to an issue thread where
         # the fix/test jobs never fire), while the report and evidence stay on
@@ -35730,6 +35797,9 @@ def validate_review(doc, problems):
         ):
             if force_env.get(pager_key) != pager_value:
                 problems.append("review-force-lab(pager-pin:%s)" % pager_key)
+        for key, value in REVIEW_OWNER_PAT_FALLBACK_ENV.items():
+            if force_env.get(key) != value:
+                problems.append("review-force-lab(no-token-fallback-pin:%s)" % key)
         for needle, label in (
             ("unset GH_FORCE_TTY 2>/dev/null || true", "no-pager-reset"),
             ("export GH_PAGER=/bin/cat PAGER=/bin/cat", "no-pager-export"),
@@ -36315,6 +36385,22 @@ MUTANTS = (
         '          report=/tmp/random-lab-report.md',
         '          report=/tmp/random-lab-report.md\n          echo tamper',
     ),
+    # Issue #860 (review of #885): every post-agent owner-PAT step must pin
+    # the fallback token spellings empty, and the publisher and verify must
+    # also strip them in-body, so an agent-exported job token can never
+    # validate the owner-PAT preflight when the owner secret is empty.
+    (
+        "review-owner-pat-token-fallback-pins",
+        REVIEW,
+        '          GITHUB_TOKEN: ""\n          GH_ENTERPRISE_TOKEN: ""\n          GITHUB_ENTERPRISE_TOKEN: ""\n',
+        '',
+    ),
+    (
+        "review-owner-pat-token-fallback-unset",
+        REVIEW,
+        '          unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true\n',
+        '',
+    ),
     (
         "review-verify-inserted-line",
         REVIEW,
@@ -36480,7 +36566,7 @@ PY
 )
 case "$r32_out" in
   OK)
-    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, the baseline step is actor-gated so a denied trigger stays a clean skip while the verify denial branch runs, the verify BASELINE_HEAD and AGENT_GATE env mappings are pinned to their source outputs, and reverting the capture to the swallowed read, removing the empty-baseline guard, dropping the actor gate, or rewiring either env fails this rule alone; issue #860 extends the publisher and verify state reads to the bot token with a separately captured error, a positive CLOSED/MERGED-only clean skip, a fail-closed unexpected state, and a fatal owner-PAT preflight, with the publisher body executed across OPEN, CLOSED, MERGED, 401, empty, auth-failure, publisher-failure, publisher-fetch-failure, and no-decision fixtures)" "ok"
+    check "R32" "the fix and review arms refuse a non-OPEN trigger end to end: the fix guard publishes open=false and exits cleanly, the baseline capture, fix agent, verify retry lane, reviewer handoff, trailer strip, and held-CI approval side effects are all gated on open=true, the verify hard stop publishes skip_forward=true so a PR that closes between guard and verify cannot forward, strip, or approve; the review guard runs immediately after Get PR info and queries the RESOLVED PR number (a linked issue can never be queried as a PR, and the linked-PR producer is pinned to the open-PR issue-branch query, and the force-lab changed-file read goes through the pulls-files API for the resolved PR with no workspace git command), gating checkout, prompt staging, the actor gate, the Record/Configure/Clear bookkeeping, the agent, report publisher, and verify step, while the publisher and verify each re-read live state with exactly one resolved-PR binding and their own hard-stop exit 0 inside the close block, and a mid-run close sets skip_forward=true gating both handoffs; Get PR info, the publisher, and the verify body are pinned as whole normalized line sequences so no inserted, re-spelled, or reordered non-comment line can pass, a live_pr or live_state write in any assignment spelling (export/declare/readonly/local/typeset/printf -v/read included) other than the one canonical line fails, and the close region is pinned as its exact ordered sequence before every side effect; the decision handoff targets the resolved PR while the report stays on the trigger thread; every per-OS forwarder re-queries the live PR state instead of trusting the job-start snapshot (the dead snapshot output is gone) and gates EVERY decision action, routing a non-OPEN or unknown target to the Maintainer instead of posting /oc fix or /oc lab; the guard bodies are executed against a target-enforcing mock gh for OPEN, CLOSED, MERGED, and unknown states, the fix verify hard stop is executed under a close race here and the review verify hard stop under R19's decision-absent mid-run-close fixture (this rule pins its exact close region statically), every per-OS forwarder is executed across OPEN, closed, unknown, stale-snapshot, non-PR, and lab/default action targets asserting the exact posted trigger, and the step gates are simulated to prove zero agent runs and zero comments on a non-OPEN target with the OPEN path still running and forwarding, all mutation-self-tested gate by gate, close-block exit, linked-PR producer, force-lab API read, force-lab workspace git read, live binding, inserted line, prefixed second binding, live_state override, handoff target, guard order, and target binding (issue #781); issue #810 extends it to the fix verify/forward pair: the real verify body is executed over the pushed, retry, cap, retry-enumeration-failure, and closed-race matrix, the real forward gate is evaluated from the actual verify result and outputs, the real forward body is executed only when that gate allows it (exactly one /oc review on the pushed head, none on the failed cap, the enumeration failure, or the retry and closed-PR handoffs), the forward command, target, repo, and body are pinned as a whole normalized sequence and the target-enforcing mock rejects a retargeted post, the actor-denial branch is executed separately under AGENT_GATE=false and must exit 0 with neither retry nor skip_forward nor any comment (the matrix otherwise seeds AGENT_GATE=true), removing the fail-closed steps.verify.outcome == 'success' clause fails this rule alone; and issue #803 extends the fix matrix with stale-head, mixed-head, and head-read-failure fixtures (the pre-existing cap scenario covers wall-death-after-fresh-head) proving retries posted before the current head's push restart the budget at 1, mixed heads count only fresh retries, a fresh head that already burned its own three retries still trips the cap, and an unreadable head fails closed without posting; issue #814 extends it to the baseline read: the real baseline capture body is executed against a failing gh read and an empty head (both must exit nonzero and publish no head_before), the real verify body is executed with an empty baseline and a successful head read (it must exit 1 with no retry, no skip_forward, and no forward), the baseline body is whole-body pinned, the baseline step is actor-gated so a denied trigger stays a clean skip while the verify denial branch runs, the verify BASELINE_HEAD and AGENT_GATE env mappings are pinned to their source outputs, and reverting the capture to the swallowed read, removing the empty-baseline guard, dropping the actor gate, or rewiring either env fails this rule alone; issue #860 extends the publisher and verify state reads to the bot token with a separately captured error, a positive CLOSED/MERGED-only clean skip, a fail-closed unexpected state, and a fatal owner-PAT preflight, with the publisher body executed across OPEN, CLOSED, MERGED, 401, empty, auth-failure, empty-owner-plus-job-token, publisher-failure, publisher-fetch-failure, and no-decision fixtures, and every post-agent owner-PAT step pinning the GITHUB_TOKEN and enterprise fallbacks empty so the job token can never validate the preflight)" "ok"
     ;;
   *)
     check "R32" "open-PR guard missing or bypassable on the fix/review/per-OS arms: ${r32_out} (issue #781: a /oc fix on a merged or closed PR used to run the whole fix lane and forward the reviewer, /oc review ran on dead branches, the per-OS forwarders could post /oc fix on a closed PR, a prefixed second live_pr/linked_pr binding or a live_state override could restore a wrong-target or dead close check, and a linked-issue handoff could land on the issue thread; issue #814: a failed baseline read used to publish an empty baseline that let any non-empty head read report a push and forward an unchanged head, the fail-closed baseline could red a denied trigger, and the verify baseline and actor-gate env mappings could be rewired to constants; issue #860: the publisher and verify used the owner-PAT read with a swallowed error and treated any non-OPEN result as closed, so a 401 skipped publication and retry; the pre-fix unguarded shapes are the regression)" "bad"
