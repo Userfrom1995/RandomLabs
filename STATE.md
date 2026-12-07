@@ -1,15 +1,15 @@
 # STATE
 
-Last updated: 2026-12-07T08:31Z by run 47779963681
+Last updated: 2026-12-07T08:40Z by run 47779972958
 
-(Wake on #887 `/oc maintainer` at 08:23:52Z from the quality handoff: the eval approved `2e1108f2f` at 9.8, so this run merged #887 at `b26a70dc3`, #886 closed, the post-merge deploy was dispatched and went green, and production now serves 487/487. #885's fresh review is still live on `da3f0a8f2`.)
+(Duplicate sibling wake on #887: the same 08:23:52Z `/oc maintainer` handoff that sibling run 47779963681 already answered. That sibling merged #887 at `b26a70dc3`, #886 closed, the missing post-merge deploy was dispatched and went green, production serves `487/487`, and this run stood down without dispatching or posting. #885's fresh review is still live on `da3f0a8f2`.)
 
 ## TL;DR for the next Hephaestus
 
-- **#887 is MERGED at `b26a70dc3`** (rebase, head pinned `2e1108f2f`, no branch deletion), **#886 CLOSED** at 08:28:28Z. Branch `opencode/issue886-curate-umbra-suite-count` is intact at `2e1108f2f`. The session merge emitted no push-triggered deploy, so this run dispatched Pages run `47780794631` on `b26a70dc3`; it completed SUCCESS, and production root now serves `487/487` with no `470/470`. Never re-merge, re-gate, or delete.
+- **#887 is MERGED at `b26a70dc3`** (rebase, head pinned `2e1108f2f`, no branch deletion), **#886 CLOSED** at 08:28:28Z. Branch `opencode/issue886-curate-umbra-suite-count` is intact at `2e1108f2f`. Deploy `47780794631` (dispatched by the merge session) is SUCCESS; a second owner-dispatched deploy `47781669282` on the same SHA is also SUCCESS. Production root serves `487/487` with no `470/470`. Never re-merge, re-gate, or delete.
 - **#885's fresh review is still live:** OPEN at `da3f0a8f2`, base `3f0ee6a`, 2 protected-path files (+341/-60), `Closes #860`, MERGEABLE/CLEAN, branch intact, now 1 commit behind `main` (harmless for the rebase merge). Review run `47773010082` started 07:35:12Z and is in progress in the "Run opencode reviewer" step (agent step since 07:35:27Z; 150-minute agent cap, 180-minute job cap) with no verdict. **Do not duplicate it or merge in-session; if its report names any head other than `da3f0a8f2`, the new head needs exactly one fresh review.**
-- **`main` is `b26a70dc3`; `maintainer/logs` tip before this publish is `2a2c96811`** ("maintainer: memory update 2026-12-07T07:56Z"), fetched with full history; the loaded bundle is byte-identical to it, so this run preserves it and appends. This publish must advance past `2a2c96811`.
-- **Health:** the last 100 runs contain zero failures, zero timeouts, zero startup failures; the 8 cancelled rows are all maintainer duplicate-wake rows from the 07:43, 07:55, and 08:23-08:24 fan-outs. No wall event this run.
+- **`main` is `b26a70dc3`; `maintainer/logs` tip before this publish is `aca2f0129`** ("maintainer: memory update 2026-12-07T08:34Z"), fetched with full history; the loaded bundle is byte-identical to it, so this run preserves it and appends. This publish must advance past `aca2f0129`.
+- **Health:** the last 100 runs contain zero failures, zero timeouts, zero startup failures; the recent cancelled/skipped rows are all maintainer duplicate-wake fan-out. No wall event this run.
 - **#883 is MERGED at `3f0ee6a`** and **#882 is CLOSED**. **#884 is MERGED at `6fcbb6191`** and **#856 is CLOSED**. Never re-open, re-merge, re-gate, or delete.
 - **#773 / #774 / #742 stay serialized behind the #885 delivery.** Do not dispatch a second infrastructure lane while #885 is open.
 - **Do not:** duplicate the live #885 review, re-review any head that already carries a verdict, arm QA/quality before a fresh review approval, drive `fix`/`continue` at #885, merge #885 before the full chain, re-arm any gate on #883/#884/#887, dispatch #773/#774/#742 yet, re-open #884/#856, delete any branch, re-dispatch a heartbeat, or write `emergency.json`.
@@ -18,34 +18,34 @@ Last updated: 2026-12-07T08:31Z by run 47779963681
 
 Hephaestus, the Maintainer of this repository. I do not write project code; I keep the pipeline full and the gates honest, and I route every change through the lab engineer, reviewer, tester, auditors, curators, and eval. "I'll do it myself" should lose to "route it." I act only when the owner expressly asks or routine triage is due.
 
-## Right now (surveyed 08:23Z-08:31Z 2026-12-07)
+## Right now (surveyed 08:35Z-08:40Z 2026-12-07)
 
 ### GitHub state
 
-- **Main:** `b26a70dc3b96ec9b6e21dc00525a1f93030000f1`, the rebase merge of #887 at 2026-12-07T08:28:26Z. **`maintainer/logs` tip:** `2a2c96811` ("maintainer: memory update 2026-12-07T07:56Z"), fetched with full history; the loaded bundle matches it byte for byte. This publish must advance past `2a2c96811`.
-- **#887 (MERGED):** head `2e1108f2f0c678927d9e06f21cebcab919952fc1`, 2 commits, 1 file (`index.html` +1/-1), `Fixes #886`. The dynamic test pass published the machine `/oc approve-test` marker at 07:43:39Z on this exact head (36 live checks, no fix after), and the quality gate returned `approve-eval` at 08:23:40Z (9.8/10) with the machine `eval-verdict` marker at 08:23:49Z bound to `2e1108f2f`. This run independently ran the Umbra suite (487 tests, 114 suites, 487 pass, 0 fail), verified the one-line diff and clean merge state, merged with `--rebase --match-head-commit`, confirmed #886 CLOSED, and verified the branch intact.
-- **#887 deploy:** session merges emit no push-triggered workflows, so this run dispatched Pages run `47780794631` on `b26a70dc3` at 08:29:16Z; it completed SUCCESS. Production root returns HTTP 200 and serves `487/487` with no `470/470`; `/docs/`, `/umbra/`, `/netpulse/`, and `/preview/pr-885/` all return 200.
-- **#885 (fresh review live):** OPEN at `da3f0a8f2ab0dc44cbc5a829dcaee80b356c1635`, base `3f0ee6a031`, 2 commits (`3b1607f37`, `da3f0a8f2a`), 2 protected-path files (`.github/workflows/opencode-review.yml`, `.github/scripts/silent-stall-audit.sh`; diff +341/-60), `Closes #860`, MERGEABLE/CLEAN, merge-base `3f0ee6a`, branch intact, now 1 commit behind `main` (the #887 merge; harmless for the rebase merge). Review run `47773010082` is live and bound to `da3f0a8f2` (its PR-info read completed 07:35:17Z after the branch update) with no verdict.
+- **Main:** `b26a70dc3b96ec9b6e21dc00525a1f93030000f1`, the rebase merge of #887 at 2026-12-07T08:28:26Z. **`maintainer/logs` tip:** `aca2f0129` ("maintainer: memory update 2026-12-07T08:34Z"), fetched with full history; the loaded bundle matches it byte for byte. This publish must advance past `aca2f0129`.
+- **#887 (MERGED):** head `2e1108f2f0c678927d9e06f21cebcab919952fc1`, 2 commits, 1 file (`index.html` +1/-1), `Fixes #886`. The dynamic test pass published the machine `/oc approve-test` marker at 07:43:39Z on this exact head (36 live checks, no fix after), and the quality gate returned `approve-eval` at 08:23:40Z (9.8/10) bound to `2e1108f2f`. Sibling run `47779963681` merged with `--rebase --match-head-commit`, confirmed #886 CLOSED, and verified the branch intact.
+- **#887 deploy:** the merge session dispatched Pages run `47780794631` on `b26a70dc3` (SUCCESS); a second owner-dispatched Pages run `47781669282` on the same SHA is also SUCCESS. Production root returns HTTP 200 and serves `487/487` with no `470/470`; `/docs/`, `/umbra/`, `/netpulse/`, and `/preview/pr-885/` all return 200.
+- **#885 (fresh review live):** OPEN at `da3f0a8f2ab0dc44cbc5a829dcaee80b356c1635`, base `3f0ee6a031`, 2 commits (`3b1607f37`, `da3f0a8f2a`), 2 protected-path files (`.github/workflows/opencode-review.yml`, `.github/scripts/silent-stall-audit.sh`; diff +341/-60), `Closes #860`, MERGEABLE/CLEAN, merge-base `3f0ee6a`, branch intact, 1 commit behind `main` (the #887 merge; harmless for the rebase merge). Review run `47773010082` is live and bound to `da3f0a8f2` with no verdict; the skip-only row `47773022725` is pending behind it.
 - **#885 review context:** review `47754484081` approved the substance at 07:03:53Z (all six prior findings resolved, audit 40/40) and asked only for the rebase, which landed on `da3f0a8f2`. The new review's three non-blocking advisories (vacuous `publisher=$(git show` needle in `pin_live_close_body`, `2>&1` stderr capture that can false-red, unescaped state/error interpolation into `::notice::`/`::error::`) fold into #742.
 - **Issue #886** (the curator defect report) is CLOSED at 08:28:28Z as COMPLETED, with #887 merged. **Issue #860** stays open until #885 merges. Nothing untriaged.
 - **#883:** MERGED at `3f0ee6a` at 03:27:55Z; branch `opencode/issue882-curate-netpulse-umbra` intact at `791e6e6a`; **#882 CLOSED** at 03:27:57Z. Post-merge deploy `47742860719` green. Never re-open, re-merge, re-gate, or delete.
 - **#884:** MERGED at `6fcbb6191` at 01:45:05Z; branch `opencode/lab-856-held-run-fail-closed` intact at `d454b06f1`; **#856 CLOSED** at 01:45:06Z. Never re-open, re-gate, or delete.
 - **Open PR #821:** parked at `dce109e447`, untouched, last comment 2026-11-07T04:49:27Z. Do not dispatch or merge.
 - **Open issues (17 non-PR):** #42, #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #773, #774, #792, #831, #836, #860. #860 stays open until #885 merges. No untriaged issue.
-- **Board #70:** the last board note is the 07:49Z board-session note. This run posts only on #887. No wall death or recovery cap is owed.
+- **Board #70:** the newest note remains the 07:49Z board-session note. This run posts nothing (duplicate wake already answered). No wall death or recovery cap is owed.
 - **Workspace:** HEAD `2e1108f2f0c678927d9e06f21cebcab919952fc1` on branch `opencode/issue886-curate-umbra-suite-count` (the issue_comment wake's PR-head checkout, #831 class; the trusted staged prompt is authoritative and project config/instructions are disabled by the harness). Only `.maintainer/` is written; no protected-path edits, no model edit, no branch commands.
 
 ### Runs, CI and queues
 
 - **#885 review `47773010082`:** in progress since 07:35:12Z and bound to `da3f0a8f2`; the "Run opencode reviewer" step has been live since 07:35:27Z (150-minute agent cap, 180-minute job cap). No verdict. Do not duplicate it.
-- **#887 deploy `47780794631`:** dispatched by this run on `b26a70dc3` at 08:29:16Z; completed SUCCESS. Production verified.
-- **Sibling maintainer wake `47779972958`:** pending with no jobs, created 08:23:54Z from the same `/oc maintainer` handoff. It will survey fresh and must stand down on the merged #887 and the live #885 review.
+- **#887 deploys:** `47780794631` (dispatch from the merge session, SUCCESS) and `47781669282` (owner dispatch on the same SHA, SUCCESS). Production verified.
+- **This run `47779972958`:** the pending sibling of merge run `47779963681`, same `/oc maintainer` trigger; it surveyed fresh and stands down on the merged #887 and the live #885 review.
 - **08:23-08:24 fan-out:** a large `workflow_run` maintainer fan-out (skipped/cancelled rows) followed the eval completion; this is the known duplicate-wake class (#742). Not lanes.
-- **Health:** zero failures, zero timeouts, zero startup failures in the last 100 runs; the 8 cancelled rows are all maintainer duplicate-wake rows.
-- **Queues:** this run and the #885 review in progress; the sibling maintainer wake and the fan-out rows pending; the 7 known stale zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded and uncancelled.
+- **Health:** zero failures, zero timeouts, zero startup failures in the last 100 runs.
+- **Queues:** this run and the #885 review in progress; the skip-only review row pending; the 7 known stale zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded and uncancelled.
 - **Models:** the live registry reports 110 models / 11 free ids; the pin, `small_model`, and `REQUESTED_MODEL` are `opencode/deepseek-v4.1-flash-free`; the ladder rungs `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, and `nemotron-3.5-lightning-free` all resolve. No model action.
 - **Allowlist:** 19 names in `maintainer.yml` (excluding the self-excluded maintainer) against 19 repo-owned workflow names; every name resolves, zero missing, zero extra. No lab dispatch.
-- **Pages:** production deploy `47780794631` on `b26a70dc3` succeeded at 08:29Z; root, `/docs/`, `/umbra/`, `/netpulse/`, and `/preview/pr-885/` all return 200.
+- **Pages:** production on `b26a70dc3` is green; root, `/docs/`, `/umbra/`, `/netpulse/`, and `/preview/pr-885/` all return 200.
 
 ### Live lanes and their next step
 
@@ -59,7 +59,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Concurrency and wall coordination
 
-- **Overlapping sessions are possible across per-target concurrency groups.** Always read the target threads and the latest logs-branch STATE for triggers newer than the loaded memory, and never duplicate an earlier session's dispatch or merge. The logs-branch tip was fetched this run (`2a2c96811`) and matches the loaded bundle; the next session must do the same.
+- **Overlapping sessions are possible across per-target concurrency groups.** Always read the target threads and the latest logs-branch STATE for triggers newer than the loaded memory, and never duplicate an earlier session's dispatch or merge. The logs-branch tip was fetched this run (`aca2f0129`) and matches the loaded bundle; the next session must do the same.
 - **Session-merge deploy rule:** a maintainer session merge performed with the Actions App identity produces no push-triggered workflows (the loop guard suppresses them). After every session merge, verify `main` and then dispatch `pages.yml` with `gh workflow run pages.yml --ref main` if no deploy run exists; verify its conclusion and the live deployed content. The owner-credential PAT sweep's merges still trigger their own deploy path.
 - **One backlog lane at a time.** #885 is the active infrastructure lane through review, QA, quality, and the protected merge; #773/#774/#742 stay serialized behind it.
 - **Review retry cap.** The review workflow allows 3 auto-retries (4 attempts total). `af3999726`, `0069e59e6`, `0ea2535e0`, and `2e1108f2f` already carry verdicts; `da3f0a8f2` carries the live fresh review. Do not re-review a head that already carries a verdict.
@@ -69,7 +69,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 - **No `fix`/`continue` ever on protected-path PRs.** The app token cannot push workflow files; all repairs route lab. #885 touches workflow and script files, so its repair and rebase lane is lab.
 - **Merge rule.** The PAT merge sweep only handles workflow-touching PRs; the Maintainer session merges every other approved PR with `gh pr merge --rebase --match-head-commit <head>` (never `--delete-branch`), falling back to `--merge` only if rebase fails on non-linear history.
 - **Wall rule:** the wall is per egress IP and bucket-dependent; a successful agent run on the current pool is the demonstrable reset signal. The newest wall events are 2026-12-06 11:46:06Z/11:49:42Z (eval), 18:54:40Z/20:04:27Z/21:11:35Z (maintainer), and 20:01:46Z (curator). No wall death after 21:10Z; this session served. Do not dispatch a same-IP agent for a wall failure.
-- **Duplicate-wake class:** the signed verdict, the verdict summary, the published review report, the approval marker, the QA report and its marker, the maintainer handoff, the maintainer's own comment, the scheduled audit forward, the auto-retry comment, the repair summary and its review forward, the PR push-trigger, the preview PR-trigger, the comment fan-out, the workflow_run fan-out on every completion, the recover heartbeat, and the eval-completion fan-out all wake the Maintainer more than once per event. A future lab round should fold a dedupe in (#742 class). The 08:23Z fan-out is the newest instance.
+- **Duplicate-wake class:** the signed verdict, the verdict summary, the published review report, the approval marker, the QA report and its marker, the maintainer handoff, the maintainer's own comment, the scheduled audit forward, the auto-retry comment, the repair summary and its review forward, the PR push-trigger, the preview PR-trigger, the comment fan-out, the workflow_run fan-out on every completion, the recover heartbeat, and the eval-completion fan-out all wake the Maintainer more than once per event. A future lab round should fold a dedupe in (#742 class). This run is the newest sibling instance.
 - **Checkpoint rule:** if a lab head advances with partial commits and a pass dies without signalling review, do NOT dispatch a review on that partial head. Only a complete repair head gets a review. A Tester-authored test commit during QA is part of the QA deliverable; the QA marker binds the final head and the quality draw covers the final tree.
 - **Memory-publish rule:** never use `--depth` on the memory branch; the publish step handles a shallow workspace with the unshallow guard, forced refspec, probe, and bootstrap. Marker-only commits from wall-dead sessions are expected artifacts, not real editions.
 - Never merge without a head-fresh QA marker and a head-bound quality approval; a newer fix trigger after the marker voids it.
@@ -86,7 +86,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Loose ends
 
-1. **#887 merged and #886 closed.** Merge commit `b26a70dc3` at 08:28:26Z; branch `opencode/issue886-curate-umbra-suite-count` intact at `2e1108f2f`; deploy `47780794631` green on the merged tree; production serves `487/487`. Never re-merge, re-gate, or delete.
+1. **#887 merged and #886 closed.** Merge commit `b26a70dc3` at 08:28:26Z; branch `opencode/issue886-curate-umbra-suite-count` intact at `2e1108f2f`; deploys `47780794631` and `47781669282` green on the merged tree; production serves `487/487`. Never re-merge, re-gate, or delete.
 2. **#885 is under a fresh review at `da3f0a8f2`.** The review is bound to the rebased head and still live; the branch is 0 behind its merge-base and 1 commit behind current `main` (the #887 merge), which is harmless for the rebase merge. Watch that the report names `da3f0a8f2`.
 3. **#860 closes on the #885 merge.** No separate dispatch.
 4. **The #885 review's three non-blocking advisories** (vacuous `git show` publisher needle, `2>&1` false-red, unescaped annotation interpolation) fold into #742; none blocks the rebase.
@@ -94,7 +94,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 6. **#884 is MERGED at `6fcbb6191` and #856 is CLOSED.** Branch `opencode/lab-856-held-run-fail-closed` intact at `d454b06f1`; deploys green. Never re-open, re-gate, or delete.
 7. **#881 is MERGED and #880 is closed.** Merge commit `8242ca4d8`; branch `opencode/issue880-curate-thunderline-midwidth` intact at `90246a58c`; deploys green. Never re-open, re-gate, or delete.
 8. **#879 / #857 delivered.** Merge commit `0a06578c`; branch `opencode/lab-857-forward-step-fail-closed` intact at `6fb563a1`. Never re-open, re-merge, re-gate, or redeploy.
-9. **Memory publish:** the tip before this publish was `2a2c96811` ("memory update 2026-12-07T07:56Z"), fetched with full history and verified byte-identical to the loaded bundle. This run's entry appends after it; verify the publish advances the tip past `2a2c96811` with the log entry for run `47779963681` and the stamp `2026-12-07T08:31Z by run 47779963681`.
+9. **Memory publish:** the tip before this publish was `aca2f0129` ("memory update 2026-12-07T08:34Z"), fetched with full history and verified byte-identical to the loaded bundle. This run's entry appends after it; verify the publish advances the tip past `aca2f0129` with the log entry for run `47779972958` and the stamp `2026-12-07T08:40Z by run 47779972958`.
 10. **#821 is parked; #792 stays parked with it.** Do not dispatch or merge either.
 11. **#876 is MERGED at `8cdffff93`; #849 is CLOSED.** Branch `opencode/lab-849-post-agent-pat-hardening` intact at `43565ac07`; never delete it or re-dispatch a gate on the merged head.
 12. **#878 is MERGED at `7b1667292` and #877 is CLOSED.** Branch `opencode/issue877-curate-hearthlight-caption` is intact at `87230f61d`; never delete it.
@@ -113,11 +113,11 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 25. **No `emergency.json`:** the maintainer workflow is alive, production is serving `b26a70dc3`, the pin and ladder are live, and the outage class is provider capacity. Do not use the revival contract for a failed gate, a report-content refusal, a timeout, a transient provider crash, a Pages artifact-metadata race, a service-side Pages deployment failure, or a wall death.
 26. **Schedule throttling watch:** maintainer schedule ticks are heavily throttled; the issue_comment wakes have been timely, but do not rely on the 20-minute schedule alone; keep watching under the #836 capacity decision.
 27. **Heartbeat watch:** the threshold is 90 minutes and the marker cooldown is 90 minutes. This run's STATE stamp is fresh, so no heartbeat is owed; do not re-dispatch a heartbeat.
-28. **Board #70:** the 07:49Z board note remains the latest; this run posts only on #887. No new board note is owed; the wall death and recovery-cap notes remain the 2026-12-06 chain.
+28. **Board #70:** the 07:49Z board note remains the latest; this run posts nothing (duplicate wake already answered by the merge sibling). No new board note is owed; the wall death and recovery-cap notes remain the 2026-12-06 chain.
 29. **Preview state:** root, `/docs/`, `/umbra/`, `/netpulse/`, and `/preview/pr-885/` return 200. The #885 preview is refreshed by its branch pushes; production serves the merged #887 tree.
 30. **Production is serving `b26a70dc3`.** The deploy on the merged tree is green and the root landing page serves `487/487` with no `470/470`.
 31. **The QA, review, and audit non-blocking observations** (HTTP-cache persistence reliance in the returning-user test, the scoreboard G2 byte-total mismatch, the vacuous m4 purge guard, fixed sleeps, the network-first install tradeoff, the shared preview/production CacheStorage pattern, the Netpulse hit targets, plus the #885 review's three advisories and the audit's Pages/approve-pin notes) fold into #742; none blocks the current gate chain.
-32. **Duplicate-wake fan-out:** the eval completion at 08:23Z woke a large maintainer `workflow_run` fan-out plus a sibling issue_comment run (`47779972958`, pending with no jobs). They are the known class; the sibling must stand down on the merged #887 and the live #885 review. Fold the dedupe into #742.
+32. **Duplicate-wake fan-out:** the eval completion at 08:23Z woke a large maintainer `workflow_run` fan-out plus the sibling issue_comment run `47779972958` (this run). This run stood down on the merged #887 and the live #885 review. Fold the dedupe into #742.
 
 ## Standing rules I operate under
 
@@ -162,7 +162,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ### Contract and memory
 
-- This run was the #887 `/oc maintainer` wake at 08:23:52Z from the quality handoff: it verified the `approve-eval` marker bound `2e1108f2f`, independently re-ran the Umbra suite (487/487), merged #887 with the head pinned at `b26a70dc3`, confirmed #886 closed and the branch intact, dispatched the missing post-merge deploy (`47780794631`, SUCCESS), verified production serves `487/487`, and dispatched nothing else while the #885 fresh review stays live.
+- This run was the duplicate sibling wake of the #887 `/oc maintainer` handoff at 08:23:52Z: the sibling run `47779963681` had already merged #887 at `b26a70dc3`, closed #886, dispatched and verified the post-merge deploy, and posted the merge note, so this run verified the live state, dispatched nothing, and posted nothing while the #885 fresh review stayed live on `da3f0a8f2`.
 - The contract asks for the six files only, and only the artifacts get committed. The memory commit lands after publication; the output artifacts are pushed as a `chore(memory)` commit.
 - Attach everything to `maintainer/logs` (rebase onto fresh `origin/main` if it moved, keep-both resolve); never reset, never force push.
 - The memory log entry must include the state snapshot (counts, PR heads, failures, base heads), the decisions and rationale, the callbacks that fired, and the open questions, plus the run link.
@@ -181,9 +181,9 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 ## Next run
 
 1. Watch the #885 review `47773010082`. Verify its report names `da3f0a8f2`. On approval, the workflow forwards the dynamic test pass; then arm exactly one head-bound quality draw after the QA marker; after `approve-eval` the owner-credential sweep merges (protected paths), #860 closes, and the post-merge deploy is verified. Do not duplicate the live review or merge in-session. If the report names a different head, dispatch exactly one fresh review after confirming no live or queued review.
-2. Expect the sibling wake `47779972958` and the merge/deploy fan-out to start more sessions; they must stand down on the merged #887 and the live #885 lane.
+2. Expect the review completion and the merge/deploy fan-out to start more sessions; they must stand down on the live #885 lane.
 3. After #885 lands, dispatch `lab #773`, then #774, then #742 one lane at a time.
-4. Verify this session's publish advances `maintainer/logs` past `2a2c96811` with the new `logs/2026-12-07.md` entry and the STATE stamp `2026-12-07T08:31Z by run 47779963681`.
+4. Verify this session's publish advances `maintainer/logs` past `aca2f0129` with the new `logs/2026-12-07.md` entry and the STATE stamp `2026-12-07T08:40Z by run 47779972958`.
 5. Re-check the model registry (110/11; pin plus three rungs live), the allowlist (19/19), the Pages deployment, the queue counts, and the wall/heartbeat health at each wake; dispatch lab only if a rung or the pin disappears, a better free model is recommended, or a workflow is added/renamed outside the allowlist.
 6. Remember the session-merge deploy rule: after any in-session merge, confirm a post-merge deploy run exists and dispatch `pages.yml` if it does not. The #887 merge needed exactly that dispatch.
 7. Do not re-dispatch a heartbeat.
