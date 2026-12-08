@@ -7,10 +7,12 @@ Verifies against the shipped setup.sh and REGISTRY.md:
   test, lab, curator, auditor) alongside the original workflows
 - removing evaluator.md or opencode-eval.yml (and every other registered
   prompt or core workflow) makes --check exit 1 with a MISSING marker
-- a prompt file without a roster row, or a roster data row without exactly
-  one prompt path (including an indented row or a two-path row), makes
+- a prompt file without a roster row (hidden files included), or a roster
+  data row without exactly one prompt path in its last cell (indented,
+  pipe-less, two-path, duplicate-path, or stray middle-cell paths), makes
   --check exit 1 with the registry consistency marker, while a valid extra
-  table is ignored
+  table, a later roster-shaped table, and the GFM pipe-less table style are
+  accepted
 - the onboarding text lists the live /oc trigger surface with no stale
   entries, and the mock gh provably intercepts before the matrix runs
 - setup.sh carries zero em dashes (lab formatting invariant)
@@ -77,6 +79,32 @@ def insert_after_roster_row(text, row):
             lines.insert(index + 1, row)
             return "".join(lines)
     raise AssertionError("General roster row not found in REGISTRY.md")
+
+
+def strip_pipe_row(row):
+    body = row.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|"):
+        body = body[:-1]
+    return body.strip() + "\n"
+
+
+def make_pipe_less_table(text):
+    lines = text.splitlines(keepends=True)
+    result = []
+    in_table = False
+    for line in lines:
+        stripped = line.strip()
+        if not in_table and "Prompt file" in stripped and "|" in stripped:
+            in_table = True
+        if in_table:
+            result.append(strip_pipe_row(line))
+            if stripped.startswith("| General |"):
+                in_table = False
+            continue
+        result.append(line)
+    return "".join(result)
 
 
 def listed_paths(name):
@@ -233,8 +261,10 @@ class SetupCheckCoverageTest(unittest.TestCase):
         original = registry.read_text(encoding="utf-8")
         for row in (
             "| Rogue | x | worker | x | x | x |\n",
+            "Rogue | x | worker | x | x | x\n",
             "|Rogue|x|worker|x|x|x|\n",
             " | Rogue | x | worker | x | x | x |\n",
+            "\t| Rogue | x | worker | x | x | x |\n",
         ):
             with self.subTest(row=row.strip()):
                 registry.write_text(
@@ -256,10 +286,6 @@ class SetupCheckCoverageTest(unittest.TestCase):
             "| `.github/agents/maintainer.md` |",
             "| `.github/agents/maintainer.md` `.github/agents/evaluator.md` |",
             1,
-        ).replace(
-            "| `.github/agents/evaluator.md` |",
-            "| TBD |",
-            1,
         )
         self.assertNotEqual(modified, original)
         registry.write_text(modified, encoding="utf-8")
@@ -269,6 +295,35 @@ class SetupCheckCoverageTest(unittest.TestCase):
             registry.write_text(original, encoding="utf-8")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_middle_cell_prompt_path_fails_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        rogue = self.tree / ".github" / "agents" / "rogue.md"
+        rogue.write_text("# Rogue agent\n", encoding="utf-8")
+        try:
+            for middle in (
+                "`.github/agents/ghost.md`",
+                "see `.github/agents/ghost.md` now",
+            ):
+                with self.subTest(middle=middle):
+                    row = (
+                        "| Rogue | %s | worker | x | x | x |"
+                        " `.github/agents/rogue.md` |\n" % middle
+                    )
+                    registry.write_text(
+                        insert_after_roster_row(original, row), encoding="utf-8"
+                    )
+                    try:
+                        result = self.run_check()
+                    finally:
+                        registry.write_text(original, encoding="utf-8")
+                    self.assertEqual(
+                        result.returncode, 1, result.stdout + result.stderr
+                    )
+                    self.assertIn("INCONSISTENT", result.stdout)
+        finally:
+            rogue.unlink()
 
     def test_duplicate_roster_path_fails_the_consistency_check(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
@@ -288,6 +343,56 @@ class SetupCheckCoverageTest(unittest.TestCase):
             registry.write_text(original, encoding="utf-8")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_pipe_less_duplicate_roster_path_fails_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        rows = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(rows), 1)
+        registry.write_text(
+            insert_after_roster_row(original, strip_pipe_row(rows[0])),
+            encoding="utf-8",
+        )
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_hidden_prompt_file_fails_the_consistency_check(self):
+        for name in (".hidden.md", "..hidden.md"):
+            with self.subTest(name=name):
+                hidden = self.tree / ".github" / "agents" / name
+                hidden.write_text("# Hidden agent\n", encoding="utf-8")
+                try:
+                    result = self.run_check()
+                finally:
+                    hidden.unlink()
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn(".github/agents/" + name, result.stdout)
+                self.assertIn("UNREGISTERED", result.stdout)
+
+    def test_pipe_less_gfm_table_style_is_supported(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        modified = make_pipe_less_table(original)
+        self.assertIn("Prompt file\n", modified)
+        self.assertIn("---|---|---|---|---|---|---\n", modified)
+        self.assertNotIn("| General |", modified)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
 
     def test_valid_extra_table_does_not_break_the_consistency_check(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
