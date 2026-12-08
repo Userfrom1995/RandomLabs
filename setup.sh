@@ -35,24 +35,41 @@ for tool in git gh; do
   if need "$tool"; then status "$tool" "ok"; else ok=0; fi
 done
 
-# 2. Repo files (the lab body)
+# 2. Repo files (the lab body). Agent prompts are derived from the
+# REGISTRY.md roster (the prompt-file column) so a new agent cannot drift out
+# of the validation set; the shared protocol docs are listed explicitly
+# because they carry no roster row (issue #774).
+REGISTRY_FILE=".github/agents/REGISTRY.md"
 LAB_FILES=(
   "LAB.md"
   "AGENTS.md"
   "progress"
   ".github/agents/REGISTRY.md"
-  ".github/agents/maintainer.md"
-  ".github/agents/ideator.md"
-  ".github/agents/architect.md"
-  ".github/agents/researcher.md"
-  ".github/agents/builder.md"
-  ".github/agents/fixer.md"
-  ".github/agents/reviewer.md"
-  ".github/agents/tester.md"
-  ".github/agents/auditor.md"
-  ".github/agents/general.md"
+  ".github/agents/CREATING_AGENTS.md"
+  ".github/agents/delegation.md"
+  ".github/agents/skills.md"
+  ".github/agents/quality-gates.md"
+  ".github/agents/continuous-improvement.md"
   ".github/agents/decisions/README.md"
 )
+
+is_protocol_doc() {
+  case "$1" in
+    .github/agents/CREATING_AGENTS.md|.github/agents/delegation.md|.github/agents/skills.md|.github/agents/quality-gates.md|.github/agents/continuous-improvement.md)
+      return 0 ;;
+  esac
+  return 1
+}
+
+REGISTRY_PROMPTS=()
+if [ -f "$REGISTRY_FILE" ]; then
+  while IFS= read -r prompt_file; do
+    [ -n "$prompt_file" ] || continue
+    REGISTRY_PROMPTS+=("$prompt_file")
+    LAB_FILES+=("$prompt_file")
+  done < <(grep '^|' "$REGISTRY_FILE" | grep -oE '\.github/agents/[A-Za-z0-9_.-]+\.md' | sort -u)
+fi
+
 for f in "${LAB_FILES[@]}"; do
   if [ -e "$f" ]; then
     status "$f" "ok"
@@ -62,13 +79,72 @@ for f in "${LAB_FILES[@]}"; do
   fi
 done
 
+# 2b. Registry consistency: every prompt file on disk must be registered
+# (and therefore validated), every registered prompt must be in the
+# validation set, and no roster row may be missing its prompt path.
+if [ -f "$REGISTRY_FILE" ]; then
+  for prompt_file in .github/agents/*.md; do
+    [ -e "$prompt_file" ] || continue
+    if [ "$prompt_file" = "$REGISTRY_FILE" ]; then
+      continue
+    fi
+    if is_protocol_doc "$prompt_file"; then
+      continue
+    fi
+    registered=0
+    if [ "${#REGISTRY_PROMPTS[@]}" -gt 0 ]; then
+      for known in "${REGISTRY_PROMPTS[@]}"; do
+        if [ "$known" = "$prompt_file" ]; then
+          registered=1
+          break
+        fi
+      done
+    fi
+    if [ "$registered" -eq 0 ]; then
+      status "$prompt_file" "UNREGISTERED (add a REGISTRY.md roster row)"
+      ok=0
+    fi
+  done
+  if [ "${#REGISTRY_PROMPTS[@]}" -gt 0 ]; then
+    for prompt_file in "${REGISTRY_PROMPTS[@]}"; do
+      covered=0
+      for known in "${LAB_FILES[@]}"; do
+        if [ "$known" = "$prompt_file" ]; then
+          covered=1
+          break
+        fi
+      done
+      if [ "$covered" -eq 0 ]; then
+        status "$prompt_file" "UNVALIDATED (not in LAB_FILES)"
+        ok=0
+      fi
+    done
+  fi
+  roster_rows="$(grep -c '^| ' "$REGISTRY_FILE" 2>/dev/null || true)"
+  roster_rows="${roster_rows:-0}"
+  if [ "$roster_rows" -gt 0 ]; then
+    roster_rows=$((roster_rows - 1))
+  fi
+  if [ "$roster_rows" -ne "${#REGISTRY_PROMPTS[@]}" ]; then
+    status "$REGISTRY_FILE" "INCONSISTENT (roster row without a prompt path)"
+    ok=0
+  fi
+fi
+
 # 3. Workflows
 LAB_WORKFLOWS=(
   ".github/workflows/maintainer.yml"
   ".github/workflows/ideate.yml"
   ".github/workflows/opencode.yml"
   ".github/workflows/opencode-review.yml"
+  ".github/workflows/opencode-test.yml"
+  ".github/workflows/opencode-eval.yml"
+  ".github/workflows/opencode-recover.yml"
+  ".github/workflows/opencode-peros-test.yml"
   ".github/workflows/opencode-pr-trigger.yml"
+  ".github/workflows/lab.yml"
+  ".github/workflows/curator.yml"
+  ".github/workflows/auditor.yml"
   ".github/workflows/pages.yml"
 )
 for f in "${LAB_WORKFLOWS[@]}"; do
@@ -249,8 +325,12 @@ echo "== Onboarding =="
 echo "• GitHub holds workflow runs on the bot's PRs; approve them when asked."
 echo "  opencode.yml auto-approves held runs after every push; if it cannot, a"
 echo "  comment asks you to click Approve - do that once and the loop resumes."
-echo "• Talk to the lab with /oc comments: /oc build …, /oc continue, /oc fix,"
-echo "  /oc review, /oc test, /oc help (see AGENTS.md)."
+echo "• Talk to the lab with /oc comments on issues/PRs: /oc build …, /oc continue,"
+echo "  /oc fix, /oc architect, /oc plan, /oc research, /oc ideate, /oc review,"
+echo "  /oc test, /oc test-linux, /oc test-macos, /oc test-windows, /oc eval,"
+echo "  /oc lab, /oc auditor, /oc curate, /oc design, /oc design-ux,"
+echo "  /oc design-visual, /oc design-motion, /oc maintainer, /oc recover,"
+echo "  /oc approve-test, or /oc help (see AGENTS.md and REGISTRY.md)."
 echo "• Undo anytime: bash shutdown.sh"
 echo
 echo "Setup/validation done."
