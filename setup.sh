@@ -73,13 +73,19 @@ if [ -f "$REGISTRY_FILE" ]; then
   # unescaped pipes, matching how GFM renders the row. Each row must carry
   # exactly one distinct prompt path and it must be the row's last rendered
   # cell. A line after the table that is still a GFM table row (including a
-  # zero-pipe row such as `Rogue`) is counted and rejected; only a blank line
-  # or a block-level line (heading, list, fence, HTML block, thematic break,
-  # or indented code) ends the table. Pipe-bearing roster-looking rows are
-  # rejected regardless of indentation, a deliberate fail-closed deviation
-  # from GFM. A roster-shaped decoy table placed before the real roster still
-  # wins the parse (accepted residual: review round 1 N3). Findings: review
-  # round 1 F3/F4, Tester round 2 F1/F2/F4, review round 4 F1/F2/N1/N2.
+  # zero-pipe row such as `Rogue`) is counted and rejected. The table ends
+  # only at a blank line or at a block-level line, and the block test mirrors
+  # markdown-it's GFM table terminator set: indented code, ATX heading,
+  # blockquote, fence, thematic break, list item, and HTML block types 1-6
+  # (an HTML type 7 complete tag alone on a line cannot interrupt a table, so
+  # `<foo>` is a row here, matching GFM). This keeps ordinary rows such as
+  # `<http://example.com> | ...`, `<foo | ...`, `*-_`, `####### heading`, and
+  # `1234567890. note` fail-closed instead of silently ending the parse.
+  # Pipe-leading roster rows are rejected regardless of indentation, a
+  # deliberate fail-closed deviation from GFM. A roster-shaped decoy table
+  # placed before the real roster still wins the parse (accepted residual:
+  # review round 1 N3). Findings: review round 1 F3/F4, Tester round 2
+  # F1/F2/F4, review round 4 F1/F2/N1/N2, Tester round 3 F1/F2.
   while IFS="$(printf '\t')" read -r tag value; do
     case "$tag" in
       PROMPT)
@@ -131,16 +137,45 @@ if [ -f "$REGISTRY_FILE" ]; then
     function is_header(line) {
       return index(line, "|") > 0 && tolower(line) ~ /prompt[[:space:]]+file/
     }
-    function starts_block(line) {
+    function starts_block(line,    s, low, rest) {
       if (line ~ /^[[:space:]]*\|/) return 0
       if (line ~ /^[[:space:]]*(\t|[[:space:]]{4,})/) return 1
-      return line ~ /^[[:space:]]*#+([[:space:]]|$)/ \
-          || line ~ /^[[:space:]]*>/ \
-          || line ~ /^[[:space:]]*(```|~~~)/ \
-          || line ~ /^[[:space:]]*<[A-Za-z\/!?]/ \
-          || line ~ /^[[:space:]]*([*_-][[:space:]]*){3,}$/ \
-          || line ~ /^[[:space:]]*[*+-][[:space:]]/ \
-          || line ~ /^[[:space:]]*[0-9]+[.)][[:space:]]/
+      s = line
+      sub(/^[[:space:]]+/, "", s)
+      if (s == "") return 0
+      if (s ~ /^#{1,6}([[:space:]]|$)/) return 1
+      if (s ~ /^>/) return 1
+      if (s ~ /^~{3,}/) return 1
+      if (s ~ /^`{3,}/) {
+        rest = s
+        sub(/^`+/, "", rest)
+        if (index(rest, "`") == 0) return 1
+      }
+      if (s ~ /^<!--/) return 1
+      if (s ~ /^<\?/) return 1
+      if (s ~ /^<![A-Z]/) return 1
+      if (s ~ /^<!\[CDATA\[/) return 1
+      low = tolower(s)
+      if (low ~ /^<(script|pre|style|textarea)([[:space:]>]|$)/) return 1
+      if (low ~ /^<\/?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)([[:space:]]|\/?>|$)/) return 1
+      if (is_thematic_break(s)) return 1
+      if (s ~ /^[*+-]([[:space:]]|$)/) return 1
+      if (s ~ /^[0-9]{1,9}[.)]([[:space:]]|$)/) return 1
+      return 0
+    }
+    function is_thematic_break(s,    marker, i, c, n) {
+      marker = substr(s, 1, 1)
+      if (marker != "*" && marker != "-" && marker != "_") return 0
+      n = 0
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == marker) {
+          n++
+        } else if (c !~ /[[:space:]]/) {
+          return 0
+        }
+      }
+      return n >= 3
     }
     function count_paths(cell,    rest, n) {
       rest = cell

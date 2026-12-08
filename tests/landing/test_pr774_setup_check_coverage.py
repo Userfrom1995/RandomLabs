@@ -16,8 +16,18 @@ Verifies against the shipped setup.sh and REGISTRY.md:
   valid extra table, a later roster-shaped table, a block-level line after
   the table, an extra cell after the prompt cell, and the GFM outer-pipe-less
   table style are accepted
+- the roster continuation boundary matches the markdown-it GFM table row set:
+  ordinary rows that merely look like block starts (`<http://...>`, `<foo |`,
+  `<foo>`, mixed-character breaks such as `*-_`, 10-digit ordered markers, and
+  7+ hash runs) still count as rows and fail closed, while genuine GFM block
+  starts (indented code, ATX heading, blockquote, fence, same-character
+  thematic break, list item, HTML block types 1-6) end the table and are
+  accepted; the oracle shapes and the valid leading-pipe-less twins are
+  pinned below
+- a CRLF registry and an escaped-pipe cell are accepted like GFM
 - the onboarding text lists the live /oc trigger surface with no stale
-  entries, and the mock gh provably intercepts before the matrix runs
+  entries, the mock gh provably intercepts before the matrix runs, and
+  setup.sh itself reaches the mock for its secret listing
 - setup.sh carries zero em dashes (lab formatting invariant)
 
 Stdlib only, no extra runtime dependencies.
@@ -118,7 +128,14 @@ def listed_paths(name):
 
 
 def registry_prompts():
-    paths = re.findall(r"`(\.github/agents/[^`]+\.md)`", read(REGISTRY))
+    paths = []
+    for line in read(REGISTRY).splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        last = cells[-1].strip("` ") if cells else ""
+        if re.fullmatch(r"\.github/agents/[A-Za-z0-9_.-]+\.md", last):
+            paths.append(last)
     return sorted(set(paths))
 
 
@@ -210,6 +227,11 @@ class SetupCheckCoverageTest(unittest.TestCase):
         self.assertNotIn("MISSING", result.stdout)
         self.assertNotIn("UNREGISTERED", result.stdout)
         self.assertNotIn("INCONSISTENT", result.stdout)
+        self.assertEqual(
+            self.gh_calls(),
+            [["secret", "list", "--repo", "example/random-labs"]],
+            "setup.sh did not reach the mock gh secret listing",
+        )
 
     def test_check_fails_when_evaluator_prompt_is_removed(self):
         relative = ".github/agents/evaluator.md"
@@ -387,12 +409,186 @@ class SetupCheckCoverageTest(unittest.TestCase):
                 )
                 self.assertIn("INCONSISTENT", result.stdout)
 
+    def test_block_like_roster_rows_fail_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        for row in (
+            "<http://example.com> | x | worker | x | x | x",
+            "<foo | x",
+            "*-_",
+            "-_-",
+            "*_*",
+            "_*_",
+            "1234567890. note",
+            "1234567890) item",
+            "####### heading",
+            "<foo>",
+            "<span>",
+            '<a href="x">',
+            "</foo>",
+            "<x-custom>",
+            "``` `",
+        ):
+            with self.subTest(row=row):
+                registry.write_text(
+                    insert_after_roster_row(original, row + "\n"),
+                    encoding="utf-8",
+                )
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_block_like_duplicate_roster_rows_fail_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        for prefix in (
+            "<http://example.com>",
+            "<foo",
+            "*-_",
+            "1234567890. note",
+            "####### heading",
+            "<foo>",
+            "<span>",
+        ):
+            row = (
+                "%s | x | worker | x | x | x"
+                " | `.github/agents/general.md`" % prefix
+            )
+            with self.subTest(row=row):
+                registry.write_text(
+                    insert_after_roster_row(original, row + "\n"),
+                    encoding="utf-8",
+                )
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_outer_pipe_less_rows_with_ordinary_prefixes_are_accepted(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        general = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(general), 1)
+        for replacement in (
+            "General | Chat/assistant/housekeeping | worker | bootstrap"
+            " | 2026-08-12 | any other `/oc` | `.github/agents/general.md`",
+            "<foo | x | worker | x | x | x"
+            " | `.github/agents/general.md`",
+            "<http://example.com> | x | worker | x | x | x"
+            " | `.github/agents/general.md`",
+            "1234567890. note | x | worker | x | x | x"
+            " | `.github/agents/general.md`",
+            "<foo> | x | worker | x | x | x | `.github/agents/general.md`",
+            "<span> x | worker | x | x | x | x"
+            " | `.github/agents/general.md`",
+        ):
+            with self.subTest(row=replacement):
+                modified = original.replace(
+                    general[0].rstrip("\n"), replacement, 1
+                )
+                self.assertNotEqual(modified, original)
+                registry.write_text(modified, encoding="utf-8")
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 0, result.stdout + result.stderr
+                )
+                self.assertNotIn("INCONSISTENT", result.stdout)
+
+    def test_escaped_pipe_cell_is_accepted_like_gfm(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        general = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(general), 1)
+        replacement = (
+            "| General | see \\| note | worker | x | x | x"
+            " | `.github/agents/general.md` |"
+        )
+        modified = original.replace(general[0].rstrip("\n"), replacement, 1)
+        self.assertNotEqual(modified, original)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
+
+    def test_crlf_registry_is_accepted(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_bytes()
+        registry.write_bytes(original.replace(b"\n", b"\r\n"))
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_bytes(original)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
+
     def test_block_level_line_after_the_table_is_not_a_row(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
         original = registry.read_text(encoding="utf-8")
         for line in (
             "---\n",
             "***\n",
+            "___\n",
+            "* * *\n",
+            "- - -\n",
+            "_ _ _\n",
+            "# heading\n",
+            "######\n",
+            "> quote\n",
+            "> quote | x\n",
+            "```\n",
+            "~~~\n",
+            "```x\n",
+            "- item\n",
+            "+ item\n",
+            "* item\n",
+            "-\n",
+            "*\n",
+            "1. note\n",
+            "2. note\n",
+            "1.\n",
+            "1)\n",
+            "<div>\n",
+            "<div> x\n",
+            "</div> x\n",
+            "<pre>\n",
+            "<script>alert(1)</script>\n",
+            "<style>\n",
+            "<textarea>\n",
+            "<base href=x>\n",
+            "<link>\n",
+            "<p>x\n",
+            "<hr>\n",
+            "<table>\n",
+            "<title>\n",
+            "<!-- comment\n",
+            "<?php\n",
+            "<!DOCTYPE html>\n",
+            "<![CDATA[x]]>\n",
+            "  <div> x\n",
+            "   <div> x\n",
             "    echo a | sed s/x/y/\n",
             "\tcode with a | pipe\n",
         ):
