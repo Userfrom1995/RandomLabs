@@ -18,7 +18,11 @@ jobs:
   test:
     if: github.event.issue.pull_request != null && (startsWith(github.event.comment.body, '/oc test') || startsWith(github.event.comment.body, '/opencode test')) && !startsWith(github.event.comment.body, '/oc test-linux') && !startsWith(github.event.comment.body, '/opencode test-linux') && !startsWith(github.event.comment.body, '/oc test-macos') && !startsWith(github.event.comment.body, '/opencode test-macos') && !startsWith(github.event.comment.body, '/oc test-windows') && !startsWith(github.event.comment.body, '/opencode test-windows')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Issue #890: 180-minute job with the 150-minute agent cap below
+    # leaves 30 minutes of post-agent headroom for the lane guard, the
+    # fail-closed verify, the evidence gate, the report publication, and
+    # the forward chain (the #843 review-lane rule).
+    timeout-minutes: 180
     permissions:
       contents: write
       # Issue #743: `opencode github run` reacts to the triggering comment and
@@ -285,11 +289,16 @@ jobs:
           echo "runner_base_manifest_sha=${runner_base_manifest_sha}" >> "$GITHUB_OUTPUT"
           echo "Restored ${runner_path} from workflow commit ${GITHUB_SHA}; the checked-out edition is never executed and never auto-committed."
 
+      # Issue #890: a 90-minute tester cap was exhausted by an audit-heavy
+      # session (run 47786188803) before the decision file was written,
+      # losing the #885 gate. The cap is 150 under the 180-minute job cap,
+      # matching the review-lane #843 fix, and is regression-guarded by
+      # audit rule R25.
       - name: Run opencode tester
         id: test
         if: steps.actor_gate.outputs.run == 'true'
         continue-on-error: true
-        timeout-minutes: 90
+        timeout-minutes: 150
         uses: ./.github/actions/opencode-run
         env:
           BASH_ENV: /dev/null

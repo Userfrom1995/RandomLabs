@@ -78,8 +78,10 @@ concurrency:
 # workflow-published canonical bot-authored first-line marker, issue #629),
 # R23 guards the maintainer memory publish concurrency loop (issue #647),
 # R24 guards per-OS arm cap headroom plus the partial-report salvage step
-# (issue #692), R25 guards lab/fix agent cap headroom (lab agent >= 150
-# under job >= 180, fix agent >= 120 under job >= 180, issue #701),
+# (issue #692), R25 guards lab/fix/review/evaluator/tester/curator agent
+# cap headroom (lab/review/evaluator/tester agent >= 150 under job >= 180,
+# fix agent >= 120 under job >= 180, curator agent >= 90 under job >= 120,
+# issues #701, #827, #843, #873, #890),
 # R26 guards the create-issue dedupe guard (issue #668), R27 guards the
 # maintainer stray-PR cleanup boundary (schedule/dispatch classes only,
 # job-token auth, and loud auth/API failures, issue #699), and R28 guards

@@ -458,7 +458,7 @@ Round 13 also
   fresh gh config and scratch trees hold the job token, not the owner PAT;
   same-UID background-process access remains the documented residual).
 - **Lab, fix, review, evaluator, tester, and curator agent cap headroom
-  (issues #701, #827, #843, #873, #812)**: the lab agent step runs 150
+  (issues #701, #827, #843, #873, #812, #890)**: the lab agent step runs 150
   minutes under a 180-minute job, the fix agent step 120 under 180, the review
   agent step 150 under 180 (issue #843: review run 42749823343 on #837 invoked
   the audit 11 times, was killed at the 90-minute cap under the 120-minute
@@ -467,8 +467,10 @@ Round 13 also
   run 46840318374 on #872 timed out with no decision file after the full
   R1-R39 audit filled the old 105-minute cap exactly at the wire, and the
   replacement draw ran 105.1 minutes inside a 105.5-minute job), the tester
-  agent step 90 under 120 (issue #812 review round 18: the Tester arm was the
-  remaining agent cap outside R25's headroom contract), and the curator agent
+  agent step 150 under 180 (issue #890: raised from the 90/120 shape that
+  issue #812 review round 18 added to R25, after Tester run 47786188803 on
+  #885 was killed at the 90-minute cap under the 120-minute job while the
+  full audit ran), and the curator agent
   step 90 under 120 (30, 60, 30, 30, 30, and 30 minutes of post-agent
   headroom),
   so a worst-case cap death still leaves room for the fail-closed verify, the
@@ -491,7 +493,10 @@ Round 13 also
   the agent start epoch in `Clear runtime decision` and warns at 80 percent
   of the 150-minute cap through the advisory `Report evaluator cap
   utilization` step, so the next boundary is visible while the run is still
-  green. Audit rule R25 pins all six shapes
+  green. The tester prompt now carries the same bounded-audit discipline for
+  infrastructure runs: one full audit pass per session with its output saved,
+  then targeted re-checks for follow-ups instead of a full replay. Audit rule
+  R25 pins all six shapes
   (agent and job minimums plus >= 20 minutes of headroom; the executing step
   is resolved from a strict duplicate-key-rejecting YAML parse, where the `./`
   workspace and `$/` self-repository forms and path-equivalent `./` spellings

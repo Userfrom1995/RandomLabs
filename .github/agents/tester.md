@@ -59,7 +59,7 @@ A pull request is an **Infrastructure PR** if ANY changed file touches:
 - **Dynamic Infrastructure Validation**:
   1. Parse all modified workflow YAML files via `yaml.safe_load` in Python to verify schema and syntax validity.
   2. Validate shell scripts and inline workflow scripts using `bash -n` to catch syntax errors or invalid expansions.
-  3. Execute `.github/scripts/silent-stall-audit.sh` to ensure all silent-stall invariants (`R1`-`R39`) and non-cancelling concurrency rules remain intact.
+  3. Execute `.github/scripts/silent-stall-audit.sh` to ensure all silent-stall invariants (`R1`-`R39`) and non-cancelling concurrency rules remain intact. Run one full pass per session and save its output to a file (for example `/tmp/silent-stall-audit.out`); use that saved output plus targeted re-checks (`bash -n`, `yaml.safe_load`, focused greps) for every follow-up question instead of re-running the full audit. The audit has no per-rule filter flag, and repeated full passes are how the old 90-minute Tester cap was exhausted in issue #890; the step now runs 150 minutes under a 180-minute job, but the audit workload must still stay bounded.
   4. Audit trigger routing: verify that agent trigger aliases are cleanly captured and excluded from the generic handler.
   5. Audit formatting: verify that zero em dashes (Unicode U+2014) exist across all changed documents and scripts.
 - **Infrastructure Decision Handoff**:
