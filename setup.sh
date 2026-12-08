@@ -120,10 +120,12 @@ if [ -f "$REGISTRY_FILE" ]; then
       fi
     done
   fi
-  roster_rows="$(grep -c '^| ' "$REGISTRY_FILE" 2>/dev/null || true)"
+  # Count table lines rather than space-delimited rows so a malformed roster
+  # row cannot slip past the parser; subtract the header and separator lines.
+  roster_rows="$(grep -c '^|' "$REGISTRY_FILE" 2>/dev/null || true)"
   roster_rows="${roster_rows:-0}"
-  if [ "$roster_rows" -gt 0 ]; then
-    roster_rows=$((roster_rows - 1))
+  if [ "$roster_rows" -gt 1 ]; then
+    roster_rows=$((roster_rows - 2))
   fi
   if [ "$roster_rows" -ne "${#REGISTRY_PROMPTS[@]}" ]; then
     status "$REGISTRY_FILE" "INCONSISTENT (roster row without a prompt path)"
