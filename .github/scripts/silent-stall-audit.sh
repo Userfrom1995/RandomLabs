@@ -84,8 +84,8 @@
 # cap and the macOS/Windows arms must salvage a signed partial report through
 # the strict shared poster behind a provenance banner while the fail-closed
 # verify still concludes the run red), and the R25
-# lab/fix/review/evaluator/curator agent cap-headroom guard (issue #701: after
-# the per-OS arms were fixed, the
+# lab/fix/review/evaluator/tester/curator agent cap-headroom guard (issue
+# #701: after the per-OS arms were fixed, the
 # lab arm's 90-minute cap under a 120-minute job killed lab rounds 18 on #654
 # and 14 on #670, and the fix arm's 60-minute cap under a 120-minute job
 # killed three consecutive fix sessions on #693, all with no decision file
@@ -99,7 +99,10 @@
 # runs 150 under 180; issue #873 filled the evaluator's 105-minute cap exactly
 # at the wire on #872 while the replacement draw ran 105.1 minutes inside a
 # 105.5-minute job, so the evaluator arm now runs 150 under 180 and its
-# workflow warns at 80 percent utilization; all mutation-self-tested), and the
+# workflow warns at 80 percent utilization; issue #890 lost the #885 gate
+# at the Tester's 90-minute cap under a 120-minute job while the full audit
+# ran, so the tester arm now runs 150 under 180 too; all
+# mutation-self-tested), and the
 # R26 create-issue dedupe
 # guard (issue #668: two concurrent per-target Maintainer ticks independently filed
 # the same finding as #665/#666 because the hardcoded create_issue handler
@@ -207,7 +210,7 @@
 # review-comment publication-evidence guard, the paginated
 # comment-read guard, the PAT merge approval binding, the tester
 # verdict publication contract, the maintainer memory publish
-# concurrency contract, the lab/fix agent cap-headroom contract, the
+# concurrency contract, the six-arm agent cap-headroom contract, the
 # create-issue dedupe guard, the maintainer stray-PR cleanup guard, the
 # phase thread-binding plus build-push attribution guard, and the
 # trailer-strip thread-binding guard, the agent bootstrap token-scope
@@ -15184,24 +15187,32 @@ else
   check "R24" "per-OS cap headroom or partial-report salvage missing:${r24_bad} (issue #692: a 90-minute agent cap under a 120-minute job left no artifacts after a cap death)" "bad"
 fi
 
-# [R25] Lab, fix, review, and curator agent cap headroom (issues #701,
-# #827, #843): after issue #692 fixed the per-OS arms, the lab and fix arms
-# still ran near-wire caps and lost near-complete work three times in one
-# morning. Lab round 18 on #654 (run 39208513680) and round 14 on #670 (run
-# 39212805887) both died at the 90-minute lab agent cap under the 120-minute
-# job with no decision file, and three consecutive fix sessions on #693 (runs
-# 39203327749, 39203442325, 39208619311) died at the 60-minute fix agent cap
-# with the edits nearly complete and unpushed; in every case the fail-closed
-# verify correctly refused to publish partial state and the runner discarded
-# the session. Issue #827 repeated the class on the curator arm: the 06:00Z
-# self-heal pass completed the audit and filed #825, then died at the
-# 60-minute cap under the 75-minute job one minute after creating its local
-# remediation branch, with no commit, push, PR, or decision file. Issue #843
-# repeated the class on the review arm: review run 42749823343 on PR #837
-# invoked this audit 11 times and was killed by the reviewer step's
-# 90-minute cap at 05:00:19Z, so the report file never existed, the publish
-# step failed, and the leftover wrong-nonce decision was discarded with no
-# auto-retry (the fresh review waited for the provider wall to lift).
+# [R25] Lab, fix, review, evaluator, tester, and curator agent cap headroom
+# (issues #701, #827, #843, #873, #890): after issue #692 fixed the per-OS
+# arms, the lab and fix arms still ran near-wire caps and lost near-complete
+# work three times in one morning. Lab round 18 on #654 (run 39208513680) and
+# round 14 on #670 (run 39212805887) both died at the 90-minute lab agent cap
+# under the 120-minute job with no decision file, and three consecutive fix
+# sessions on #693 (runs 39203327749, 39203442325, 39208619311) died at the
+# 60-minute fix agent cap with the edits nearly complete and unpushed; in
+# every case the fail-closed verify correctly refused to publish partial
+# state and the runner discarded the session. Issue #827 repeated the class
+# on the curator arm: the 06:00Z self-heal pass completed the audit and filed
+# #825, then died at the 60-minute cap under the 75-minute job one minute
+# after creating its local remediation branch, with no commit, push, PR, or
+# decision file. Issue #843 repeated the class on the review arm: review run
+# 42749823343 on PR #837 invoked this audit 11 times and was killed by the
+# reviewer step's 90-minute cap at 05:00:19Z, so the report file never
+# existed, the publish step failed, and the leftover wrong-nonce decision was
+# discarded with no auto-retry (the fresh review waited for the provider wall
+# to lift). Issue #873 filled the evaluator's 105-minute cap exactly at the
+# wire on #872 while the replacement draw ran 105.1 minutes inside a
+# 105.5-minute job. Issue #890 repeated the class on the tester arm: Tester
+# run 47786188803 on PR #885 was killed by the 90-minute step cap at
+# 10:34:11Z after repeated full audit passes on an infrastructure PR, so no
+# decision file existed and the fail-closed verify red at 10:35:04Z; the
+# bounded same-model provider-stall retry had already recovered at 10:09:22Z,
+# so the workload plus the cap, not the stall, was the cause.
 # Properties:
 #   1. the lab arm's agent-step cap is at least 150 minutes under a job cap
 #      of at least 180 minutes;
@@ -15209,9 +15220,13 @@ fi
 #      of at least 180 minutes;
 #   3. the review arm's agent-step cap is at least 150 minutes under a job
 #      cap of at least 180 minutes (issue #843);
-#   4. the curator arm's agent-step cap is at least 90 minutes under a job
+#   4. the evaluator arm's agent-step cap is at least 150 minutes under a
+#      job cap of at least 180 minutes (issue #873);
+#   5. the tester arm's agent-step cap is at least 150 minutes under a job
+#      cap of at least 180 minutes (issue #890);
+#   6. the curator arm's agent-step cap is at least 90 minutes under a job
 #      cap of at least 120 minutes;
-#   5. each agent step leaves at least 20 minutes of headroom under its job
+#   7. each agent step leaves at least 20 minutes of headroom under its job
 #      cap, so the post-agent chain (verify, strip, push, forward, self-heal)
 #      still runs after a worst-case cap death.
 # The rule resolves the executing agent step from a strict
@@ -15260,7 +15275,8 @@ fi
 #     agent cap, the job cap, and (with both minimums still satisfied) the
 #     headroom one at a time; each mutant must be caught with its expected
 #     error class and the pristine copy must stay clean, so the lab, fix,
-#     review, and curator assertions cannot be satisfied by a dead check;
+#     review, evaluator, tester, and curator assertions cannot be satisfied
+#     by a dead check;
 #   - every mutant copy carries an inline YAML comment after its timeout
 #     digits (issue #829 review F1), so the mutation helpers must rewrite the
 #     same grammar the checker tolerates; a helper that only matches a line
@@ -16062,17 +16078,17 @@ r25_expected_if="steps.actor_gate.outputs.run == 'true'"
 r25_check_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator"
 r25_expected_id="test"
 r25_expected_if="steps.actor_gate.outputs.run == 'true'"
-r25_check_arm "$TEST_WF" "test" "Run opencode tester" 90 120 "test"
+r25_check_arm "$TEST_WF" "test" "Run opencode tester" 150 180 "test"
 r25_selftest_arm "$LAB_WF" "lab" "Run opencode lab engineer agent" 150 180 "opencode" "steps.actor_gate.outputs.run == 'true'" "lab"
 r25_selftest_arm "$OPENCODE_WF" "fix" "Run opencode fix agent" 120 180 "opencode" "steps.actor_gate.outputs.run == 'true' && steps.fix_guard.outputs.open == 'true'" "fix"
 r25_selftest_arm "$REVIEW_WF" "review" "Run opencode reviewer" 150 180 "review" "steps.actor_gate.outputs.run == 'true' && steps.pr-info.outputs.is_pr == 'true' && steps.review_guard.outputs.open == 'true'" "review"
 r25_selftest_arm "$EVAL_WF" "eval" "Run evaluator agent" 150 180 "evaluator" "steps.actor_gate.outputs.run == 'true'" "eval"
 r25_selftest_arm "$CURATOR_WF" "curate" "Run curator agent" 90 120 "curator" "steps.actor_gate.outputs.run == 'true'" "curator"
-r25_selftest_arm "$TEST_WF" "test" "Run opencode tester" 90 120 "test" "steps.actor_gate.outputs.run == 'true'" "test"
+r25_selftest_arm "$TEST_WF" "test" "Run opencode tester" 150 180 "test" "steps.actor_gate.outputs.run == 'true'" "test"
 if [ -z "$r25_bad" ]; then
-  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), the evaluator agent cap is >= 150 under a job cap >= 180 (issue #873), the tester agent cap is >= 90 under a job cap >= 120 (issue #812 review round 18), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round, #873)" "ok"
+  check "R25" "the executing agent step is resolved from a strict duplicate-key-rejecting YAML parse: the job's unique runner step must be the canonical agent step, where the ./ workspace and \$/ self-repository forms and path-equivalent ./ spellings all normalize to the runner, and that step must carry the arm's expected id and exact actor gate, so name-colon, flow-mapping, multiline plain-scalar, explicit-key, block-scalar, self-repository, and path-equivalent spellings cannot hide the real step behind a skipped decoy; the lab agent cap is >= 150 minutes under a job cap >= 180, the fix agent cap is >= 120 under a job cap >= 180, the review agent cap is >= 150 under a job cap >= 180 (issue #843), the evaluator agent cap is >= 150 under a job cap >= 180 (issue #873), the tester agent cap is >= 150 under a job cap >= 180 (issue #890), and the curator agent cap is >= 90 under a job cap >= 120, each leaving >= 20 minutes of post-agent headroom for the verify/strip/push/forward/self-heal chain; caps must be plain decimal integers (quoted, block-scalar, float, boolean, and octal-looking values fail closed), a canonical step disabled by a normalized false condition (\${{false}}, False, 0, null, or ~) fails, a canonical step whose gate is not the arm's exact actor gate fails as agent-step-if-not-exact, a uses scalar that contains the runner path but does not normalize to it fails as unbound, inline YAML anchors/tags/block indicators on a uses value are rejected, and mutation self-tests prove the agent-cap, job-cap, headroom, decoy, multiline, flow-mapping, explicit-key, explicit-key block-scalar, quoted-cap, disabled-step, non-exact-gate, self-repository, path-equivalent, and uses-indirection checks load-bearing on every arm on the plain, inline-commented, and pre-commented timeout shapes the checker accepts, including that the comment helpers insert their marker and treat an already-commented target line as a successful find (issues #701, #827, #829, #843 review F2, #843 eval, #843 review round, #873, #890)" "ok"
 else
-  check "R25" "lab/fix/review/evaluator/tester/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; issue #873: a 105-minute evaluator cap under 120 lost the #872 verdict exactly at the wire; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
+  check "R25" "lab/fix/review/evaluator/tester/curator cap headroom or agent-step binding missing:${r25_bad} (issue #701: a 90-minute lab cap under 120 and a 60-minute fix cap under 120 discarded near-complete sessions at the wire; issue #827: a 60-minute curator cap under 75 lost the #825 remediation branch; issue #843: a 90-minute review cap under 120 lost the #837 verdict with no report and no retry; issue #873: a 105-minute evaluator cap under 120 lost the #872 verdict exactly at the wire; issue #890: a 90-minute tester cap under 120 lost the #885 gate after repeated full audit passes; the parse binding normalizes the ./ workspace and \$/ self-repository forms and path-equivalent spellings to the same runner, binds the arm's exact step id and actor gate, and closes name-colon, multiline, flow-mapping, explicit-key, block-scalar, and inline-anchored-uses shapes that a text count could not bind)" "bad"
 fi
 
 # [R26] Create-issue dedupe guard (issue #668): Maintainer concurrency is
@@ -24057,7 +24073,7 @@ EXPECTED_TEST_JOB_IF = (
     "!startsWith(github.event.comment.body, '/opencode test-windows')"
 )
 EXPECTED_TEST_JOB_RUNS_ON = "ubuntu-latest"
-EXPECTED_TEST_JOB_TIMEOUT = 120
+EXPECTED_TEST_JOB_TIMEOUT = 180
 # Issue #812 review round 13: the test and review workflow concurrency maps
 # were value-unpinned, so `cancel-in-progress: off` or a changed group stayed
 # green while the official parser rejects the YAML 1.1 spelling. Pin both maps
@@ -24406,7 +24422,7 @@ EXPECTED_CONCURRENCY = {
 # A legitimate prompt or staging-step change updates the matching constant in
 # the same PR.
 EXPECTED_EVAL_PROMPT_SHA256 = "ed92d7133c210105834146c55e19ed53695ba301589db226f48fa6bc661e2a30"
-EXPECTED_TEST_PROMPT_SHA256 = "e52e11b5273a17bff7a188c85eaca899e8e37e274f68cd06d6d475a5b28f25fe"
+EXPECTED_TEST_PROMPT_SHA256 = "d38350d70dc53bafa6e90117ed4614e03700f7d7943a3309e956d0e432f4dacf"
 # Issue #713 review round 9: the Tester agent's with.prompt scalar is part of
 # the gate contract too (it carries the live-execution and decision-file
 # instructions). Pin it by SHA-256 instead of a substring check, so a workflow
@@ -28515,8 +28531,8 @@ if test_doc is not None:
         )
     for raw_label, old, new in (
         ("off", "cancel-in-progress: false", "cancel-in-progress: off"),
-        ("sexagesimal", "timeout-minutes: 120", "timeout-minutes: 2:00"),
-        ("underscore", "timeout-minutes: 90", "timeout-minutes: 9_0"),
+        ("sexagesimal", "timeout-minutes: 180", "timeout-minutes: 3:00"),
+        ("underscore", "timeout-minutes: 150", "timeout-minutes: 15_0"),
     ):
         raw_path = raw_replace_variant(
             TEST_WF, ((old, new),), "test-raw-scalar-%s.yml" % raw_label
@@ -45108,7 +45124,7 @@ if [ "$fail" -gt 0 ]; then
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/evaluator/tester/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
