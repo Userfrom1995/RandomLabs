@@ -62,12 +62,75 @@ is_protocol_doc() {
 }
 
 REGISTRY_PROMPTS=()
+registry_rows=0
+registry_path_rows=0
+registry_unique_rows=0
 if [ -f "$REGISTRY_FILE" ]; then
-  while IFS= read -r prompt_file; do
-    [ -n "$prompt_file" ] || continue
-    REGISTRY_PROMPTS+=("$prompt_file")
-    LAB_FILES+=("$prompt_file")
-  done < <(grep '^|' "$REGISTRY_FILE" | grep -oE '\.github/agents/[A-Za-z0-9_.-]+\.md' | sort -u)
+  # Parse the roster table row by row. A data row may be indented (CommonMark
+  # allows leading spaces) and must end with exactly one prompt path; the
+  # parser stops at the first non-table line, so an unrelated later table is
+  # never counted as roster rows (review round 1 findings F3/F4).
+  while IFS="$(printf '\t')" read -r tag value; do
+    case "$tag" in
+      PROMPT)
+        REGISTRY_PROMPTS+=("$value")
+        LAB_FILES+=("$value")
+        ;;
+      COUNT) registry_rows="$value" ;;
+      PATHS) registry_path_rows="$value" ;;
+      UNIQUE) registry_unique_rows="$value" ;;
+    esac
+  done < <(awk '
+    BEGIN { in_table = 0; saw_header = 0; finished = 0; rows = 0; paths = 0; unique = 0 }
+    function is_separator(line) {
+      return line ~ /^[[:space:]]*\|[[:space:]:|-]+\|[[:space:]]*$/
+    }
+    /^[[:space:]]*\|/ {
+      if (finished) next
+      if (!in_table) {
+        if (!saw_header) {
+          if (tolower($0) ~ /\|.*prompt[[:space:]]+file/) saw_header = 1
+          next
+        }
+        if (is_separator($0)) {
+          in_table = 1
+          next
+        }
+        saw_header = 0
+        if (tolower($0) ~ /\|.*prompt[[:space:]]+file/) saw_header = 1
+        next
+      }
+      rows++
+      row = $0
+      sub(/[[:space:]]*\|[[:space:]]*$/, "", row)
+      n = split(row, cells, /\|/)
+      cell = cells[n]
+      gsub(/`/, "", cell)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", cell)
+      if (cell ~ /^\.github\/agents\/[A-Za-z0-9_.-]+\.md$/) {
+        paths++
+        if (!(cell in seen)) {
+          seen[cell] = 1
+          unique++
+          print "PROMPT\t" cell
+        }
+      }
+      next
+    }
+    {
+      if (in_table) {
+        in_table = 0
+        finished = 1
+      } else if (saw_header) {
+        saw_header = 0
+      }
+    }
+    END {
+      print "COUNT\t" rows
+      print "PATHS\t" paths
+      print "UNIQUE\t" unique
+    }
+  ' "$REGISTRY_FILE")
 fi
 
 for f in "${LAB_FILES[@]}"; do
@@ -79,9 +142,9 @@ for f in "${LAB_FILES[@]}"; do
   fi
 done
 
-# 2b. Registry consistency: every prompt file on disk must be registered
-# (and therefore validated), every registered prompt must be in the
-# validation set, and no roster row may be missing its prompt path.
+# 2b. Registry consistency: every prompt file on disk must carry a roster row
+# (and therefore be validated), and every roster table data row must end with
+# exactly one distinct prompt path.
 if [ -f "$REGISTRY_FILE" ]; then
   for prompt_file in .github/agents/*.md; do
     [ -e "$prompt_file" ] || continue
@@ -105,30 +168,9 @@ if [ -f "$REGISTRY_FILE" ]; then
       ok=0
     fi
   done
-  if [ "${#REGISTRY_PROMPTS[@]}" -gt 0 ]; then
-    for prompt_file in "${REGISTRY_PROMPTS[@]}"; do
-      covered=0
-      for known in "${LAB_FILES[@]}"; do
-        if [ "$known" = "$prompt_file" ]; then
-          covered=1
-          break
-        fi
-      done
-      if [ "$covered" -eq 0 ]; then
-        status "$prompt_file" "UNVALIDATED (not in LAB_FILES)"
-        ok=0
-      fi
-    done
-  fi
-  # Count table lines rather than space-delimited rows so a malformed roster
-  # row cannot slip past the parser; subtract the header and separator lines.
-  roster_rows="$(grep -c '^|' "$REGISTRY_FILE" 2>/dev/null || true)"
-  roster_rows="${roster_rows:-0}"
-  if [ "$roster_rows" -gt 1 ]; then
-    roster_rows=$((roster_rows - 2))
-  fi
-  if [ "$roster_rows" -ne "${#REGISTRY_PROMPTS[@]}" ]; then
-    status "$REGISTRY_FILE" "INCONSISTENT (roster row without a prompt path)"
+  if [ "$registry_rows" -ne "$registry_path_rows" ] \
+     || [ "$registry_path_rows" -ne "$registry_unique_rows" ]; then
+    status "$REGISTRY_FILE" "INCONSISTENT (roster row without exactly one prompt path)"
     ok=0
   fi
 fi
@@ -327,12 +369,14 @@ echo "== Onboarding =="
 echo "• GitHub holds workflow runs on the bot's PRs; approve them when asked."
 echo "  opencode.yml auto-approves held runs after every push; if it cannot, a"
 echo "  comment asks you to click Approve - do that once and the loop resumes."
-echo "• Talk to the lab with /oc comments on issues/PRs: /oc build …, /oc continue,"
+echo "• Trigger the lab from issue or PR comments: /oc build …, /oc continue,"
 echo "  /oc fix, /oc architect, /oc plan, /oc research, /oc ideate, /oc review,"
 echo "  /oc test, /oc test-linux, /oc test-macos, /oc test-windows, /oc eval,"
 echo "  /oc lab, /oc auditor, /oc curate, /oc design, /oc design-ux,"
 echo "  /oc design-visual, /oc design-motion, /oc maintainer, /oc recover,"
 echo "  /oc approve-test, or /oc help (see AGENTS.md and REGISTRY.md)."
+echo "  Review, test, and eval require an open PR; /oc approve-test is the"
+echo "  Tester approval marker published by the test workflow."
 echo "• Undo anytime: bash shutdown.sh"
 echo
 echo "Setup/validation done."

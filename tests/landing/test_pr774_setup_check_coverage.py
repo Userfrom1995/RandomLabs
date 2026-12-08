@@ -7,14 +7,18 @@ Verifies against the shipped setup.sh and REGISTRY.md:
   test, lab, curator, auditor) alongside the original workflows
 - removing evaluator.md or opencode-eval.yml (and every other registered
   prompt or core workflow) makes --check exit 1 with a MISSING marker
-- a prompt file without a roster row, or a roster row without a prompt path,
-  makes --check exit 1 with the registry consistency marker
-- the onboarding text lists the live /oc trigger surface
+- a prompt file without a roster row, or a roster data row without exactly
+  one prompt path (including an indented row or a two-path row), makes
+  --check exit 1 with the registry consistency marker, while a valid extra
+  table is ignored
+- the onboarding text lists the live /oc trigger surface with no stale
+  entries, and the mock gh provably intercepts before the matrix runs
 - setup.sh carries zero em dashes (lab formatting invariant)
 
 Stdlib only, no extra runtime dependencies.
 Run: python3 tests/landing/test_pr774_setup_check_coverage.py
 """
+import json
 import os
 import re
 import shutil
@@ -47,17 +51,32 @@ SCRUB_ENV = (
 )
 
 MOCK_GH = """#!/usr/bin/env python3
+import json
+import os
 import sys
 
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(sys.argv[1:]) + "\\n")
 try:
     sys.stdin.buffer.read()
 except Exception:
     pass
 """
 
+GENERAL_FALLBACK_TRIGGERS = {"/oc help"}
+
 
 def read(path):
     return path.read_text(encoding="utf-8")
+
+
+def insert_after_roster_row(text, row):
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.startswith("| General |"):
+            lines.insert(index + 1, row)
+            return "".join(lines)
+    raise AssertionError("General roster row not found in REGISTRY.md")
 
 
 def listed_paths(name):
@@ -97,6 +116,7 @@ class SetupCheckCoverageTest(unittest.TestCase):
         make_lab_tree(self.tree)
         mock_bin = Path(self.tempdir.name) / "bin"
         mock_bin.mkdir()
+        self.log = Path(self.tempdir.name) / "gh.log"
         gh = mock_bin / "gh"
         gh.write_text(MOCK_GH, encoding="utf-8")
         gh.chmod(0o755)
@@ -109,6 +129,29 @@ class SetupCheckCoverageTest(unittest.TestCase):
             self.env.get("PATH", ""),
         )
         self.env["GITHUB_REPOSITORY"] = "example/random-labs"
+        self.env["MOCK_GH_LOG"] = str(self.log)
+        self.assertEqual(shutil.which("gh", path=self.env["PATH"]), str(gh))
+        probe = subprocess.run(
+            ["gh", "interception-probe"],
+            cwd=self.tree,
+            env={"PATH": self.env["PATH"], "MOCK_GH_LOG": str(self.log)},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        self.assertEqual(self.gh_calls(), [["interception-probe"]])
+        self.log.unlink()
+
+    def gh_calls(self):
+        if not self.log.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self.log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
 
     def run_check(self):
         return subprocess.run(
@@ -135,7 +178,6 @@ class SetupCheckCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("MISSING", result.stdout)
         self.assertNotIn("UNREGISTERED", result.stdout)
-        self.assertNotIn("UNVALIDATED", result.stdout)
         self.assertNotIn("INCONSISTENT", result.stdout)
 
     def test_check_fails_when_evaluator_prompt_is_removed(self):
@@ -188,21 +230,96 @@ class SetupCheckCoverageTest(unittest.TestCase):
 
     def test_registry_row_without_a_prompt_path_fails_the_consistency_check(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
-        original = registry.read_bytes()
+        original = registry.read_text(encoding="utf-8")
         for row in (
-            b"\n| Rogue | x | worker | x | x | x |\n",
-            b"\n|Rogue|x|worker|x|x|x|\n",
+            "| Rogue | x | worker | x | x | x |\n",
+            "|Rogue|x|worker|x|x|x|\n",
+            " | Rogue | x | worker | x | x | x |\n",
         ):
-            with self.subTest(row=row):
-                registry.write_bytes(original + row)
+            with self.subTest(row=row.strip()):
+                registry.write_text(
+                    insert_after_roster_row(original, row), encoding="utf-8"
+                )
                 try:
                     result = self.run_check()
                 finally:
-                    registry.write_bytes(original)
+                    registry.write_text(original, encoding="utf-8")
                 self.assertEqual(
                     result.returncode, 1, result.stdout + result.stderr
                 )
                 self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_registry_row_with_two_prompt_paths_fails_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        modified = original.replace(
+            "| `.github/agents/maintainer.md` |",
+            "| `.github/agents/maintainer.md` `.github/agents/evaluator.md` |",
+            1,
+        ).replace(
+            "| `.github/agents/evaluator.md` |",
+            "| TBD |",
+            1,
+        )
+        self.assertNotEqual(modified, original)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_duplicate_roster_path_fails_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        rows = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(rows), 1)
+        registry.write_text(
+            insert_after_roster_row(original, rows[0]), encoding="utf-8"
+        )
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_valid_extra_table_does_not_break_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        extra = (
+            "\n\n| Co-maintainer | Mandate |\n"
+            "|---|---|\n"
+            "| Example | Scoped duty |\n"
+        )
+        registry.write_text(original + extra, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
+
+    def test_second_roster_shaped_table_is_ignored(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        extra = (
+            "\n\n| Name | Prompt file |\n"
+            "|---|---|\n"
+            "| Rogue | TBD |\n"
+        )
+        registry.write_text(original + extra, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
 
 
 class OnboardingTest(unittest.TestCase):
@@ -213,14 +330,34 @@ class OnboardingTest(unittest.TestCase):
         raise AssertionError("onboarding block not found in setup.sh")
 
     def test_onboarding_lists_the_live_trigger_surface(self):
-        registered = set(re.findall(r"`(/oc [a-z|-]+)`", read(REGISTRY)))
-        listed = set(re.findall(r"/oc [a-z][a-z|-]*", self.onboarding_text()))
+        registered = set(
+            re.findall(r"`(/oc [a-z][a-z0-9|-]*)`", read(REGISTRY))
+        )
+        self.assertTrue(registered, "REGISTRY.md lists no backticked triggers")
+        self.assertIn("/oc eval", registered)
+        self.assertIn("/oc test", registered)
+        listed = set(
+            re.findall(r"/oc [a-z][a-z0-9|-]*", self.onboarding_text())
+        )
         self.assertEqual(
             sorted(registered - listed),
             [],
             "onboarding omits registered triggers: %s"
             % sorted(registered - listed),
         )
+        self.assertEqual(
+            sorted(listed - registered - GENERAL_FALLBACK_TRIGGERS),
+            [],
+            "onboarding lists stale or unknown triggers: %s"
+            % sorted(listed - registered - GENERAL_FALLBACK_TRIGGERS),
+        )
+
+    def test_onboarding_marks_the_tester_marker_and_pr_only_modes(self):
+        text = " ".join(self.onboarding_text().split())
+        self.assertIn("/oc approve-test", text)
+        self.assertIn("Tester approval marker", text)
+        self.assertIn("published by the test workflow", text)
+        self.assertIn("Review, test, and eval require an open PR", text)
 
     def test_setup_has_no_em_dashes(self):
         self.assertNotIn("\u2014", read(SETUP))
