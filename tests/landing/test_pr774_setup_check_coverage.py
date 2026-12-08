@@ -7,12 +7,15 @@ Verifies against the shipped setup.sh and REGISTRY.md:
   test, lab, curator, auditor) alongside the original workflows
 - removing evaluator.md or opencode-eval.yml (and every other registered
   prompt or core workflow) makes --check exit 1 with a MISSING marker
-- a prompt file without a roster row (hidden files included), or a roster
-  data row without exactly one prompt path in its last cell (indented,
-  pipe-less, two-path, duplicate-path, or stray middle-cell paths), makes
-  --check exit 1 with the registry consistency marker, while a valid extra
-  table, a later roster-shaped table, and the GFM pipe-less table style are
-  accepted
+- a prompt file without a roster row (hidden files, well-known dot names, and
+  symlinks included), or a roster data row without exactly one prompt path in
+  its last rendered cell (indented, outer-pipe-less, zero-pipe, two-path,
+  duplicate-path, stray middle-cell, short, extra-column, escaped-pipe, or
+  malformed-backtick rows), makes --check exit 1 with the registry
+  consistency marker, while a
+  valid extra table, a later roster-shaped table, a block-level line after
+  the table, an extra cell after the prompt cell, and the GFM outer-pipe-less
+  table style are accepted
 - the onboarding text lists the live /oc trigger surface with no stale
   entries, and the mock gh provably intercepts before the matrix runs
 - setup.sh carries zero em dashes (lab formatting invariant)
@@ -81,7 +84,7 @@ def insert_after_roster_row(text, row):
     raise AssertionError("General roster row not found in REGISTRY.md")
 
 
-def strip_pipe_row(row):
+def strip_outer_pipes(row):
     body = row.strip()
     if body.startswith("|"):
         body = body[1:]
@@ -90,7 +93,7 @@ def strip_pipe_row(row):
     return body.strip() + "\n"
 
 
-def make_pipe_less_table(text):
+def make_outer_pipe_less_table(text):
     lines = text.splitlines(keepends=True)
     result = []
     in_table = False
@@ -99,7 +102,7 @@ def make_pipe_less_table(text):
         if not in_table and "Prompt file" in stripped and "|" in stripped:
             in_table = True
         if in_table:
-            result.append(strip_pipe_row(line))
+            result.append(strip_outer_pipes(line))
             if stripped.startswith("| General |"):
                 in_table = False
             continue
@@ -354,7 +357,7 @@ class SetupCheckCoverageTest(unittest.TestCase):
         ]
         self.assertEqual(len(rows), 1)
         registry.write_text(
-            insert_after_roster_row(original, strip_pipe_row(rows[0])),
+            insert_after_roster_row(original, strip_outer_pipes(rows[0])),
             encoding="utf-8",
         )
         try:
@@ -364,8 +367,121 @@ class SetupCheckCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("INCONSISTENT", result.stdout)
 
+    def test_zero_pipe_roster_row_fails_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        for row in (
+            "Rogue\n",
+            "`.github/agents/general.md`\n",
+        ):
+            with self.subTest(row=row.strip()):
+                registry.write_text(
+                    insert_after_roster_row(original, row), encoding="utf-8"
+                )
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_block_level_line_after_the_table_is_not_a_row(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        for line in (
+            "---\n",
+            "***\n",
+            "    echo a | sed s/x/y/\n",
+            "\tcode with a | pipe\n",
+        ):
+            with self.subTest(line=line.strip()):
+                registry.write_text(
+                    insert_after_roster_row(original, line), encoding="utf-8"
+                )
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 0, result.stdout + result.stderr
+                )
+                self.assertNotIn("INCONSISTENT", result.stdout)
+
+    def test_un_normalized_roster_rows_fail_the_consistency_check(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        general = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(general), 1)
+        for replacement in (
+            "| General | `.github/agents/general.md` |",
+            "| General | x | worker | x | x | x | x |"
+            " `.github/agents/general.md` |",
+            "| General | x | worker | x | x | x | see \\|"
+            " `.github/agents/general.md` |",
+        ):
+            with self.subTest(row=replacement):
+                modified = original.replace(
+                    general[0].rstrip("\n"), replacement, 1
+                )
+                self.assertNotEqual(modified, original)
+                registry.write_text(modified, encoding="utf-8")
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_text(original, encoding="utf-8")
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_extra_column_after_the_prompt_cell_is_ignored_like_gfm(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        general = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(general), 1)
+        replacement = (
+            "| General | x | worker | x | x | x |"
+            " `.github/agents/general.md` | note |"
+        )
+        modified = original.replace(general[0].rstrip("\n"), replacement, 1)
+        self.assertNotEqual(modified, original)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("INCONSISTENT", result.stdout)
+
+    def test_delimiter_that_does_not_match_the_header_fails_closed(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        modified = original.replace(
+            "|---|---|---|---|---|---|---|",
+            "|---|---|---|---|---|---|",
+            1,
+        )
+        self.assertNotEqual(modified, original)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("UNREGISTERED", result.stdout)
+
     def test_hidden_prompt_file_fails_the_consistency_check(self):
-        for name in (".hidden.md", "..hidden.md"):
+        for name in (".hidden.md", "..hidden.md", ".md", "..md"):
             with self.subTest(name=name):
                 hidden = self.tree / ".github" / "agents" / name
                 hidden.write_text("# Hidden agent\n", encoding="utf-8")
@@ -379,10 +495,49 @@ class SetupCheckCoverageTest(unittest.TestCase):
                 self.assertIn(".github/agents/" + name, result.stdout)
                 self.assertIn("UNREGISTERED", result.stdout)
 
-    def test_pipe_less_gfm_table_style_is_supported(self):
+    def test_symlinked_prompt_file_fails_the_consistency_check(self):
+        agents = self.tree / ".github" / "agents"
+        for name in ("rogue-link.md", ".rogue-link.md"):
+            with self.subTest(name=name):
+                link = agents / name
+                link.symlink_to(agents / "general.md")
+                try:
+                    result = self.run_check()
+                finally:
+                    link.unlink()
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn(".github/agents/" + name, result.stdout)
+                self.assertIn("UNREGISTERED", result.stdout)
+
+    def test_malformed_backticked_prompt_cell_fails_the_consistency_check(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
         original = registry.read_text(encoding="utf-8")
-        modified = make_pipe_less_table(original)
+        general = [
+            line
+            for line in original.splitlines(keepends=True)
+            if line.startswith("| General |")
+        ]
+        self.assertEqual(len(general), 1)
+        replacement = (
+            "| General | x | worker | x | x | x |"
+            " `.github/agents/gen`eral.md` |"
+        )
+        modified = original.replace(general[0].rstrip("\n"), replacement, 1)
+        self.assertNotEqual(modified, original)
+        registry.write_text(modified, encoding="utf-8")
+        try:
+            result = self.run_check()
+        finally:
+            registry.write_text(original, encoding="utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("INCONSISTENT", result.stdout)
+
+    def test_outer_pipe_less_gfm_table_style_is_supported(self):
+        registry = self.tree / ".github" / "agents" / "REGISTRY.md"
+        original = registry.read_text(encoding="utf-8")
+        modified = make_outer_pipe_less_table(original)
         self.assertIn("Prompt file\n", modified)
         self.assertIn("---|---|---|---|---|---|---\n", modified)
         self.assertNotIn("| General |", modified)
