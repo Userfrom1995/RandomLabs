@@ -189,13 +189,20 @@ class SetupCheckCoverageTest(unittest.TestCase):
     def test_registry_row_without_a_prompt_path_fails_the_consistency_check(self):
         registry = self.tree / ".github" / "agents" / "REGISTRY.md"
         original = registry.read_bytes()
-        registry.write_bytes(original + b"\n| Rogue | x | worker | x | x | x |\n")
-        try:
-            result = self.run_check()
-        finally:
-            registry.write_bytes(original)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("INCONSISTENT", result.stdout)
+        for row in (
+            b"\n| Rogue | x | worker | x | x | x |\n",
+            b"\n|Rogue|x|worker|x|x|x|\n",
+        ):
+            with self.subTest(row=row):
+                registry.write_bytes(original + row)
+                try:
+                    result = self.run_check()
+                finally:
+                    registry.write_bytes(original)
+                self.assertEqual(
+                    result.returncode, 1, result.stdout + result.stderr
+                )
+                self.assertIn("INCONSISTENT", result.stdout)
 
 
 class OnboardingTest(unittest.TestCase):
