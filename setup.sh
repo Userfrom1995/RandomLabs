@@ -68,11 +68,18 @@ registry_unique_rows=0
 if [ -f "$REGISTRY_FILE" ]; then
   # Parse the roster table row by row. GFM makes leading and trailing pipes
   # optional, so header, delimiter, and data rows are recognized with or
-  # without them; a data row may be indented. Each row must carry exactly one
-  # agent prompt path and it must be the row's last cell. The parser stops at
-  # the first blank line or block-level line after the table, so an unrelated
-  # later table is never counted as roster rows (review round 1 findings
-  # F3/F4, Tester findings F1/F2/F4).
+  # without them; a data row may be indented. Every row is normalized to the
+  # header width (short rows are padded, long rows truncated) and split on
+  # unescaped pipes, matching how GFM renders the row. Each row must carry
+  # exactly one distinct prompt path and it must be the row's last rendered
+  # cell. A line after the table that is still a GFM table row (including a
+  # zero-pipe row such as `Rogue`) is counted and rejected; only a blank line
+  # or a block-level line (heading, list, fence, HTML block, thematic break,
+  # or indented code) ends the table. Pipe-bearing roster-looking rows are
+  # rejected regardless of indentation, a deliberate fail-closed deviation
+  # from GFM. A roster-shaped decoy table placed before the real roster still
+  # wins the parse (accepted residual: review round 1 N3). Findings: review
+  # round 1 F3/F4, Tester round 2 F1/F2/F4, review round 4 F1/F2/N1/N2.
   while IFS="$(printf '\t')" read -r tag value; do
     case "$tag" in
       PROMPT)
@@ -84,20 +91,38 @@ if [ -f "$REGISTRY_FILE" ]; then
       UNIQUE) registry_unique_rows="$value" ;;
     esac
   done < <(awk '
-    BEGIN { state = 0; finished = 0; rows = 0; path_rows = 0; unique = 0 }
+    BEGIN {
+      state = 0; finished = 0; rows = 0; path_rows = 0; unique = 0
+      header_n = 0
+    }
     function trim(s) {
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
       return s
     }
-    function is_separator(line,    s, n, i, cells) {
+    function split_row(line, cells,    n, i) {
+      gsub(/\\\|/, "\001", line)
+      n = split(line, cells, /\|/)
+      for (i = 1; i <= n; i++) gsub("\001", "|", cells[i])
+      return n
+    }
+    function strip_outer(line,    s) {
       s = line
       sub(/^[[:space:]]+/, "", s)
       sub(/^\|/, "", s)
       sub(/[[:space:]]+$/, "", s)
       sub(/\|$/, "", s)
       sub(/[[:space:]]+$/, "", s)
+      return s
+    }
+    function header_cells(line,    s, cells) {
+      s = strip_outer(line)
+      return split_row(s, cells)
+    }
+    function is_separator(line,    s, n, i, cells) {
+      s = strip_outer(line)
       if (s == "") return 0
-      n = split(s, cells, /\|/)
+      n = split_row(s, cells)
+      if (header_n > 0 && n != header_n) return 0
       for (i = 1; i <= n; i++) {
         if (trim(cells[i]) !~ /^:?-+:?$/) return 0
       }
@@ -108,7 +133,14 @@ if [ -f "$REGISTRY_FILE" ]; then
     }
     function starts_block(line) {
       if (line ~ /^[[:space:]]*\|/) return 0
-      return line ~ /^[[:space:]]*(#|>|```|~~~|<|\*[[:space:]]|-[[:space:]]|\+[[:space:]]|[0-9]+[.)][[:space:]])/
+      if (line ~ /^[[:space:]]*(\t|[[:space:]]{4,})/) return 1
+      return line ~ /^[[:space:]]*#+([[:space:]]|$)/ \
+          || line ~ /^[[:space:]]*>/ \
+          || line ~ /^[[:space:]]*(```|~~~)/ \
+          || line ~ /^[[:space:]]*<[A-Za-z\/!?]/ \
+          || line ~ /^[[:space:]]*([*_-][[:space:]]*){3,}$/ \
+          || line ~ /^[[:space:]]*[*+-][[:space:]]/ \
+          || line ~ /^[[:space:]]*[0-9]+[.)][[:space:]]/
     }
     function count_paths(cell,    rest, n) {
       rest = cell
@@ -122,7 +154,10 @@ if [ -f "$REGISTRY_FILE" ]; then
     {
       if (finished) next
       if (state == 0) {
-        if (is_header($0)) state = 1
+        if (is_header($0)) {
+          header_n = header_cells($0)
+          state = 1
+        }
         next
       }
       if (state == 1) {
@@ -130,18 +165,22 @@ if [ -f "$REGISTRY_FILE" ]; then
           state = 2
           next
         }
-        state = is_header($0) ? 1 : 0
+        if (is_header($0)) {
+          header_n = header_cells($0)
+          state = 1
+        } else {
+          state = 0
+        }
         next
       }
       if ($0 ~ /^[[:space:]]*$/) { finished = 1; next }
       if (starts_block($0)) { finished = 1; next }
-      if (index($0, "|") == 0) { finished = 1; next }
       rows++
-      line = $0
-      sub(/^[[:space:]]*\|/, "", line)
-      sub(/[[:space:]]+$/, "", line)
-      sub(/\|[[:space:]]*$/, "", line)
-      n = split(line, cells, /\|/)
+      if (index($0, "|") == 0) next
+      n = split_row(strip_outer($0), cells)
+      if (n > header_n) n = header_n
+      for (i = n + 1; i <= header_n; i++) cells[i] = ""
+      n = header_n
       row_paths = 0
       row_path = ""
       for (i = 1; i <= n; i++) {
@@ -151,12 +190,14 @@ if [ -f "$REGISTRY_FILE" ]; then
         row_paths += count_paths(cell)
       }
       last = trim(cells[n])
-      gsub(/`/, "", last)
-      last = trim(last)
-      if (last ~ /^\.github\/agents\/[A-Za-z0-9_.-]+\.md$/) {
-        row_path = last
+      last_plain = last
+      gsub(/`/, "", last_plain)
+      last_plain = trim(last_plain)
+      if (last_plain ~ /^\.github\/agents\/[A-Za-z0-9_.-]+\.md$/ \
+          && (last == last_plain || last == "`" last_plain "`")) {
+        row_path = last_plain
       }
-      if (row_paths == 1 && last == row_path) {
+      if (row_paths == 1 && row_path != "" && last_plain == row_path) {
         path_rows++
         if (!(row_path in seen)) {
           seen[row_path] = 1
@@ -183,13 +224,13 @@ for f in "${LAB_FILES[@]}"; do
   fi
 done
 
-# 2b. Registry consistency: every prompt file on disk (hidden files included)
-# must carry a roster row and therefore be validated, and every roster table
-# data row must carry exactly one distinct prompt path in its last cell (a
-# stray path in any other cell is rejected).
+# 2b. Registry consistency: every top-level prompt file on disk (hidden files
+# and well-known dot names included) must carry a roster row and therefore be
+# validated, and every roster table data row must carry exactly one distinct
+# prompt path in its last rendered cell (a stray path in any other cell is
+# rejected).
 if [ -f "$REGISTRY_FILE" ]; then
-  for prompt_file in .github/agents/*.md .github/agents/.[!.]*.md .github/agents/..?*.md; do
-    [ -e "$prompt_file" ] || continue
+  while IFS= read -r prompt_file; do
     if [ "$prompt_file" = "$REGISTRY_FILE" ]; then
       continue
     fi
@@ -209,7 +250,7 @@ if [ -f "$REGISTRY_FILE" ]; then
       status "$prompt_file" "UNREGISTERED (add a REGISTRY.md roster row)"
       ok=0
     fi
-  done
+  done < <(find .github/agents -maxdepth 1 \( -type f -o -type l \) -name '*.md' | sort)
   if [ "$registry_rows" -ne "$registry_path_rows" ] \
      || [ "$registry_path_rows" -ne "$registry_unique_rows" ]; then
     status "$REGISTRY_FILE" "INCONSISTENT (roster rows need exactly one distinct prompt path each)"
