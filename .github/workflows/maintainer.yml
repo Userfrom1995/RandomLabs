@@ -1219,6 +1219,7 @@ jobs:
           GIT_COMMITTER_NAME: "Hephaestus (Maintainer)"
           GIT_COMMITTER_EMAIL: "github-actions[bot]@users.noreply.github.com"
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           dirty=$(git status --porcelain -- .github/workflows .github/agents opencode.json AGENTS.md LAB.md 2>/dev/null || true)
           if [ -z "$dirty" ]; then
@@ -1628,6 +1629,7 @@ jobs:
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           BOT_TOKEN: ${{ github.token }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           python3 -I - <<'PY'
           import json, os, re, subprocess, time
@@ -1986,6 +1988,7 @@ jobs:
           # never resolve gh/python3/git/jq from the agent's PATH. Pin the
           # system directories, as the owner-PAT trigger step does.
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           set -euo pipefail
           # Remove actions/checkout credential injection so PAT operations authenticate correctly
@@ -2302,6 +2305,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           new_sha=$(git ls-remote origin main | awk '{print $1}')
           if [ "${{ steps.pre_agent.outputs.sha }}" != "$new_sha" ] && [ -n "$new_sha" ]; then
@@ -2344,6 +2348,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           pre="${{ steps.pre_agent.outputs.sha }}"
           if [ -z "$pre" ]; then
@@ -2459,6 +2464,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || '' }}
           TRUSTED_SHA: ${{ steps.actor_gate.outputs.trusted_sha }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           set +e
           # Issue #713 review round 26: read the helper from the trusted
@@ -2476,4 +2482,4 @@ jobs:
             exit 1
           }
           APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash -s <<< "$approve"
+            /bin/bash -p -s <<< "$approve"

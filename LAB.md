@@ -1939,6 +1939,21 @@ harness is load-bearing, and a functional fixture proving the launcher is
 immune to `BASH_FUNC_git`, `BASH_FUNC_read`, and `BASH_FUNC_builtin` plus a
 `SHELLOPTS`/`PS4` payload while the plain-shell control is hijacked.
 
+R40 then closed the remaining owner-PAT steps (issue #742 follow-up): every
+owner-PAT step in all twelve workflows (77 total, including the 27 in
+`opencode.yml`, the 6 in `maintainer.yml`, and the 14 in
+`opencode-peros-test.yml`) pins the OS-specific privileged `bash -p` launcher,
+and every in-step child bash invocation keeps `-p`. R40 pins the per-workflow
+counts and the 77-step total, rejects a plain or missing launcher and a
+non-privileged child bash, and proves the launcher and a `bash -p` child are
+immune to `BASH_FUNC_git`/`BASH_FUNC_jq`/`BASH_FUNC_python3` plus a
+`SHELLOPTS`/`PS4` payload while plain-shell controls are hijacked. The 62
+agent-lane steps do not carry the utility preamble: under `-p` the raw
+`BASH_FUNC_*` environment entries are not exposed as shell variables and
+cannot be cleared reliably with builtins, so the `-p` launcher plus `-p`
+children is the load-bearing boundary. The 15 periodic and helper steps keep
+their preamble as defense in depth (R36).
+
 The guard was subsequently extended through the Tester rounds until every
 demonstrated test-integrity escape was bound: all three retry budgets are
 proven arm-wide (relocating any counter into the rung loop fails

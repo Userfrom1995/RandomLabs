@@ -70,6 +70,7 @@ jobs:
           LD_LIBRARY_PATH: ""
           LD_PRELOAD: ""
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           pr="${{ github.event.issue.number }}"
           is_pr="${{ github.event.issue.pull_request != null }}"
