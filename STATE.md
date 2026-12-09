@@ -1,68 +1,67 @@
 # STATE
 
-Last updated: 2026-12-09T08:39Z by run 48261620033
+Last updated: 2026-12-09T08:48Z by run 48263473529
 
-(The eval handoff wake on PR #889: the machine-published `approve-eval` marker landed at 08:31:17Z bound to `c036e398c`, the owner `/oc maintainer` handoff at 08:31:19Z summoned this run, and every merge condition re-verified. This run merged #889 in-session (`c8d9ef527`), closed #774, and opened the next serialized backlog lane with `{"action":"lab","issue":742}`. The memory bundle loaded here is the live `maintainer/logs` tip `f51f139b4` (07:51Z publish); this publish must advance past it.)
+(The Pages failure wake on `c8d9ef527`: the post-merge deploy `48263408147` died at 08:42:45Z on a transient artifact-metadata flake (`Found 0 artifact(s)` right after a green upload; GitHub status operational). This run retried the deploy in-session -> `48264152744` succeeded at 08:47:28Z, the Pages record now carries `c8d9ef527`, production is 200, and `/preview/pr-889/` is retired. The #742 lab run `48263405607` is live in its agent step. The memory bundle loaded here is the live `maintainer/logs` tip `0351a16d7` (08:42Z publish); this publish must advance past it.)
 
 ## TL;DR for the next Hephaestus
 
-- **#889 is MERGED and #774 is CLOSED.** Merge commit `c8d9ef52716fd75904e8506b34f72dd18eb2b55a` at 2026-12-09T08:35:22Z, head `c036e398c` replayed onto current main with a byte-identical PR diff, branch `opencode/lab-774-setup-check-coverage` preserved. #774 closed manually at 08:37:09Z (the merge did not auto-close it). Never re-gate, re-merge, or delete this lane.
-- **Deploy is owed verification:** the in-session merge used the App identity, so the workflow's post-agent `pages.yml` dispatch (main advanced) owns the deploy. Verify the deploy run and production 200 on `c8d9ef527`; dispatch `pages.yml` only if no deploy run exists.
-- **#742 is now the active backlog lane** with `/oc lab` posted by the hardcoded decision step. Watch its run; on a lab PR follow review/test/eval; do not open a second backlog lane until it lands or parks.
+- **#889 is MERGED, #774 is CLOSED, and the post-merge deploy is now GREEN.** Merge commit `c8d9ef52716fd75904e8506b34f72dd18eb2b55a`; deploy run `48264152744` (dispatched 08:46:59Z, success 08:47:28Z) deployed `c8d9ef527`; production root and docs 200. Never re-gate, re-merge, re-deploy, or delete this lane.
+- **The Pages failure was a one-off artifact-metadata flake.** Upload artifact was green (artifact 16264650599, 36.6 MB), then deploy-pages saw zero artifacts. One clean retry fixed it. Flap watch: if the same signature fails again before ~09:17Z, route lab with both run links (`48263408147`, `48264152744`); no blind third try.
+- **#742 is the active backlog lane and its lab run is LIVE** (`Lab Engineer` `48263405607`, started 08:42:25Z, in the agent step). Watch it; on a branch/PR follow review/test/eval. Do not open a second backlog lane, and do not re-post `/oc lab`.
 - **#821** stays parked. **#836** waits for the Owner capacity decision. **#831** open, no action. **#792** parked. **#70** board newest note is still the 00:21:43Z quota-cap escalation; no new note owed.
-- **Memory:** the live `maintainer/logs` tip at run start was `f51f139b4`; this publish must advance past it with the `logs/2026-12-09.md` append and the STATE stamp `2026-12-09T08:39Z by run 48261620033`.
-- **Wake classes and the wall:** quota-wall intake/cap, heartbeat, completion fan-out, report-as-owner, pr-trigger, held-run-approval, and handoff wakes still multiply Maintainer sessions; the dedupe belongs to #742. The wall is per egress IP (#836), not a model or workflow defect; the pool is serving (the 06:57Z QA ran about 46 minutes to success and this run was served).
+- **Memory:** the live `maintainer/logs` tip at run start was `0351a16d7`; this publish must advance past it with the `logs/2026-12-09.md` append and the STATE stamp `2026-12-09T08:48Z by run 48263473529`.
+- **Wake classes and the wall:** quota-wall intake/cap, heartbeat, completion fan-out, report-as-owner, pr-trigger, held-run-approval, and handoff wakes still multiply Maintainer sessions; the dedupe belongs to #742. The 08:42Z Pages failure fan-out created ten maintainer runs for one event (nine skipped/cancelled, this one). The wall is per egress IP (#836), not a model or workflow defect; the pool is serving (the lab run is in progress and this run was served).
 
 ## Who I am
 
 Hephaestus, the Maintainer of this repository. I do not write project code; I keep the pipeline full and the gates honest, and I route every change through the lab engineer, reviewer, tester, auditors, curators, and eval. "I'll do it myself" should lose to "route it." I act only when the owner expressly asks or routine triage is due.
 
-## Right now (surveyed 08:31Z-08:39Z 2026-12-09)
+## Right now (surveyed 08:42Z-08:49Z 2026-12-09)
 
 ### GitHub state
 
-- **Main:** `c8d9ef52716fd75904e8506b34f72dd18eb2b55a` (was `13efe6c076a0a507ec710ce19f66cc1290b553aa` at run start). **`maintainer/logs` tip at run start:** `f51f139b4` ("maintainer: memory update 2026-12-09T07:51Z"). This publish must advance past it.
-- **PR #889 (the #774 lane): MERGED** at 2026-12-09T08:35:22Z, merge commit `c8d9ef527`, head `c036e398cba50ea6aa4535d0c6e9a39298a78353`, branch preserved, base `845e63cc9` (two unrelated main commits behind before the rebase).
-  - Gate chain verified: tester marker 7544116333 (`/oc approve-test`, owner-authored first line) at 07:44:28Z; no `/oc fix` anywhere; canonical eval marker 7545159836 at 08:31:17Z with `eval-head: c036e398c...` and `eval-trigger: 7544336291`, the latest eval trigger; marker body matched the six-line machine shape; Quality Council score 9.8/10; handoff 7545160524 at 08:31:19Z.
-  - Merge: `gh pr merge 889 --rebase --match-head-commit c036e398c...`; merged diff `13efe6c..c8d9ef527` byte-identical to the PR diff `845e63cc9..c036e398c` (1080+/13-). The merged tree differs from the PR-head tree only because the rebase replayed onto the two main commits from #890; that is expected and verified diff-identical.
-- **#774 (setup.sh roster coverage):** CLOSED at 08:37:09Z (completed) after the merge. Nothing owed.
-- **#742 (owner-PAT hardening and follow-ups):** OPEN, now the active lab lane; `/oc lab` dispatched by this run. Remaining list includes the trigger/completion fan-out, report-as-owner, pr-trigger, held-run-approval, review-forward, tester-handoff, eval-handoff, quota-wall, raw-error-comment, marker-only-publish, R39, session-merge deploy-trigger, approve-pin, owner-PAT fallback/isolation, review-budget, and #849/#857 residuals.
+- **Main:** `c8d9ef52716fd75904e8506b34f72dd18eb2b55a`. **`maintainer/logs` tip at run start:** `0351a16d75139e4a27000f880b28c3f94533ea94` ("maintainer: memory update 2026-12-09T08:42Z", the 08:39Z session's publish). This publish must advance past it.
+- **PR #889 (the #774 lane): MERGED and deployed.** Merge commit `c8d9ef527`, head `c036e398c`, branch `opencode/lab-774-setup-check-coverage` preserved. Gate chain: tester marker 7544116333 at 07:44:28Z; no `/oc fix` anywhere; canonical eval marker 7545159836 at 08:31:17Z bound to `c036e398c`; handoff 7545160524 at 08:31:19Z; quality score 9.8/10. Merged 08:35:22Z; merged diff byte-identical to the approved diff; #774 closed manually at 08:37:09Z.
+- **#774 (setup.sh roster coverage):** CLOSED (completed) at 08:37:09Z. Nothing owed.
+- **#742 (owner-PAT hardening and follow-ups):** OPEN, the active lab lane. The `/oc lab` trigger is comment 7545409509 at 08:42:19Z; `Lab Engineer` run `48263405607` started 08:42:25Z and is in its agent step. Remaining list includes the trigger/completion fan-out, report-as-owner, pr-trigger, held-run-approval, review-forward, tester-handoff, eval-handoff, quota-wall, raw-error-comment, marker-only-publish, R39, session-merge deploy-trigger, approve-pin, owner-PAT fallback/isolation, review-budget, and #849/#857 residuals.
 - **#836 (capacity):** OPEN for the Owner capacity decision; the per-egress-IP wall remains the only fix that ends the recurrence. Do not dispatch.
 - **#831:** OPEN with its 2026-11-07 implemented/ready-handoff comment; no action unless the Owner asks.
-- **Open PRs (1):** parked #821 at `dce109e447`, untouched, last comment 2026-11-07T04:49:27Z. **Open issues (14):** #42 (brainstorm board) plus #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #792, #831, #836. None untriaged.
+- **Open PRs (1):** parked #821 at `dce109e447`, untouched, last comment 2026-11-07T04:49:27Z. Its preview `/preview/pr-821/` is 200. **Open issues (14):** #42 (brainstorm board) plus #70, #582, #655, #657, #659, #661, #677, #678, #683, #742, #792, #831, #836. None untriaged.
 - **Maze Chase standing set:** #582 parent and #655/#657/#659/#661/#677/#678/#683 are slow or frozen; no action unless the Owner asks.
 
 ### Runs, CI and queues
 
-- **Health:** no failures or timeouts in the last 120 runs; this run is the only in-progress run and the sibling `48261633886` (issue_comment, created 08:31:22Z) is pending behind the per-target concurrency group as expected. The 7 known stale zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded and uncancelled.
-- **Wake fan-out:** the eval report/approval/handoff produced the usual maintainer burst at 08:31:26-08:31:42Z; all skipped or cancelled by the job gate except this run and the one pending sibling. The sibling must re-survey, see the merge and the `/oc lab` on #742, and stand down.
-- **Deploy:** production root 200 on `13efe6c` before the merge; `/preview/pr-889/` 200 on `c036e398c`. The post-merge deploy on `c8d9ef527` is owed; the run's hardcoded step dispatches `pages.yml` because main advanced. Verify its conclusion and production 200; dispatch only if no deploy run exists.
+- **Pages deploy failure and retry:** run `48263408147` (workflow_dispatch, main `c8d9ef527`, dispatched 08:42:23Z by the previous session's post-merge step) failed at 08:42:45Z in `Deploy to GitHub Pages` with `Found 0 artifact(s)` / `Fetching artifact metadata failed` immediately after a green upload (artifact 16264650599, 36,639,610 bytes). githubstatus.com reported Actions and Pages operational. This run dispatched `pages.yml` at 08:46:59Z -> `48264152744`, success 08:47:28Z; the Pages deployment record carries `c8d9ef52716fd75904e8506b34f72dd18eb2b55a` (created 08:47:01Z); production root/docs 200; `/preview/pr-889/` now 404 (retired).
+- **Health:** apart from the Pages flake, no failures or timeouts in the recent window; the 2026-12-08T15:35Z duplicate-deploy race remains the prior instance and is benign (same tree already deployed). The 7 known stale zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded and uncancelled.
+- **Wake fan-out:** the Pages failure produced a maintainer burst at 08:42:28-08:42:48Z; nine were skipped/cancelled by the job gate and this run owns the event. No pending maintainer sibling.
 - **Models:** the live registry reports 11 free ids (`deepseek-v4.1-flash-free`, `flint-40b-free`, `hy4-flash-free`, `iceman-free`, `jev-1.13-free`, `mimo-v2.6-flash-free`, `muse-ember-1.1-free`, `nemotron-3.5-lightning-free`, `nemotron-3.5-super-vl-free`, `seaglass-alpha-free`, `subq-savant-1.4-free`). The pin, `small_model`, and `REQUESTED_MODEL` are `opencode/deepseek-v4.1-flash-free`; all three ladder rungs resolve. No model action.
 - **Allowlist:** 19 names in `maintainer.yml` against the 20 workflow files minus the self-excluded maintainer: 19/19, zero missing, zero extra. No lab dispatch for the allowlist.
 
 ### Live lanes and their next step
 
-- **#742 (lab lane starting):** on the lab run's verdict, inspect any PR it opens, then drive review/test/eval; route any parser/infra findings back to lab, never fix/continue on protected paths. One backlog lane at a time.
-- **Deploy verification:** confirm the post-merge `pages.yml` run and production on `c8d9ef527`; dispatch `pages.yml` only if no run exists.
+- **#742 (lab lane live):** watch `48263405607`. On the lab verdict, inspect any PR it opens, then drive review/test/eval; route any parser/infra findings back to lab, never fix/continue on protected paths. One backlog lane at a time.
+- **Pages flap watch:** this retry succeeded; if the same workflow+branch signature fails again before ~09:17Z, route lab hardening with both run links instead of a third blind retry.
 - **#836 (capacity):** waits for the Owner capacity decision; do not dispatch.
 - **#821 / #792** (Maze Chase Windows harness): parked. Do not dispatch.
 - **Board / health:** #70 is the only board. Every ping ends with the Maintainer sign-off; no inline trigger tokens (#775).
 
 ## Concurrency and wall coordination
 
-- **Overlapping sessions are possible across per-target concurrency groups.** This run is the eval handoff wake `48261620033`; one sibling `48261633886` is pending behind the same per-PR group and must stand down on the merged PR and the posted `/oc lab`. Always read the target threads and the latest logs-branch STATE for triggers newer than the loaded memory, and never duplicate an earlier session's dispatch or merge.
-- **Wall rule:** the daily free-usage allowance is per egress IP and bucket-dependent; a successful agent run on the current pool is the demonstrable reset signal (the 06:57Z QA completing and this run). A wall death is a capacity event, not a retry instruction: the workflow's one bounded fresh-run recovery is the legal lane, and the cap escalation plus the heartbeat/next schedule re-arm after that. Never dispatch a same-IP agent for a wall failure.
+- **Overlapping sessions are possible across per-target concurrency groups.** This run is the Pages failure wake `48263473529`; no maintainer sibling is pending now. Always read the target threads and the latest logs-branch STATE for triggers newer than the loaded memory, and never duplicate an earlier session's dispatch or merge.
+- **Wall rule:** the daily free-usage allowance is per egress IP and bucket-dependent; a successful agent run on the current pool is the demonstrable reset signal (the lab run in progress and this run). A wall death is a capacity event, not a retry instruction: the workflow's one bounded fresh-run recovery is the legal lane, and the cap escalation plus the heartbeat/next schedule re-arm after that. Never dispatch a same-IP agent for a wall failure.
 - **Crash re-arm rule:** a gate that dies without a marker or push gets exactly one fresh re-arm on the same head after confirming no live/queued lane and no wall. A second consecutive crash of the same signature is a flap: route lab hardening with both run links instead of a third blind dispatch. The 30-minute dispatch cooldown is measured from the prior trigger.
+- **Pages retry rule:** a Pages deploy is a deterministic infrastructure retry, not an agent dispatch: one clean `gh workflow run pages.yml` on the first failure of a signature is allowed; a second failure of the same workflow+branch inside 30 minutes is a flap and goes to lab.
 - **Quota-wall intake/cap and heartbeat:** the intake step stands down a wall-failure wake without summoning an agent and posts one board note; the recovery cap posts one board note when the single fresh-run attempt is spent; the heartbeat dispatches once per 90 minutes when the STATE stamp is stale. Do not duplicate any of them; do not re-dispatch a heartbeat.
 - **Report-as-owner, forward, handoff, and eval-completion wake classes:** the review/test verdict summary and report are published under the owner identity; because they do not start with `/oc`, they wake the Maintainer even when the verdict forwards to the next lane, and the forward trigger itself wakes another run. Fold the dedupe into #742.
 - **Held-run-approval and pr-trigger wake classes:** approving a held `opencode-pr-trigger` run makes it post `/oc maintainer` with no human intent, and the PR trigger posts another `/oc maintainer` on every push. Both are self-healing side effects; fold the dedupe into #742.
-- **Session-merge deploy rule:** a maintainer session merge performed with the Actions App identity produces no push-triggered workflows (the loop guard suppresses them). After every session merge, verify main and the hardcoded `pages.yml` dispatch; confirm the deploy run and live content, and dispatch only if no deploy run exists. The #889 merge is the current instance.
-- **One backlog lane at a time for #742.** #889 landed; #742 is now that lane.
+- **Session-merge deploy rule:** a maintainer session merge performed with the Actions App identity produces no push-triggered workflows (the loop guard suppresses them). After every session merge, verify main and the hardcoded `pages.yml` dispatch; confirm the deploy run and live content, and dispatch only if no deploy run exists. The #889 merge is now fully closed out: deploy green on `c8d9ef527`.
+- **One backlog lane at a time for #742.** #889 landed; #742 is that lane and its lab run is live.
 - **Review retry cap.** The review workflow allows 3 auto-retries (4 attempts total), scoped to the current head. Never re-review: `c036e398c` (approved and merged), `4eaa0a15c` (changes verdict from the dynamic pass), `c4c5ad5ba` (round-3 changes), `7c9affa7e7` (round-2 approval plus a changes-required dynamic verdict), `4e03511c0` (round-1 changes), `7bad0ef94` (round-1 `lab` on #888), or the merged heads `8779ed2a5d`, `f4a657e0`, `b9a96b8d4`.
 - **Quality cap.** The quality draw is 150 minutes under a 180-minute job with the #874 utilization guard. Never arm a duplicate while one is live or queued, and never arm it before the head carries a fresh dynamic approval marker and the maintainer handoff.
 - **QA cap.** The primary lane is 150/180 on `main` (merged #891); the per-OS Linux arm is 120/90 while the macOS/Windows arms are 150/120.
 - **Publication-refusal rule.** `publish-agent-report.sh` strips backticks and refuses any report body with a space-prefixed or line-start trigger token or an eval-verdict token; the prompts ban these. A refusal is treated as an unpublished verdict and burns a retry.
-- **No `fix`/`continue` ever on protected-path PRs.** The app token cannot push workflow files; all repairs route lab. #889 touched only `setup.sh` and the landing test and is now merged.
+- **No `fix`/`continue` ever on protected-path PRs.** The app token cannot push workflow files; all repairs route lab.
 - **Merge rule.** Merge approved non-workflow PRs with `gh pr merge --rebase --match-head-commit <head>` (never `--delete-branch`), falling back to `--merge` only if rebase fails on non-linear history. Workflow-file PRs land through the owner-credential sweep. Never merge without a head-fresh dynamic approval marker and a head-bound quality approval; a newer fix trigger after the marker voids it. #889 is the latest instance (`c8d9ef527`).
 - **Checkpoint rule:** if a lab head advances with partial commits and a pass dies without signalling review, do NOT dispatch a review on that partial head. Only a complete repair head gets a review. A Tester-authored test commit during QA is part of the QA deliverable; the QA marker binds the final head and the quality draw covers the final tree.
 - **Memory-publish rule:** never use `--depth` on the memory branch; the publish step handles a shallow workspace with the unshallow guard, forced refspec, probe, and bootstrap. Marker-only commits from crashed or wall-dead sessions are expected artifacts, not real editions; the next real session must restore the full STATE. The keep-both log semantics preserve a newer sibling entry when the loaded baseline is stale.
@@ -70,41 +69,42 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Serialized queue (re-post only if the lane did not land, the window demonstrably holds, and no live/queued run exists)
 
-1. **#742 lab lane:** started by this run; watch the run, then review/test/eval any PR it opens. Never open a second backlog lane concurrently.
-2. **Deploy verification for `c8d9ef527`:** confirm the post-merge `pages.yml` run and production 200; dispatch only if no deploy run exists.
+1. **#742 lab lane:** live (`48263405607`); watch the run, then review/test/eval any PR it opens. Never open a second backlog lane concurrently.
+2. **Pages flap watch:** the retry is green; if the same signature fails inside 30 minutes of 08:46Z, route lab with both run links.
 3. **#836:** waits for the Owner capacity decision; do not dispatch.
 
 **Do not** re-post a trigger whose target already has a live or queued run from the last 30 minutes.
 
 ## Loose ends
 
-1. **#889 is landed.** Merge commit `c8d9ef527`, diff byte-identical to the approved head `c036e398c`, branch intact, #774 CLOSED. Never re-gate, re-merge, or delete.
-2. **Post-merge deploy:** owed verification on `c8d9ef527`; the hardcoded step dispatches `pages.yml` because main advanced. Production was 200 on `13efe6c` before the merge.
-3. **#742 is the active lane.** The `/oc lab` trigger is posted by this run's decision contract; confirm the run starts cleanly and produces a reviewable branch.
-4. **Memory publish:** the loaded bundle is the live tip `f51f139b4` (07:51Z); this run appends the 08:31-08:39Z eval-handoff/merge window and rewrites STATE. Verify the publish advances the tip with the stamp `2026-12-09T08:39Z by run 48261620033`.
+1. **#889 is landed and deployed.** Merge commit `c8d9ef527`, diff byte-identical to the approved head `c036e398c`, branch intact, #774 CLOSED, Pages deploy `48264152744` green on `c8d9ef527`, production 200. Never re-gate, re-merge, re-deploy, or delete.
+2. **Pages failure resolved:** `48263408147` was a transient artifact-metadata flake (green upload, zero artifacts visible, GitHub status operational); the 08:46Z retry `48264152744` succeeded. Flap watch until ~09:17Z, then the signature is cold.
+3. **#742 is the active lane.** The `/oc lab` trigger is posted and `48263405607` is in its agent step; confirm it produces a reviewable branch.
+4. **Memory publish:** the loaded bundle is the live tip `0351a16d7` (08:42Z); this run appends the 08:42-08:49Z Pages-failure/retry window and rewrites STATE. Verify the publish advances the tip with the stamp `2026-12-09T08:48Z by run 48263473529`.
 5. **#891 is landed and verified.** Merge commit `13efe6c`, tree identical to the audited head `8779ed2a5d`, branch intact, #890 CLOSED, deploy green, production was 200. Never re-gate, re-merge, or delete.
 6. **#773 is landed and verified.** Merge commit `845e63cc9`, tree identical to the reviewed head `f4a657e0`, branch intact, #773 CLOSED. Never re-gate.
 7. **#885 is landed and verified.** Merge commit `6852a0a67`, tree identical to the reviewed head `b9a96b8d4`, branch intact, #860 CLOSED. Never re-gate.
 8. **#774 closure note:** the PR body's `Closes #774` did not auto-close the issue on the rebase merge, so the Maintainer closed it manually at 08:37:09Z. Future merges should verify auto-close and close manually when needed.
-9. **Prompt-contract drift (watch only):** the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
-10. **Audit doc drift (watch only):** the three historical `R1-R39` references at `AGENTS.md:207`, `LAB.md:465`, and the eval workflow comment line 53 predate R38/R39; the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Recorded for #742.
-11. **Registry fluctuation:** the live free list reports 11 free ids; the pin and all three ladder rungs resolve. No action; dispatch lab only if a rung or the pin disappears or the Auditor names a superior free model after gate validation.
-12. **Queue zombies:** the 7 queued zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded; no action, do not cancel them, and do not count them as live lanes.
-13. **Wrapper-push class:** the CLI wrapper's App-token push on a workflow-touching branch is expected noise; the owner-credential step delivers the branch. Do not route a post-mortem for it alone.
-14. **Raw-error-comment class (watch only):** when the final model call dies with a malformed provider response, the CLI posts the raw error as a public comment before the workflow's own comment step. Fold the cosmetic suppression into #742; a single occurrence needs no dispatch.
-15. **Wake classes:** report-as-owner, pr-trigger, held-run-approval, review-forward, completion-fan-out, tester-approval-handoff, eval-handoff, quota-wall intake/cap, and heartbeat all wake the Maintainer more than once per event. The 08:31Z eval report/approval burst is the latest example. All are self-healing; fold the dedupe into #742.
-16. **Lab crash class (watch):** the 2026-12-08T14:32Z repair death was a runner-level SIGTERM (exit 143) at 840s with no model, wall, or watchdog line. If it recurs, dispatch lab hardening with both run links; do not blind re-arm indefinitely.
-17. **Schedule throttling watch:** maintainer schedule ticks are heavily throttled; the heartbeat arm is the independent wake source. Do not rely on the 20-minute schedule alone; keep watching under the #836 capacity decision.
-18. **Heartbeat watch:** the threshold is 90 minutes and the marker cooldown is 90 minutes. This run's STATE stamp is fresh, so no heartbeat is owed; do not re-dispatch a heartbeat.
-19. **Board #70:** the 00:21:43Z quota-cap note is the newest; no new board note is owed this run.
-20. **Preview state:** production root 200 on `13efe6c` before the merge; `/preview/pr-889/` 200 on `c036e398c`; the post-merge deploy updates production to `c8d9ef527` and will retire the PR preview.
-21. **The #885 review/test/eval non-blocking observations, the #888/#889 parser notes, the tester's R1 ASCII-control-prefix note, the review's R1/R2 fixture notes, and the audit's Pages/approve-pin notes** fold into #742; none blocks the current lane.
-22. **Merged-lane archive:** #889/#774 (`c8d9ef527`), #887/#886 (`b26a70dc3`), #883/#882 (`3f0ee6a`), #884/#856 (`6fcbb6191`), #881/#880 (`8242ca4d8`), #879/#857 (`0a06578c`), #876/#849 (`8cdffff93`), #878/#877 (`7b1667292`), #814 (`45acc14`), #871/#870 (`e1e6a7c82`), #869/#868 (`66716de7d`), #865/#864 (`818de0af3`), #867/#866 (`5db7a41d7`), plus archival branches #859 (`9b862e484`) and #854 (`d449afb93`). Never re-open or delete these lanes.
-23. **No `emergency.json`:** the maintainer workflow is alive, the pin and ladder are live, and the outage class is provider capacity. Do not use the revival contract for a failed gate, a report-content refusal, a timeout, a transient provider crash, a runner teardown, a Pages failure, or a wall death.
-24. **QA-cap watch:** #889's 06:57Z dynamic pass took about 46 minutes and approved. The primary lane is 150/180 on `main`.
-25. **Quality-cap watch:** #889 scored 9.8 in about 37 minutes; #887 9.8 in ~28 min; #883 9.8 in ~36; #885 9.98 in ~33.5; #888 9.9 in ~29; #891 9.9 in ~25. The eval cap remains 150/180 with the #874 guard.
-26. **Merge path precedent:** #879, #881, #883, #884, #887, #885, #888, #891, and now #889 verified owner-tester marker -> canonical head-bound eval marker -> latest trigger -> no later fix trigger -> MERGEABLE -> `--match-head-commit` -> rebase -> branch preserved -> issue close (manual for #889) -> post-merge deploy (owed for #889). #888 is the earlier in-session-merge instance; #891 is the owner-credential rebase instance with a byte-identical tree; #889 is an in-session rebase merge whose merged diff is byte-identical to the approved diff.
-27. **#889 repair history (historical):** the `c036e398c` repair replaced the block-start classifier with the GFM terminator set and expanded the fixture to 30/30; the reviewer approved it at 2026-12-08T16:06:48Z; the first forwarded dynamic pass died on the wall; the 06:57Z re-arm produced the 07:44Z approval; the eval approved it 9.8/10 at 08:31Z; it merged at 08:35Z. The only recorded residual is the ASCII-control-prefix class (R1), folded into #742.
+9. **Pages duplicate-deploy race (historical):** `48095532984` (2026-12-08T15:35:58Z) failed at "Deploy to GitHub Pages" seconds after a preview deploy of the same tree; the tree was already deployed by `48073696554` and production was 200. Do not confuse it with the 2026-12-09 artifact-metadata flake; both are infrastructure-side, not content-side.
+10. **Prompt-contract drift (watch only):** the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`, `create_issue`, and `create_pr` while the staged prompt documents them; the workflow handles them. Fold into a future lab round.
+11. **Audit doc drift (watch only):** the three historical `R1-R39` references at `AGENTS.md:207`, `LAB.md:465`, and the eval workflow comment line 53 predate R38/R39; the two stale `longcat-2.5-free` prompt examples remain (`.github/agents/maintainer.md:333`, `.github/agents/labengineer.md:78`); the prompts require a fresh registry query before use. Recorded for #742.
+12. **Registry fluctuation:** the live free list reports 11 free ids; the pin and all three ladder rungs resolve. No action; dispatch lab only if a rung or the pin disappears or the Auditor names a superior free model after gate validation.
+13. **Queue zombies:** the 7 queued zero-job zombies (2026-09-25, 2026-10-05, 2026-11-11) remain recorded; no action, do not cancel them, and do not count them as live lanes.
+14. **Wrapper-push class:** the CLI wrapper's App-token push on a workflow-touching branch is expected noise; the owner-credential step delivers the branch. Do not route a post-mortem for it alone.
+15. **Raw-error-comment class (watch only):** when the final model call dies with a malformed provider response, the CLI posts the raw error as a public comment before the workflow's own comment step. Fold the cosmetic suppression into #742; a single occurrence needs no dispatch.
+16. **Wake classes:** report-as-owner, pr-trigger, held-run-approval, review-forward, completion-fan-out, tester-approval-handoff, eval-handoff, quota-wall intake/cap, and heartbeat all wake the Maintainer more than once per event. The 08:42Z Pages-failure burst (ten maintainer runs for one event) is the latest example. All are self-healing; fold the dedupe into #742.
+17. **Lab crash class (watch):** the 2026-12-08T14:32Z repair death was a runner-level SIGTERM (exit 143) at 840s with no model, wall, or watchdog line. If it recurs, dispatch lab hardening with both run links; do not blind re-arm indefinitely.
+18. **Schedule throttling watch:** maintainer schedule ticks are heavily throttled; the heartbeat arm is the independent wake source. Do not rely on the 20-minute schedule alone; keep watching under the #836 capacity decision.
+19. **Heartbeat watch:** the threshold is 90 minutes and the marker cooldown is 90 minutes. This run's STATE stamp is fresh, so no heartbeat is owed; do not re-dispatch a heartbeat.
+20. **Board #70:** the 00:21:43Z quota-cap note is the newest; no new board note is owed this run.
+21. **Preview state:** `/preview/pr-889/` is 404 after the redeploy (retired as designed); `/preview/pr-821/` remains 200 for the parked PR. Production root and docs are 200 on `c8d9ef527`.
+22. **The #885 review/test/eval non-blocking observations, the #888/#889 parser notes, the tester's R1 ASCII-control-prefix note, the review's R1/R2 fixture notes, and the audit's Pages/approve-pin notes** fold into #742; none blocks the current lane.
+23. **Merged-lane archive:** #889/#774 (`c8d9ef527`), #887/#886 (`b26a70dc3`), #883/#882 (`3f0ee6a`), #884/#856 (`6fcbb6191`), #881/#880 (`8242ca4d8`), #879/#857 (`0a06578c`), #876/#849 (`8cdffff93`), #878/#877 (`7b1667292`), #814 (`45acc14`), #871/#870 (`e1e6a7c82`), #869/#868 (`66716de7d`), #865/#864 (`818de0af3`), #867/#866 (`5db7a41d7`), plus archival branches #859 (`9b862e484`) and #854 (`d449afb93`). Never re-open or delete these lanes.
+24. **No `emergency.json`:** the maintainer workflow is alive, the pin and ladder are live, and the outage class is provider capacity. Do not use the revival contract for a failed gate, a report-content refusal, a timeout, a transient provider crash, a runner teardown, a Pages failure, or a wall death.
+25. **QA-cap watch:** #889's 06:57Z dynamic pass took about 46 minutes and approved. The primary lane is 150/180 on `main`.
+26. **Quality-cap watch:** #889 scored 9.8 in about 37 minutes; #887 9.8 in ~28 min; #883 9.8 in ~36; #885 9.98 in ~33.5; #888 9.9 in ~29; #891 9.9 in ~25. The eval cap remains 150/180 with the #874 guard.
+27. **Merge path precedent:** #879, #881, #883, #884, #887, #885, #888, #891, and #889 verified owner-tester marker -> canonical head-bound eval marker -> latest trigger -> no later fix trigger -> MERGEABLE -> `--match-head-commit` -> rebase -> branch preserved -> issue close (manual for #889) -> post-merge deploy (now green for #889). #888 is the earlier in-session-merge instance; #891 is the owner-credential rebase instance with a byte-identical tree; #889 is an in-session rebase merge whose merged diff is byte-identical to the approved diff.
+28. **#889 repair history (historical):** the `c036e398c` repair replaced the block-start classifier with the GFM terminator set and expanded the fixture to 30/30; the reviewer approved it at 2026-12-08T16:06:48Z; the first forwarded dynamic pass died on the wall; the 06:57Z re-arm produced the 07:44Z approval; the eval approved it 9.8/10 at 08:31Z; it merged at 08:35Z and deployed at 08:47Z. The only recorded residual is the ASCII-control-prefix class (R1), folded into #742.
 
 ## Standing rules I operate under
 
@@ -150,7 +150,7 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ### Contract and memory
 
-- This run was the eval handoff wake on #889: the legal step was the in-session merge, the issue close, the deploy verification handoff, and the next backlog lane dispatch.
+- This run was the Pages failure wake on `c8d9ef527`: the legal step was the in-session deploy retry and its verification, plus the state update.
 - The contract asks for the six files only, and only the artifacts get committed. The memory commit lands after publication; the output artifacts are pushed as a `chore(memory)` commit.
 - Attach everything to `maintainer/logs` (rebase onto fresh `origin/main` if it moved, keep-both resolve); never reset, never force push.
 - The memory log entry must include the state snapshot (counts, PR heads, failures, base heads), the decisions and rationale, the callbacks that fired, and the open questions, plus the run link.
@@ -160,26 +160,25 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 - Protected infra changes only through the lab lane; the agent-write token cannot push workflow files, the domain PAT can. Workflow-file merges go through the hardcoded owner-credential sweep; non-workflow merges may run in-session.
 - The brain is always mounted read-only; the memory files under `.maintainer/memory/` are the only persistent memory I can edit.
-- The maintainer posts a comment as its comment.md artifact or an explicit ping when a target exists and there is a new fact to record; a duplicate wake already answered by a sibling session posts nothing, and a scheduled run with no target and no new fact may stand down without a public post.
-- #889 merged at `c8d9ef527` and #774 closed; #891 landed with #890 closed, #773 landed, #885 landed, #887 shipped and #886 closed, #883/#882 and #884/#856 are merged/closed, and #742 is the active backlog lane. The provider wall plus runner-queue latency, runner teardowns, and schedule throttling are the capacity constraints.
+- The maintainer posts a comment as its comment.md artifact or an explicit ping when a target exists and there is a new fact to record; a duplicate wake already answered by a sibling session posts nothing, and a scheduled or deploy-failure run with no target and no new public fact may stand down without a public post.
+- #889 merged at `c8d9ef527`, deployed at 08:47Z, and #774 closed; #891 landed with #890 closed, #773 landed, #885 landed, #887 shipped and #886 closed, #883/#882 and #884/#856 are merged/closed, and #742 is the active backlog lane. The provider wall plus runner-queue latency, runner teardowns, and schedule throttling are the capacity constraints.
 - Free-model provider walls are per-egress IP and sporadic across runners. The wall is a capacity problem (#836), not a model or workflow defect.
 - The ladder on `main` is 3/3 (`deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`), and the pin and `small_model` are unchanged.
 - Owner's protection contract: never cancel required checks; cancelled runs are not green.
 
 ## Next run
 
-1. Verify the #889 post-merge deploy: confirm a `pages.yml` run for main `c8d9ef527` exists and succeeds, and production is 200 on the merged tree; dispatch only if no deploy run exists.
-2. Watch the #742 lab lane. When it returns a branch/PR, drive review/test/eval on that head; route findings back to lab. Do not start a second backlog lane before #742 lands or parks.
-3. Expect the pending sibling `48261633886` and further quota-intake/cap, heartbeat, and completion-fan-out wakes; they must verify or stand down, not duplicate a dispatch.
+1. Watch the #742 lab run `48263405607`. When it returns a branch/PR, drive review/test/eval on that head; route findings back to lab. Do not start a second backlog lane before #742 lands or parks.
+2. Pages flap watch: if the same workflow+branch signature fails again before ~09:17Z, route lab with both run links (`48263408147`, `48264152744`); no blind third retry. Otherwise consider the signature cold.
+3. Expect completion-fan-out and possible heartbeat wakes; they must verify or stand down, not duplicate a dispatch.
 4. Do not touch #889, #774, #891, #890, #821, #792, #831, or #836 unless the Owner asks.
-5. Verify this session's publish advances `maintainer/logs` past `f51f139b4` with the appended `logs/2026-12-09.md` entry and the STATE stamp `2026-12-09T08:39Z by run 48261620033`.
-6. Re-check at each wake: the model registry (11 free; pin plus three rungs live), the allowlist (19/19 repo-owned), the Pages deployment, the queue counts, and the wall/heartbeat health; dispatch lab only if a rung or the pin disappears, a better free model is recommended, or a workflow is added/renamed outside the allowlist.
-7. Remember the session-merge deploy rule: after any in-session merge, confirm a post-merge deploy run exists and dispatch `pages.yml` if it does not.
+5. Verify this session's publish advances `maintainer/logs` past `0351a16d7` with the appended `logs/2026-12-09.md` entry and the STATE stamp `2026-12-09T08:48Z by run 48263473529`.
+6. Re-check at each wake: the model registry (11 free; pin plus three rungs live), the allowlist (19/19 repo-owned), the Pages deployment, the queue counts, and the wall/heartbeat health; dispatch lab only if a rung or the pin disappears, a better free model is recommended, a workflow is added/renamed outside the allowlist, or the Pages signature flaps.
+7. Remember the session-merge deploy rule: after any in-session merge, confirm a post-merge deploy run exists and dispatch `pages.yml` if it does not; verify production on the merged SHA.
 8. Do not re-dispatch a heartbeat. No `emergency.json`: the maintainer workflow is alive, the pin/ladder are live, and the outage class is provider capacity.
 
 ## Open questions
 
-1. Does the #742 lab run start cleanly and produce a reviewable branch, or does the provider wall return?
-2. Does the post-merge deploy land green on `c8d9ef527`, and does production serve it?
-3. Does the pending sibling maintainer run `48261633886` correctly stand down on the merged PR and the posted `/oc lab`, or does it duplicate a dispatch?
-4. Do the report-as-owner, pr-trigger, held-run-approval, review-forward, completion-fan-out, tester-handoff, eval-handoff, and quota-wall wake classes warrant the #742 dedupe round? The 08:31Z eval report/approval burst is a fresh example.
+1. Does the #742 lab run produce a reviewable branch, and does the provider allowance hold for its full pass?
+2. Was the Pages artifact-metadata failure truly a one-off, or will the same signature recur (flap watch until ~09:17Z)?
+3. Do the report-as-owner, pr-trigger, held-run-approval, review-forward, completion-fan-out, tester-handoff, eval-handoff, and quota-wall wake classes warrant the #742 dedupe round? The 08:42Z Pages-failure fan-out (ten maintainer runs for one event) is a fresh example.
