@@ -46,6 +46,7 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GIT_NO_REPLACE_OBJECTS: "1"
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
           set +e
           num="${{ github.event.issue.number }}"
@@ -70,7 +71,7 @@ jobs:
 
       - name: "Resolve the per-OS PR trust anchor (issue #798)"
         id: peros_pr
-        shell: bash
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         env:
           GH_PAGER: /bin/cat
           PAGER: /bin/cat
@@ -1033,6 +1034,7 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GIT_NO_REPLACE_OBJECTS: "1"
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         run: |
           set +e
           num="${{ github.event.issue.number }}"
@@ -1057,7 +1059,7 @@ jobs:
 
       - name: "Resolve the per-OS PR trust anchor (issue #798)"
         id: peros_pr
-        shell: bash
+        shell: '/bin/bash --noprofile --norc -e -o pipefail -p {0}'
         env:
           GH_PAGER: /bin/cat
           PAGER: /bin/cat
@@ -2162,6 +2164,7 @@ jobs:
           GH_FORCE_TTY: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           GIT_NO_REPLACE_OBJECTS: "1"
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail -p {0}'
         run: |
           set +e
           num="${{ github.event.issue.number }}"
@@ -2186,7 +2189,7 @@ jobs:
 
       - name: "Resolve the per-OS PR trust anchor (issue #798)"
         id: peros_pr
-        shell: bash
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail -p {0}'
         env:
           GH_PAGER: /bin/cat
           PAGER: /bin/cat

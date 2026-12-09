@@ -701,4 +701,4 @@ jobs:
           # runs; leaving this step inline kept the #137 hole alive on the very
           # PR that introduced the shared script (review of PR #139).
           APPROVE_PR="$pr" APPROVE_NOTIFY_ISSUE="$pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash .github/scripts/approve-held-runs.sh
+            /bin/bash -p .github/scripts/approve-held-runs.sh

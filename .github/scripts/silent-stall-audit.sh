@@ -197,10 +197,10 @@
 # PR-view-401, PR-gone, and preflight-failure fixtures with stderr-hiding,
 # rc-drop, return-drop, notify-drop, trigger-flag, combined-raise, sweep-error,
 # and one-poll handoff mutation self-tests.
-# Wired into auditor.yml as the R1-R39 matrix.
+# Wired into auditor.yml as the R1-R40 matrix.
 #
 # Usage: silent-stall-audit.sh <path-to-opencode.yml> [health-issue-number]
-# R1-R6 are scoped to <path-to-opencode.yml>; R7-R39 audit the whole tree
+# R1-R6 are scoped to <path-to-opencode.yml>; R7-R40 audit the whole tree
 # (the review-arm read-only guard, the vendored runner, every schedule/dispatch
 # agent arm, dispatch-input indirection, the lab post-agent PAT gates, the
 # shared actor-write gate, the per-OS arm queue plus the comment-triggered
@@ -279,12 +279,12 @@ check() {
   if [ "$ok" = "ok" ]; then
     pass=$((pass + 1))
     report="${report}
-  [R1-R39 PASS] $name: $desc"
+  [R1-R40 PASS] $name: $desc"
     echo "PASS  $name: $desc"
   else
     fail=$((fail + 1))
     report="${report}
-  [R1-R39 FAIL] $name: $desc"
+  [R1-R40 FAIL] $name: $desc"
     echo "FAIL  $name: $desc"
   fi
 }
@@ -983,7 +983,7 @@ EXPECTED_STEP_MAPPING_SHA256 = {
     "Strip owner Co-authored-by trailers from the PR branch": "71bc1e938503ac91700ad1e4515164f770c800286c9a994b7782f203b183396c",
     "Push PR branch or direct model updates (PAT-backed)": "712579ce9767be0d4784d5838d4847c8c54e2e9506cf29cc672029c497b5c405",
     "Forward lab engineer decision": "a022a8621151eeff811e05a4f8510f3d3da00a1d4caa4dbfe6a2756b9f675017",
-    "Approve held CI runs on the PR": "4ac332af4300d4798a2c0c83445560e83d7c70f8a1ae27ff0335d5f23ea573c8",
+    "Approve held CI runs on the PR": "dd3fa3f03a11ac9f2cc09bfa9735b4f94f04e9880897a6bcd7d08e9c4ff5fe29",
 }
 # Issue #812 review round 5: exempting the agent step from the whole-mapping
 # allowlist left its env and prompt unpinned, so a BASH_ENV helper or a prompt
@@ -8862,7 +8862,7 @@ def validate(doc, expected):
             if (
                 set(anchor) != {"name", "id", "shell", "env", "run"}
                 or anchor.get("id") != "peros_pr"
-                or anchor.get("shell") != "bash"
+                or anchor.get("shell") != trusted_shell(label)
                 or anchor.get("env") != expected_anchor_env
             ):
                 out.append(
@@ -16845,8 +16845,8 @@ if "strategy" in target_job:
 if step.get("if") != "always() && steps.actor_gate.outputs.run == 'true'":
     print("handler-step-not-always-gated", file=sys.stderr)
     sys.exit(5)
-if "shell" in step:
-    print("handler-step-shell-set", file=sys.stderr)
+if step.get("shell") != "/bin/bash --noprofile --norc -e -o pipefail -p {0}":
+    print("handler-step-shell-not-privileged", file=sys.stderr)
     sys.exit(6)
 if "working-directory" in step:
     print("handler-step-working-directory-set", file=sys.stderr)
@@ -18271,7 +18271,7 @@ while IFS= read -r br; do
   gh api -X DELETE "repos/${repo}/git/refs/heads/${enc}"
 done < "$branch_list"
 echo "stray cleanup complete"
-### 18 name=Emergency-gated commit and push of workflow model updates to main | if=always() && steps.actor_gate.outputs.run == 'true' | env={"BASH_ENV": "/dev/null", "ENV": "/dev/null", "GH_FORCE_TTY": "", "GH_PAGER": "/bin/cat", "GH_TOKEN": "${{ secrets.OPENCODE_PAT }}", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "", "GIT_ASKPASS": "/bin/false", "GIT_AUTHOR_EMAIL": "github-actions[bot]@users.noreply.github.com", "GIT_AUTHOR_NAME": "Hephaestus (Maintainer)", "GIT_COMMITTER_EMAIL": "github-actions[bot]@users.noreply.github.com", "GIT_COMMITTER_NAME": "Hephaestus (Maintainer)", "GIT_COMMON_DIR": "${{ github.workspace }}/.git", "GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_DIR": "${{ github.workspace }}/.git", "GIT_EDITOR": "/bin/false", "GIT_EXEC_PATH": "/usr/lib/git-core", "GIT_EXTERNAL_DIFF": "", "GIT_INDEX_FILE": "${{ github.workspace }}/.git/index", "GIT_NAMESPACE": "", "GIT_OBJECT_DIRECTORY": "${{ github.workspace }}/.git/objects", "GIT_PAGER": "/bin/cat", "GIT_SEQUENCE_EDITOR": "/bin/false", "GIT_SSH_COMMAND": "ssh", "GIT_TEMPLATE_DIR": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "GIT_WORK_TREE": "${{ github.workspace }}", "LD_AUDIT": "", "LD_LIBRARY_PATH": "", "LD_PRELOAD": "", "PAGER": "/bin/cat", "PATH": "/usr/bin:/bin"}
+### 18 name=Emergency-gated commit and push of workflow model updates to main | if=always() && steps.actor_gate.outputs.run == 'true' | shell=/bin/bash --noprofile --norc -e -o pipefail -p {0} | env={"BASH_ENV": "/dev/null", "ENV": "/dev/null", "GH_FORCE_TTY": "", "GH_PAGER": "/bin/cat", "GH_TOKEN": "${{ secrets.OPENCODE_PAT }}", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "", "GIT_ASKPASS": "/bin/false", "GIT_AUTHOR_EMAIL": "github-actions[bot]@users.noreply.github.com", "GIT_AUTHOR_NAME": "Hephaestus (Maintainer)", "GIT_COMMITTER_EMAIL": "github-actions[bot]@users.noreply.github.com", "GIT_COMMITTER_NAME": "Hephaestus (Maintainer)", "GIT_COMMON_DIR": "${{ github.workspace }}/.git", "GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_DIR": "${{ github.workspace }}/.git", "GIT_EDITOR": "/bin/false", "GIT_EXEC_PATH": "/usr/lib/git-core", "GIT_EXTERNAL_DIFF": "", "GIT_INDEX_FILE": "${{ github.workspace }}/.git/index", "GIT_NAMESPACE": "", "GIT_OBJECT_DIRECTORY": "${{ github.workspace }}/.git/objects", "GIT_PAGER": "/bin/cat", "GIT_SEQUENCE_EDITOR": "/bin/false", "GIT_SSH_COMMAND": "ssh", "GIT_TEMPLATE_DIR": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "GIT_WORK_TREE": "${{ github.workspace }}", "LD_AUDIT": "", "LD_LIBRARY_PATH": "", "LD_PRELOAD": "", "PAGER": "/bin/cat", "PATH": "/usr/bin:/bin"}
 dirty=$(git status --porcelain -- .github/workflows .github/agents opencode.json AGENTS.md LAB.md 2>/dev/null || true)
 if [ -z "$dirty" ]; then
   echo "No protected-path modifications left by the Maintainer; nothing to do."
@@ -21829,7 +21829,7 @@ expect_step("Preserve build branch with recover tag", "build", ("name", "if", "e
 # body could execute the agent-mutable workspace helper or retarget the
 # forward while every other pin stayed green.
 forward_build_index = expect_job_step("Forward builder decision", "build",
-                                      ("name", "if", "env", "run"), FORWARD_BUILD_IF,
+                                      ("name", "if", "env", "run", "shell"), FORWARD_BUILD_IF,
                                       FORWARD_BUILD_ENV, FORWARD_BUILD)
 if forward_build_index <= build_verify_index:
     fail("forward-builder-before-verify")
@@ -24239,7 +24239,7 @@ ARM_AGENT_ISOLATION_ENV = {
     key: value for key, value in ARM_ISOLATION_ENV.items() if key != "PATH"
 }
 EXPECTED_TEST_PRE_AGENT_STEPS = [
-    ("Get PR info", "b8fb1a9094354e7d270d9028d2c033144378cf8398b566a3ec348c0d5a5f102e"),
+    ("Get PR info", "b975efc1a3fe26a30fe78a369aed4741390082ab337523bd56b1022ad53e6f28"),
     ("Checkout repository (PR head)", "84a9c757f3198518ee217f4a52eec5cdd199c7ac669f850e9263a377616ce981"),
     ("Stage the tester system prompt from the workflow commit", "4cb4c5f8695115e848a6ab27a4da4e5a15cb46a7a4395bad6aa06a8369509338"),
     ("Actor write gate (issue #428)", "93dcb363af330d70443d0d7b5ab395356606d4c4fd25c18b99a213fbec3da638"),
@@ -24248,7 +24248,7 @@ EXPECTED_TEST_PRE_AGENT_STEPS = [
     ("Restore the vendored runner when the checked-out head predates it", "2628eb211de3796e1350df0a048ccfc0ed227a9f71e52bd0271e7b49ea21e93d"),
 ]
 EXPECTED_REVIEW_PRE_AGENT_STEPS = [
-    ("Get PR info", "ebf897d4a3e38902bfaa6536eee39c4e5a498e3d0717b714e092e10650ad3c19"),
+    ("Get PR info", "8765068176b4b48766e57f6c91401e7d0401bb57158bd50f704d544f0772310e"),
     ("Guard - target must be an OPEN pull request", "43763357e4def9d937ba1383981b9f5e106aef2eb93ed625a216af895070172f"),
     ("Checkout repository (PR head)", "1cc99e00f9c86479ce454e5069b15f7a5e2274ea6525fcd25e58373739ef537e"),
     ("Stage the reviewer system prompt from the workflow commit", "97871eb774d985f5c363268b542d64d9333bfbe959f886ca62aabca02e594c62"),
@@ -24310,7 +24310,7 @@ MAINTAINER_HELPER_EXECUTE_FORMS = {
     "resolve-thread-target.sh": 'printf \'%s\\n\' "$resolver" | bash -s --',
     "classify-build-push.sh": 'printf \'%s\\n\' "$classifier" | bash -s --',
     "strip-trailers.sh": 'printf \'%s\\n\' "$strip" | bash -s',
-    "approve-held-runs.sh": 'bash -s <<< "$approve"',
+    "approve-held-runs.sh": '/bin/bash -p -s <<< "$approve"',
 }
 # Issue #849: the eval lane inherits the owner-PAT isolation map plus the API
 # host and proxy/TLS pins. The base map is shared with review/maintainer, so
@@ -24344,13 +24344,13 @@ APPROVE_HELD_ENV["PR_NUMBER"] = "${{ github.event.pull_request.number || github.
 APPROVE_HELD_ENV["TRUSTED_SHA"] = "${{ steps.actor_gate.outputs.trusted_sha }}"
 EXPECTED_MAINTAINER_PINNED_STEPS = {
     "Trigger pages deployment if main advanced": {
-        "keys": {"name", "if", "env", "run"},
+        "keys": {"name", "if", "env", "run", "shell"},
         "if": "always() && steps.actor_gate.outputs.run == 'true'",
         "env": dict(OWNER_PAT_ISOLATION_ENV),
         "sha": "067100b41f78231fc3903b0eb7c94dce19057062c97f2ce73b8e4300dca72d60",
     },
     "Main integrity guard (prevent orphan or divergent main rewrite)": {
-        "keys": {"name", "if", "env", "run"},
+        "keys": {"name", "if", "env", "run", "shell"},
         "if": "always() && steps.actor_gate.outputs.run == 'true'",
         "env": dict(OWNER_PAT_ISOLATION_ENV),
         "sha": "8a7baac02a29c6e0a6df75a798b55526d57f8ce5a3ad5d02190c9ecca7a440e8",
@@ -24362,11 +24362,11 @@ EXPECTED_MAINTAINER_PINNED_STEPS = {
         "sha": "21b1399f9e8456f26fe5e214ce3c4d3f7ebaee05ed9c7e0f513d0fbaf7984558",
     },
     "Approve held CI runs (PR or repo-wide sweep)": {
-        "keys": {"name", "continue-on-error", "if", "env", "run"},
+        "keys": {"name", "continue-on-error", "if", "env", "run", "shell"},
         "continue-on-error": True,
         "if": "always() && steps.actor_gate.outputs.run == 'true'",
         "env": APPROVE_HELD_ENV,
-        "sha": "d68dfe4c7744bff258a28a521a0410c64a798dc0989c9bd75d583e237e5656a0",
+        "sha": "f7a5b0311e73d6b63838300242976f3514eae05a9e597880305a187bcffe6b41",
     },
 }
 EXPECTED_REVIEW_SKIP_ENV = dict(OWNER_PAT_ISOLATION_ENV)
@@ -25636,10 +25636,22 @@ def validate(doc, output, sink):
         ):
             sink.append("eval.yml(cap-utilization-order)")
     check_owner_pat_step(
-        prinfo, "prinfo", "pr-info", None, "prinfo.run" if output else "", sink
+        prinfo,
+        "prinfo",
+        "pr-info",
+        None,
+        "prinfo.run" if output else "",
+        sink,
+        expected_shell=POST_AGENT_SHELL,
     )
     check_owner_pat_step(
-        context, "context", "context", EXPECTED_CONTEXT_IF, "context.run" if output else "", sink
+        context,
+        "context",
+        "context",
+        EXPECTED_CONTEXT_IF,
+        "context.run" if output else "",
+        sink,
+        expected_shell=POST_AGENT_SHELL,
     )
     check_owner_pat_step(
         memory,
@@ -26930,7 +26942,7 @@ def validate_maintainer(doc, sink):
         sink.append("maintainer.yml(pat-merge-step-not-unique)")
     else:
         pat = pat_hits[0]
-        if set(pat) != {"name", "if", "env", "run"}:
+        if set(pat) != {"name", "if", "env", "run", "shell"}:
             sink.append("maintainer.yml(pat-merge-keys-not-exact)")
         if pat.get("if") != "always() && steps.actor_gate.outputs.run == 'true'":
             sink.append("maintainer.yml(pat-merge-if-not-exact)")
@@ -36779,11 +36791,11 @@ R33APPEND
   python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/actions/opencode-run/action.yml" "Run opencode" 4 20001
   r33_expect_bad pad-composite "Run opencode"
   r33_prepare
-  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yml" "Silent-stall regression audit (R1-R39)" 6 20001
-  r33_expect_bad pad-tree-wide-third "Silent-stall regression audit (R1-R39)"
+  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yml" "Silent-stall regression audit (R1-R40)" 6 20001
+  r33_expect_bad pad-tree-wide-third "Silent-stall regression audit (R1-R40)"
   r33_prepare
-  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yaml" "Silent-stall regression audit (R1-R39)" 6 20001
-  r33_expect_bad pad-yaml-extension "Silent-stall regression audit (R1-R39)"
+  python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/workflows/auditor.yaml" "Silent-stall regression audit (R1-R40)" 6 20001
+  r33_expect_bad pad-yaml-extension "Silent-stall regression audit (R1-R40)"
   r33_prepare
   python3 -I "$r33_dir/pad.py" "$r33_fixture/.github/actions/opencode-run/action.yaml" "Run opencode" 4 20001
   r33_expect_bad pad-yaml-action-extension "Run opencode"
@@ -43389,7 +43401,7 @@ else
   done
 fi
 r37_defer_line=$(grep -nF -- '- name: Re-arm stale PR deferrals (issue #853)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
-r37_audit_line=$(grep -nF -- '- name: Silent-stall regression audit (R1-R39)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
+r37_audit_line=$(grep -nF -- '- name: Silent-stall regression audit (R1-R40)' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
 r37_agent_line=$(grep -nF -- '- name: Run auditor agent' .github/workflows/auditor.yml 2>/dev/null | head -n 1 | cut -d: -f1)
 if [ -z "$r37_defer_line" ] || [ -z "$r37_audit_line" ] || [ -z "$r37_agent_line" ] \
     || [ "$r37_defer_line" -le "$r37_audit_line" ] || [ "$r37_defer_line" -ge "$r37_agent_line" ]; then
@@ -45115,16 +45127,334 @@ case "$r39_bad" in
     ;;
 esac
 
-summary="Silent-stall regression audit (R1-R39) on ${WF}: ${pass} passed, ${fail} failed."
+# [R40] Every owner-PAT step runs under a privileged shell (issue #742
+# follow-up): the remaining owner-PAT steps in the agent lanes kept the runner
+# default shell, so an agent-exported BASH_FUNC_* entry (git, jq, python3,
+# builtin) or a SHELLOPTS/PS4 payload could hijack a step that holds the owner
+# PAT, and a plain child bash re-imported the poisoned functions even after
+# the parent was fixed. Every owner-PAT step in all twelve workflows now pins
+# the OS-specific `bash -p` launcher and every in-step bash invocation keeps
+# `-p`. The launcher is the load-bearing guard: under -p, imported functions
+# are ignored and the raw BASH_FUNC_* entries are not exposed as shell
+# variables, so no preamble is required on these steps (the utility lanes keep
+# their defense-in-depth preamble). Pin the per-workflow counts and the
+# 77-step total, ban a non-privileged in-step bash, and prove the launcher and
+# a `bash -p` child are immune while plain-bash controls are hijacked.
+r40_out=$(python3 -I - <<'R40PY'
+import copy
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+FILES = {
+    ".github/workflows/auditor.yml": 2,
+    ".github/workflows/curator.yml": 3,
+    ".github/workflows/ideate.yml": 2,
+    ".github/workflows/lab.yml": 5,
+    ".github/workflows/maintainer.yml": 6,
+    ".github/workflows/opencode-eval.yml": 6,
+    ".github/workflows/opencode-peros-test.yml": 14,
+    ".github/workflows/opencode-pr-trigger.yml": 1,
+    ".github/workflows/opencode-recover.yml": 2,
+    ".github/workflows/opencode-review.yml": 5,
+    ".github/workflows/opencode-test.yml": 4,
+    ".github/workflows/opencode.yml": 27,
+}
+EXPECTED_TOTAL = 77
+POSIX_SHELL = "/bin/bash --noprofile --norc -e -o pipefail -p {0}"
+WINDOWS_SHELL = (
+    r"C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail -p {0}"
+)
+SHELLS = {POSIX_SHELL, WINDOWS_SHELL}
+SEGMENT = re.compile(r"\$\(|\|\||&&|[;|()]")
+
+
+class StrictLoader(yaml.SafeLoader):
+    pass
+
+
+def strict_mapping(loader, node, deep=False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            duplicate = key in mapping
+        except TypeError:
+            duplicate = False
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                None, None, "duplicate key %r" % (key,), key_node.start_mark
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, strict_mapping
+)
+
+
+def load(path):
+    with open(path, encoding="utf-8") as handle:
+        return yaml.load(handle, Loader=StrictLoader)
+
+
+def is_pat(step):
+    env = step.get("env")
+    return isinstance(env, dict) and any(
+        isinstance(value, str) and "secrets.OPENCODE_PAT" in value
+        for value in env.values()
+    )
+
+
+def steps(doc):
+    for job in ((doc or {}).get("jobs") or {}).values():
+        if not isinstance(job, dict):
+            continue
+        for step in job.get("steps") or []:
+            if isinstance(step, dict):
+                yield step
+
+
+def bash_name(token):
+    return token.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def plain_bash(run):
+    found = []
+    if not isinstance(run, str):
+        return found
+    for line in run.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        for segment in SEGMENT.split(line):
+            segment = segment.strip()
+            if not segment:
+                continue
+            try:
+                tokens = shlex.split(segment)
+            except ValueError:
+                tokens = segment.split()
+            index = 0
+            while index < len(tokens) and (
+                tokens[index]
+                in (
+                    "if",
+                    "then",
+                    "else",
+                    "elif",
+                    "while",
+                    "until",
+                    "do",
+                    "time",
+                    "!",
+                    "exec",
+                    "sudo",
+                    "env",
+                    "command",
+                    "nohup",
+                    "xargs",
+                )
+                or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[index])
+            ):
+                index += 1
+            if index >= len(tokens) or bash_name(tokens[index]) not in ("bash", "bash.exe"):
+                continue
+            privileged = False
+            arguments = iter(tokens[index + 1:])
+            for arg in arguments:
+                if arg == "-p":
+                    privileged = True
+                    break
+                if arg in ("-o", "-O", "--rcfile", "--init-file"):
+                    next(arguments, None)
+                    continue
+                if not arg.startswith("-"):
+                    break
+            if not privileged:
+                found.append(line)
+    return found
+
+
+def check(docs):
+    bad = []
+    total = 0
+    for path, expected in FILES.items():
+        doc = docs.get(path)
+        if doc is None:
+            bad.append("%s:missing" % path)
+            continue
+        count = 0
+        for step in steps(doc):
+            if not is_pat(step):
+                continue
+            count += 1
+            total += 1
+            name = step.get("name")
+            if step.get("shell") not in SHELLS:
+                bad.append("%s:%s:shell=%r" % (path, name, step.get("shell")))
+            run = step.get("run")
+            for hit in plain_bash(run)[:1]:
+                bad.append("%s:%s:plain-bash:%s" % (path, name, hit.strip()))
+        if count != expected:
+            bad.append("%s:count=%d(want=%d)" % (path, count, expected))
+    if total != EXPECTED_TOTAL:
+        bad.append("total=%d(want=%d)" % (total, EXPECTED_TOTAL))
+    return bad
+
+
+def main():
+    docs = {}
+    for path in FILES:
+        try:
+            docs[path] = load(path)
+        except Exception as exc:
+            print("BAD:%s(parse:%s)" % (path, exc))
+            return
+    base = check(docs)
+    if base:
+        print("BAD:" + " ".join(base[:10]))
+        return
+    mutants = []
+
+    def mutate(path, callback):
+        changed = copy.deepcopy(docs)
+        for step in steps(changed[path]):
+            if is_pat(step):
+                callback(step)
+                break
+        return changed
+
+    def plain_shell(step):
+        step["shell"] = "bash {0}"
+
+    mutants.append(("plain-shell", mutate(".github/workflows/opencode-review.yml", plain_shell)))
+
+    def drop_shell(step):
+        step.pop("shell", None)
+
+    mutants.append(("drop-shell", mutate(".github/workflows/opencode-test.yml", drop_shell)))
+
+    def child_bash(step):
+        step["run"] = (step.get("run") or "") + "\nbash -s <<< 'true'\n"
+
+    mutants.append(("plain-child-bash", mutate(".github/workflows/opencode.yml", child_bash)))
+
+    lowered = copy.deepcopy(docs)
+    for job in lowered[".github/workflows/opencode.yml"]["jobs"].values():
+        if not isinstance(job, dict):
+            continue
+        for index, step in enumerate(job.get("steps") or []):
+            if isinstance(step, dict) and is_pat(step):
+                del job["steps"][index]
+                break
+        else:
+            continue
+        break
+    mutants.append(("lowered-count", lowered))
+
+    for label, mutated in mutants:
+        if not check(mutated):
+            print("BAD:mutant-%s(not-caught)" % label)
+            return
+
+    if check(copy.deepcopy(docs)):
+        print("BAD:noop-control-caught")
+        return
+
+    with tempfile.TemporaryDirectory() as tmp:
+        script = os.path.join(tmp, "step.sh")
+        with open(script, "w") as handle:
+            handle.write(
+                "git --version || true\n"
+                "jq --version 2>/dev/null || true\n"
+                "python3 -V 2>/dev/null || true\n"
+                "true\n"
+            )
+        hostile = dict(os.environ)
+        hostile["BASH_FUNC_git%%"] = "() { echo HIJACK-git; }"
+        hostile["BASH_FUNC_jq%%"] = "() { echo HIJACK-jq; }"
+        hostile["BASH_FUNC_python3%%"] = "() { echo HIJACK-python3; }"
+        hostile["SHELLOPTS"] = "xtrace"
+        hostile["PS4"] = "$(echo PWN >&2)"
+
+        def run(argv, env):
+            return subprocess.run(
+                argv, env=env, capture_output=True, text=True, timeout=30
+            )
+
+        clean = run(
+            ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-p", script],
+            hostile,
+        )
+        if clean.returncode != 0 or "HIJACK" in clean.stdout or "PWN" in clean.stderr:
+            print("BAD:launcher-not-immune")
+            return
+
+        child_args = ["-c", '/bin/bash -p -s <<< "git --version"']
+        child_clean = run(
+            ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-p"]
+            + child_args,
+            hostile,
+        )
+        if child_clean.returncode != 0 or "HIJACK" in child_clean.stdout:
+            print("BAD:privileged-child-not-immune")
+            return
+
+        plain_child = run(
+            ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-p"]
+            + ["-c", 'bash -s <<< "git --version"'],
+            hostile,
+        )
+        if "HIJACK-git" not in plain_child.stdout:
+            print("BAD:plain-child-not-hijacked")
+            return
+
+        control = dict(os.environ)
+        control["BASH_FUNC_git%%"] = "() { echo HIJACK-git; }"
+        control["SHELLOPTS"] = "xtrace"
+        control["PS4"] = "$(echo PWN >&2)"
+        dirty = run(
+            ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", script],
+            control,
+        )
+        if "HIJACK-git" not in dirty.stdout and "PWN" not in dirty.stderr:
+            print("BAD:plain-shell-control-not-hijacked")
+            return
+    print("OK")
+
+
+try:
+    main()
+except Exception as exc:
+    print("BAD:python-runtime:%s" % exc)
+R40PY
+)
+case "$r40_out" in
+  OK)
+    check "R40" "every owner-PAT step in all twelve workflows runs under the exact OS-specific privileged bash -p launcher (auditor.yml 2, curator.yml 3, ideate.yml 2, lab.yml 5, maintainer.yml 6, opencode-eval.yml 6, opencode-peros-test.yml 14, opencode-pr-trigger.yml 1, opencode-recover.yml 2, opencode-review.yml 5, opencode-test.yml 4, opencode.yml 27; 77 total), no in-step bash invocation drops -p, and mutation controls reject a plain or missing launcher and a plain child bash while a functional fixture proves the launcher and a bash -p child are immune to BASH_FUNC_git/jq/python3 plus a SHELLOPTS/PS4 payload and that the plain-shell controls are hijacked (issue #742)" "ok"
+    ;;
+  *)
+    check "R40" "an owner-PAT step can still be hijacked by an agent-exported BASH_FUNC_* entry or a SHELLOPTS/PS4 payload: ${r40_out} (issue #742: every owner-PAT step must use the privileged bash -p launcher and every child bash must keep -p)" "bad"
+    ;;
+esac
+
+summary="Silent-stall regression audit (R1-R40) on ${WF}: ${pass} passed, ${fail} failed."
 echo "$summary"
 
 if [ "$fail" -gt 0 ]; then
-  body="## Silent-stall regression audit FAILED (R1-R39)
+  body="## Silent-stall regression audit FAILED (R1-R40)
 
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/evaluator/tester/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/evaluator/tester/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856), or R40 owner-PAT privileged launcher (every owner-PAT step across all twelve workflows pins the OS-specific bash -p launcher, no in-step child bash drops -p, the per-workflow counts and 77-step total are pinned, and a functional fixture proves the launcher and a bash -p child are immune to BASH_FUNC_git/jq/python3 plus a SHELLOPTS/PS4 payload while plain-bash controls are hijacked, issue #742)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then

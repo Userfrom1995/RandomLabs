@@ -560,5 +560,5 @@ jobs:
             target_pr=$(jq -r 'if type == "array" then .[] else . end | select(.action == "review") | .pr // empty' /tmp/random-lab-decision.json 2>/dev/null | head -n 1)
           fi
           APPROVE_PR="$target_pr" APPROVE_NOTIFY_ISSUE="$target_pr" APPROVE_SERVER="${{ github.server_url }}" APPROVE_BOT_TOKEN="${{ github.token }}" \
-            bash .github/scripts/approve-held-runs.sh
+            /bin/bash -p .github/scripts/approve-held-runs.sh
 

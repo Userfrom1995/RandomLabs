@@ -50,7 +50,7 @@ jobs:
     # stream and burned the remainder silently. The evaluator is the lab's
     # heaviest verification arm (it compiles the deliverable and installs
     # runtime dependencies before the adversarial passes).
-    # Issue #873: the full infrastructure audit (R1-R39 with its mutation and
+    # Issue #873: the full infrastructure audit (R1-R40 with its mutation and
     # parser fixtures) then filled the 105-minute step budget exactly at the
     # wire: eval run 46840318374 on PR #872 timed out with no decision file,
     # and the replacement draw ran 105.1 minutes inside a 105.5-minute job and
@@ -110,6 +110,7 @@ jobs:
           SSL_CERT_FILE: ""
           TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           pr="${{ github.event.issue.number }}"
           head_ref=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefName --jq '.headRefName')
@@ -250,6 +251,7 @@ jobs:
           SSL_CERT_FILE: ""
           TMPDIR: /tmp
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           pr="${{ github.event.issue.number }}"
           head_ref=$(gh pr view "$pr" --repo "${{ github.repository }}" --json headRefName --jq '.headRefName' 2>/dev/null || echo "")

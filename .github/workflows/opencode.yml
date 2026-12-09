@@ -56,7 +56,7 @@ concurrency:
 #     busy thread the recent retry markers fall outside page 1, the cap reads
 #     0, and the loop never stops (issue #621). Use `?per_page=100` +
 #     `--paginate --slurp` piped through `jq '.[][] | ...'`.
-# These are audited by R1-R39 in auditor.yml (.github/scripts/silent-stall-audit.sh):
+# These are audited by R1-R40 in auditor.yml (.github/scripts/silent-stall-audit.sh):
 # R1-R6 cover the invariants above plus the free-tier model guard, R7 guards the
 # review-restore ownership gate (PR #412 head rewind), R8 guards the vendored
 # hardened runner (.github/actions/opencode-run, issue #422 A), R9 guards
@@ -1209,6 +1209,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           set +e
           branch=$(git branch --show-current 2>/dev/null || echo "")
@@ -1581,6 +1582,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           issue="${{ github.event.issue.number }}"
           # Consume the verify step's SERVER-SIDE verdict (issue #135); do not
@@ -1692,6 +1694,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           issue="${{ github.event.issue.number }}"
           pr=$(gh pr list --repo "${{ github.repository }}" --state open --json number,headRefName \
@@ -2053,6 +2056,7 @@ jobs:
           AGENT_GATE: ${{ steps.actor_gate.outputs.run }}
           BASELINE_HEAD: ${{ steps.baseline.outputs.head_before }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           # Terminal third outcome for a gate skip (issue #428): the agent step
           # never started, so "no push" is a DENIAL, not a crash. A denial must
@@ -2176,6 +2180,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           gh issue comment "${{ github.event.issue.number }}" \
             --repo "${{ github.repository }}" \
@@ -4350,6 +4355,7 @@ jobs:
           LD_PRELOAD: ""
           GH_TOKEN: ${{ secrets.OPENCODE_PAT }}
           PATH: /usr/bin:/bin
+        shell: /bin/bash --noprofile --norc -e -o pipefail -p {0}
         run: |
           gh issue comment "${{ github.event.issue.number }}" \
             --repo "${{ github.repository }}" \
