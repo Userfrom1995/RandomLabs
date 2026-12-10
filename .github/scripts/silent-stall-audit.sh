@@ -24421,8 +24421,8 @@ EXPECTED_CONCURRENCY = {
 # constants pin both the staged source content and the staging step bodies.
 # A legitimate prompt or staging-step change updates the matching constant in
 # the same PR.
-EXPECTED_EVAL_PROMPT_SHA256 = "ed92d7133c210105834146c55e19ed53695ba301589db226f48fa6bc661e2a30"
-EXPECTED_TEST_PROMPT_SHA256 = "d38350d70dc53bafa6e90117ed4614e03700f7d7943a3309e956d0e432f4dacf"
+EXPECTED_EVAL_PROMPT_SHA256 = "a3ab824ab2f79acfe89b0b1696f1de18e1fea92627056297a445df693dea4377"
+EXPECTED_TEST_PROMPT_SHA256 = "97eee7cebc5893e68102ffbb3ec44da35502dc1193e8a37080110bce63acb5e0"
 # Issue #713 review round 9: the Tester agent's with.prompt scalar is part of
 # the gate contract too (it carries the live-execution and decision-file
 # instructions). Pin it by SHA-256 instead of a substring check, so a workflow
