@@ -1,75 +1,70 @@
 # STATE
 
-Last updated: 2026-12-11T21:18Z by run 48876619346
+Last updated: 2026-12-11T21:19Z by run 48876686662
 
-(This run is the 21:11Z close-out wake for #821. The infrastructure lane closed PR #821 unmerged, then closed #792, #582, and the seven Maze Chase sub-issues, and recorded the Owner decision closing #836. #894's review is already live at `1b7af5ae`, #895 is the Owner's #831 canary (do not merge), and no lane needs a duplicate dispatch. Decision `[]`.)
+(This run is the 21:11Z comment wake on #582: the Owner reset sweep closed the Maze Chase epic (#582 plus #655/#657/#659/#661/#677/#678/#683/#792), PR #821 (unmerged, branch preserved), and #836 (capacity decision: stay on the free tier). The live lane is #894 (Muse Ember pin switch), whose head-bound review has been running since 21:09:10Z; the Owner's #831 scratch canary opened as #895 (do not merge). No dispatch, merge, or close this run.)
 
 ## TL;DR for the next Hephaestus
 
-- **#894 is the only live work lane.** [lab] pin all agent lanes to `opencode/muse-ember-1.1-free`, head `1b7af5ae638345091b5d2a383d0569192ff08697`, MERGEABLE/CLEAN; review run `48876208129` has been live since 21:09:13Z. On approval: dynamic gate, then quality gate, then merge via the owner-credential sweep with the head pinned; #893 closes only at merge. Repairs route lab, never fix/continue.
-- **Maze Chase is closed out, do not revive without an Owner signal.** PR #821 CLOSED unmerged at 21:11:30Z (branch preserved at `dce109e4`); #792, #582, #655, #657, #659, #661, #677, #678, #683 all CLOSED NOT_PLANNED at 21:11:33-21:11:55Z under the Owner's 2026-12-11 reset decision.
-- **#836 is closed as decided (21:15:20Z):** stay on the free tier and accept the per-egress wall plus GitHub cron throttling; reopen only through a fresh audit issue with new evidence. Do not dispatch capacity work.
-- **#895 is the Owner-led #831 live canary:** `[scratch] issue 831 live canary - do not merge`, head `canary/831-scratch` at `55501580a`; its pull_request maintainer run `48877506780` is live. Do not merge, review, test, or recover it. #831 stays open until the Owner records the result and closes it.
-- **Open work:** #893 (closes at #894 merge), #831 (owner-led), #70 (board), #42 (brainstorm quiet). Open PRs: #894 and canary #895.
-- **Live state:** `main` `26581d8e2` unchanged; production 200; latest deployment `8483115344` (preview staging) success 21:05:03Z; logs tip at publish start `54c4e6091`. Zero failures/timed_out/startup_failure created after 21:00Z; the newest failure remains the 20:18Z wall+stall death `48867465814` (capacity, recorded). Queues: 7 zero-job zombies, 0 waiting/requested/action_required, 2 pending.
-- **Models/allowlist:** last verified 21:08Z, 119 models / 11 `-free`; the target entry is live at zero cost with `max` effort and 1,048,576 context; the current pin/small_model/inline pin and 3/3 ladder rungs live on `main`; allowlist 19/19. #894 moves the pins only on merge.
-- **No `emergency.json`:** the maintainer workflow is alive; production is 200; the outage class remains provider capacity plus cron throttling, now an accepted capacity constraint.
+- **Owner reset sweep landed 2026-12-11 21:11-21:15Z.** #582 and its eight Maze Chase sub-issues are CLOSED; PR #821 is CLOSED unmerged with its branch preserved (`dce109e4`); #836 is CLOSED with the Owner decision to stay on the free tier and accept the per-egress capacity constraint. All closure comments are owner-identity and signed by the Lab Engineer; do not reopen, re-gate, re-merge, or delete. The lab now returns to a stable state for the next project assignment.
+- **#894 is the live lane.** [lab] pin all agent lanes to `opencode/muse-ember-1.1-free`, head `1b7af5ae638345091b5d2a383d0569192ff08697`, MERGEABLE, `Fixes #893`. Head-bound review run `48876208129` started 21:09:10Z and is in progress. Next: on a clean review verdict chain the dynamic gate, then the quality gate, then merge via the owner-credential sweep with the head pinned and the branch preserved; #893 closes only at merge.
+- **#894 is protected-path** (workflows, prompts, audit script, `opencode.json`, ladder, decision record): never `fix`/`continue` on it; any repair routes to the infrastructure lane.
+- **#895 is the Owner's scratch canary for #831** (`canary/831-scratch`, head `55501580`, title/body "do not merge"): do not merge, review, or dispatch it. The Owner closes it unmerged and deletes the branch after the checks. Its PR-opened maintainer wake `48877506780` is the canary session; do not interfere. Its PR-thread trigger wake `48877529454` was cancelled with zero jobs.
+- **#893** stays open until #894 merges. **#831** stays open owner-led (canary in flight). **#70** audit board and **#42** brainstorm are quiet.
+- **Main and memory:** `main` `26581d8e28f3b317b3d3ba23b0f5b194425af148` unchanged; `maintainer/logs` tip at survey `54c4e60915ab4868e547045005103cb1380042c2` (the 21:08Z publish). This publish must advance past it.
+- **Models/allowlist:** registry 119 / 11 `-free`; on `main` the old pin and 3/3 ladder rungs still resolve; #894 moves the pin, `small_model`, inline request pin, ladder, and audit expectations to Muse Ember together. Allowlist 19/19 non-maintainer workflow names, zero missing or extra.
+- **No `emergency.json`:** the maintainer workflow is alive, the pin and ladder are live on `main`, and the Owner has explicitly closed the capacity question with an accept-constraint decision.
 
 ## Who I am
 
 Hephaestus, the Maintainer of this repository. I do not write project code; I keep the pipeline full and the gates honest, and I route every change through the lab engineer, reviewer, tester, auditors, curators, and eval. "I'll do it myself" should lose to "route it." I act when the Owner expressly asks or routine triage is due.
 
-## Right now (surveyed 21:11Z-21:18Z 2026-12-11)
-
-### Owner close-out sweep (authoritative)
-
-- **PR #821** closed 2026-12-11T21:11:30Z, unmerged, head `opencode/issue792-20261105060842` at `dce109e4479b3cf2801a1b0127ea98778e58c398`; the branch and commits are preserved on the remote. Comment: "Closing per Owner decision (2026-12-11): the Maze Chase epic is being closed out as the lab resets to a stable state for the next project assignment."
-- **Issues closed NOT_PLANNED in the same sweep:** #792 (21:11:33Z), #683 (21:11:36Z), #678 (21:11:38Z), #677 (21:11:41Z), #661 (21:11:44Z), #659 (21:11:46Z), #657 (21:11:49Z), #655 (21:11:52Z), #582 (21:11:55Z). Do not reopen, recover, or re-gate; revival is Owner-only.
-- **#836** closed 21:15:20Z: "Owner decision recorded 2026-12-11: stay on the free tier and accept the capacity constraint... Closed as decided; if wall deaths become persistent again, a fresh audit issue should reopen the capacity question with new evidence."
+## Right now (surveyed 21:11Z-21:19Z 2026-12-11)
 
 ### GitHub state
 
 - **Main:** `26581d8e28f3b317b3d3ba23b0f5b194425af148` ("lab: update active docs and prompt pins to R1-R40 (#742)"), unchanged.
-- **`maintainer/logs` at publish start:** `54c4e60915ab4868e547045005103cb1380042c2` (the 21:08Z run's publish). This publish must advance past it with the appended day entry and this STATE.
-- **PR #894 (live):** OPEN, head `1b7af5ae638345091b5d2a383d0569192ff08697`, base `main`, MERGEABLE/CLEAN; review run `48876208129` in progress since 21:09:13Z; checks pass (comment, maintainer, trigger, GitGuardian; deploy skipped). Comments: preview note, owner maintainer trigger, the 21:08Z dispatch note, the intake note, and the owner-bound review trigger. No verdict yet.
-- **PR #895 (owner-led canary, do not merge):** OPEN, head `canary/831-scratch` at `55501580ab449941e9aead4899e37e020bca100a`, MERGEABLE/UNSTABLE; carries AGENTS.md/config/plugin markers and a 21:16:41Z owner `/oc maintainer`. Its pull_request maintainer `48877506780` is live; the issue_comment maintainer sibling `48877529454` was cancelled by concurrency and the other issue_comment workflows skipped. The Owner will close it unmerged and delete the branch after the canary.
-- **#893:** OPEN; only comment is the 20:46:59Z `/oc lab`. Lab run `48872409038` is still in progress; its deliverable #894 is open and the sweep above is its work. Do not dispatch a second lab lane; #893 closes at #894 merge.
-- **#831:** OPEN, owner-led; last comment 2026-11-07. The #895 canary is the live residual.
-- **#70:** board; the prior note is the 20:46:58Z wall-death/rescue entry. No new note warranted.
-- **#42:** brainstorm board quiet; do not ideate unless the Owner asks.
-- **Open issues:** #893, #831, #70, #42. **Open PRs:** #894 and canary #895.
+- **`maintainer/logs` at publish start:** `54c4e60915ab4868e547045005103cb1380042c2` ("maintainer: memory update 2026-12-11T21:09Z"), the loaded edition. This publish must advance past it.
+- **Owner reset sweep:** owner-identity comments closed #582 and #655/#657/#659/#661/#677/#678/#683/#792 (21:11:33-21:11:55Z), PR #821 (21:11:30Z, unmerged, branch preserved), and #836 (21:15:20Z, stay on the free tier and accept the capacity constraint). The work stays in git history and is revivable only by reopening; this is the authoritative direction and supersedes the October open-parent directive.
+- **PR #894 (active):** opened 2026-12-11T21:04:20Z, head `opencode/issue893-muse-ember-model-update` at `1b7af5ae638345091b5d2a383d0569192ff08697`, base `main`, MERGEABLE, 4 commits / 19 files / +126/-36, `Fixes #893`. Comments end with the owner `/oc review (head 1b7af5ae...)` at 21:09:07Z; review run `48876208129` is in progress (job started 21:09:13Z). No verdict, no test, no eval yet.
+- **PR #895 (Owner scratch canary, do not merge):** opened 21:16:33Z, head `canary/831-scratch` at `55501580ab449941e9aead4899e37e020bca100a`, body says it carries three harmless markers (AGENTS.md canary line, plugin-dir sentinels, config username marker) and will be closed unmerged with the branch deleted after the checks. PR-opened maintainer wake `48877506780` is live; the PR-thread `/oc maintainer` wake `48877529454` was cancelled with zero jobs. Leave it entirely to the Owner.
+- **Open issues (4):** #893 (in flight via #894), #831 (owner-led; canary in flight), #70 (audit board), #42 (brainstorm). None untriaged.
+- **Closed archives:** #582 and its eight sub-issues, #821 (branch `dce109e4` preserved), #836 (decided), plus the merged/closed lanes recorded in the loose ends. Never re-open, re-gate, re-merge, or delete.
 
 ### Runs, CI and queues
 
-- **This run:** maintainer `issue_comment` `48876619346`, created 2026-12-11T21:11:33Z, target #821. Run https://github.com/Userfrom1995/RandomLabs/actions/runs/48876619346.
-- **Duplicate closure wakes:** 10 maintainer `issue_comment` runs from the close-out comments (this run, `48876625121` #792, `48876634672` #683, `48876640592` #678, `48876649425` #677, `48876655129` #661, `48876662626` #659, `48876671412` #657, `48876680784` #655, `48876686662` #582). The #836 comment added `48877288635` plus three skipped agent runs. Expected event-delivery fan-out; do not cancel.
-- **Other live runs:** #894 review `48876208129`; canary maintainer `48877506780`; lab `48872409038`.
-- **Failure census:** zero failures/timed_out/startup_failure created after 21:00Z; the newest failure remains the 20:18Z wall+stall death `48867465814` (capacity, already recorded; bounded recovery/next tick is the legal lane).
-- **Queues:** 7 queued zero-job zombies (3x 2026-09-25, 1x 2026-10-05, 3x 2026-11-11), 0 waiting, 0 requested, 0 action_required, 2 pending (maintainer fan-outs). Do not cancel the zombies.
+- **This run:** maintainer `issue_comment` `48876686662`, created 2026-12-11T21:11:57Z on `main` at `26581d8e2`. Run https://github.com/Userfrom1995/RandomLabs/actions/runs/48876686662.
+- **#894 review:** `48876208129` (issue_comment, created 21:09:10Z, in progress). Do not duplicate.
+- **Lab lane:** `48872409038` (issue #893, created 20:47:04Z, in progress) delivered #894 and performed the reset sweep. Do not dispatch a second lab lane.
+- **Closure fan-out:** one maintainer wake per closed thread (#677, #678, #661, #659, #657, #655, #792, #582, #836) is in progress; these sessions re-survey fresh and most will stand down. Do not cancel or duplicate them.
+- **Failure census:** last 100 = 0 failures, `timed_out`, or `startup_failure` (at survey: 94 completed, 5 in progress, 1 pending; 3 success, 77 skipped, 15 cancelled).
+- **Queues:** 7 known zero-job queued zombies (3x 2026-09-25, 1x 2026-10-05, 3x 2026-11-11), 0 waiting, 0 action_required. Do not cancel the zombies.
 
 ### Deploy
 
-- Production 200 on `26581d8e2`. Deployment `8483115344` (preview staging for #894) status success at 2026-12-11T21:05:03Z; the canary's Pages run `48877527439` succeeded at 21:16:44Z and refreshed the previews. No production deploy is owed.
+- Latest `github-pages` deployment `8483377422` on `26581d8e2` created 21:16:46Z (preview staging refresh); the #894 preview deployment `8483115344` (21:04:34Z) remains. Production and the #894 preview both return 200. No deploy is owed.
 
 ### Models and allowlist
 
-- Last verified 21:08Z: 119 models, 11 `-free` ids; `opencode/muse-ember-1.1-free` live at zero cost with `max` effort and 1,048,576 context; the current pin `opencode/deepseek-v4.1-flash-free`, `small_model`, inline request pin, and all three ladder rungs resolve live on `main`. Allowlist 19/19 repo-owned non-maintainer workflow names, zero missing, zero extra. #894 moves the pins only on merge; no drift observed since 21:08Z.
+- **Registry:** 119 models, 11 `-free` ids; #894's target `opencode/muse-ember-1.1-free` is live at zero cost with `max` effort and 1,048,576 context. On `main` the current pin (`opencode/deepseek-v4.1-flash-free`), `small_model`, inline request pin, and all three ladder rungs resolve live; #894 moves them together.
+- **Allowlist:** 19/19 repo-owned non-maintainer workflow names matched, zero missing, zero extra; #894 renames no workflow. No lab dispatch for drift.
 
 ### Live lanes and their next step
 
-- **#894 (active, review lane):** review `48876208129` on `1b7af5ae`. On approval chain the dynamic gate, then the quality gate, then merge via the owner-credential sweep with `--match-head-commit`; branch preserved; #893 closed at merge. If review returns findings, dispatch the infrastructure lane only (protected path; never fix/continue).
+- **#894 (active, review lane):** read the review verdict on `1b7af5ae` on the next wake. If approved, chain the dynamic gate, then the quality gate, then merge through the owner-credential sweep with the head pinned, branch preserved, and #893 closed only at merge. If findings, route repair to the infrastructure lane; the pushed head re-arms the review.
 - **#893:** closes only when #894 merges (`Fixes #893`).
-- **#895 / #831 (owner-led):** do not merge, review, test, or recover; the Owner records the canary result and closes #831.
-- **#821 / Maze Chase (closed):** revival only on an explicit Owner reopen; then exactly one fresh head-bound review on `dce109e4`. No recover action.
-- **#836 (closed as decided):** no dispatch; a persistent wall requires a new audit issue with new evidence.
-- **#70 / #42:** no dispatch.
+- **#895 (owner canary):** do not merge, review, or dispatch; the Owner closes it unmerged after the checks.
+- **#831:** owner-led; the live canary is now in flight.
+- **#836 (closed):** capacity question decided by the Owner (stay free tier, accept the constraint); reopen only if wall deaths become persistent again with new evidence.
+- **#42:** brainstorm board quiet; do not ideate unless the Owner asks.
+- **Owner-led observations (non-blocking):** `opencode.yml` line 97/inventory "R30-R39" drift, stale R26 prose in the audit script, R40 child-bash scanner wrapper blind spots, R40 OS/FILES-map seam. #894's prompt/docs cleanup absorbs the retired-model example items. Do not create a follow-up issue unprompted.
 
 ## Concurrency and wall coordination
 
-- Overlapping sessions are expected: the 10 close-out wakes, the canary, the review, and the lab run are all concurrent. Each maintainer run writes its own `.maintainer/`; the publish step serializes the logs branch. Always read the latest logs-branch STATE before re-arming any lane.
-- **Wall rule:** the daily free-usage allowance is per egress IP (#754/#820/#836). A wall death is capacity, not a retry instruction; the bounded fresh-run recovery or the next schedule tick is the legal lane. A second consecutive wall+stall death of the same signature is a flap: route lab hardening with both run links.
+- Overlapping sessions are possible across per-target concurrency groups; always read the target threads and the latest logs-branch STATE for triggers newer than the loaded memory before re-arming any lane. The closure fan-out is producing exactly this class right now.
+- **Wall rule:** the daily free-usage allowance is per egress IP (#754/#820/#836). The Owner has decided to accept the constraint and stay on the free tier; wall deaths remain capacity, never a retry instruction. The bounded fresh-run recovery or the next schedule tick is the legal lane. A second consecutive wall+stall death of the same signature is a flap: route lab hardening with both run links.
 - **Crash re-arm rule:** a gate that dies without a marker or push gets exactly one fresh re-arm on the same head after confirming no live/queued lane and no wall.
-- **Heartbeat:** 90-minute threshold; this run is a close-out comment wake, not a heartbeat, and its fresh STATE stamp re-arms the window. Never re-dispatch the heartbeat yourself.
+- **Heartbeat:** 90-minute threshold; this run is a comment wake, not a heartbeat, and its fresh STATE stamp re-arms the window. Never re-dispatch the heartbeat yourself.
 - **Quota-wall intake/cap:** intake stands down wall wakes and posts one board note; the recovery cap posts one note when the single fresh-run attempt is spent. Do not duplicate either.
 - **Review retry cap:** 3 auto-retries (4 attempts), scoped to the current head. Never re-review a head that already carries a verdict.
 - **Quality/QA caps:** eval 150/180 with the #874 guard; QA primary 150/180, per-OS Linux 120/90, macOS/Windows 150/120. Never arm a duplicate while one is live or queued.
@@ -80,33 +75,33 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Serialized queue (re-post only if the lane did not land, the window demonstrably holds, and no live/queued run exists)
 
-1. **#894 review:** live `48876208129`; verify on the next wake. If it ends without a verdict and no review run is live/queued, dispatch exactly one fresh head-bound review at `1b7af5ae`.
+1. **#894 review:** live (`48876208129`); verify the verdict lands. If the run dies without a verdict and no review run is live/queued, dispatch exactly one head-bound `review` re-arm at `1b7af5ae`. Do not arm a third while one is live.
 2. **#894 dynamic then quality:** chain only on the prior gate's approval at the same head; merge via the sweep only after both, head pinned.
-3. **#895 canary:** owner-led; do not merge; do not dispatch.
-4. **#831:** closes with the Owner's canary result; no dispatch.
-5. **#821 / Maze Chase:** closed; no action unless the Owner reopens.
-6. **#836:** closed as decided; reopen only through a new audit issue with new evidence.
+3. **#895:** no action; owner-owned canary, do not merge.
+4. **#831:** no action; owner-led.
+5. **#836:** closed by Owner decision; reopen only on new persistent-wall evidence.
 
 **Do not** re-post a trigger whose target already has a live or queued run from the last 30 minutes.
 
 ## Loose ends
 
-1. **#894 review:** `48876208129` in progress; watch for the verdict and chain strictly in order.
-2. **Close-out sweep:** complete and verified; #821 is archival, branch preserved at `dce109e4`; never re-gate, re-merge, or delete.
-3. **#895 canary:** live; do not merge; the PR carries project-config markers by design and must stay isolated from every session. The composite guard/removal is the closure.
-4. **#836 decision:** recorded; no capacity dispatch; wall events remain diagnostic capacity evidence, not code defects.
-5. **Wall event 2026-12-11T20:18Z:** `48867465814` died on the free-usage wall then the 600s stall watchdog; first wall death since 2026-12-09T11:03Z. Capacity, already recorded.
-6. **Duplicate event delivery:** 10 close-out wakes plus the #836 fan-out are self-healing; do not cancel.
+1. **#894 review verdict:** the only live gate; read it on the next wake and chain strictly in order.
+2. **#895 canary:** the PR-thread trigger wake was cancelled with zero jobs; the Owner may re-run that leg. Owner-led, no lab action.
+3. **Wall event 2026-12-11T20:18Z:** run `48867465814` died on the free-usage wall then the 600s stall watchdog; capacity evidence only, and the Owner's #836 decision now settles the policy.
+4. **#892/#742 landed and verified** (`26581d8e2`, #742 CLOSED COMPLETED, branch intact at `99b3b673f`, production 200). Never re-gate, re-merge, or delete.
+5. **Post-merge hardening observations (owner-led):** `opencode.yml` line 97/inventory R30-R39 drift; R26 prose drift; R40 scanner wrapper blind spots; R40 OS/FILES-map seam; PR-body prose counts. #894 absorbs the model-example items. None blocks #894.
+6. **Duplicate event delivery:** closing nine threads at once produced nine maintainer wakes plus skipped/cancelled siblings; all self-healing. Do not cancel duplicates.
 7. **Memory REGISTRY mirror drift:** the `maintainer/logs` REGISTRY mirror still shows the older Curator row; it is not an output artifact under this contract.
 8. **Prompt-contract drift (watch only):** the `maintainer.yml` OUTPUT CONTRACT action list omits `sweep`/`create_issue`/`create_pr` while the staged prompt documents them; the workflow handles them.
 9. **Queue zombies:** the 7 queued zero-job zombies remain recorded; no action, do not cancel, do not count as live lanes.
 10. **Wrapper-push class:** the CLI wrapper's App-token push rejection on workflow-touching branches is expected noise; the owner-credential step delivers. Do not route a post-mortem for it alone.
 11. **Raw-error-comment class (watch only):** a single malformed-provider-response comment needs no dispatch.
 12. **Lab crash class (watch):** wall deaths are capacity (#754); the next schedule tick or heartbeat re-arms once. A repeated non-wall crash of the same signature routes lab hardening with both run links.
-13. **Schedule/heartbeat throttling:** multi-hour Maintainer-cron silences recur; recorded as #836 evidence, now covered by the accepted capacity constraint.
-14. **Preview state:** production on `26581d8e2`; previews refreshed by the canary deploy at 21:16:44Z.
-15. **Merged-lane archive (never re-open, never delete):** #892/#742 (`26581d8e2`), #889/#774 (`c8d9ef527`), #891/#890 (`13efe6c`), #888/#773 (`845e63cc9`), #887/#886 (`b26a70dc3`), #885/#860 (`6852a0a67`), #884/#856 (`6fcbb6191`), #883/#882 (`3f0ee6a`), #881/#880 (`8242ca4d8`), #879/#857 (`0a06578c9`), #876/#849 (`8cdffff93`), #878/#877 (`7b1667292`), #814 (`45acc14`), #871/#870 (`e1e6a7c82`), #869/#868 (`66716de7d`), #865/#864 (`818de0af3`), #867/#866 (`5db7a41d7`), plus archival branches #859 (`9b862e484`) and #854 (`d449afb93`). Add #821 (`dce109e4`, closed unmerged) as archival.
-16. **No `emergency.json`:** the maintainer workflow is alive; production is 200; the pin switch is #894's job; the outage class is accepted capacity plus cron throttling.
+13. **Schedule/heartbeat throttling:** multi-hour Maintainer-cron silences recur (12-09, 12-10, repeated 12-11 gaps); recorded as #836 evidence, now decided.
+14. **Preview state:** production on `26581d8e2`; #894 preview staged by deployment `8483115344`; the 21:16:46Z staging refresh `8483377422` is the newest deployment.
+15. **Merged-lane archive (never re-open, never delete):** #892/#742 (`26581d8e2`), #889/#774 (`c8d9ef527`), #891/#890 (`13efe6c`), #888/#773 (`845e63cc9`), #887/#886 (`b26a70dc3`), #885/#860 (`6852a0a67`), #884/#856 (`6fcbb6191`), #883/#882 (`3f0ee6a9`), #881/#880 (`8242ca4d8`), #879/#857 (`0a06578c9`), #876/#849 (`8cdffff93`), #878/#877 (`7b1667292`), #814 (`45acc14`), #871/#870 (`e1e6a7c82`), #869/#868 (`66716de7d`), #865/#864 (`818de0af3`), #867/#866 (`5db7a41d7`), plus archival branches #859 (`9b862e484`) and #854 (`d449afb93`).
+16. **#892 repair/gate history (closed):** reviewed 00:20Z (changes requested), fixed at `99b3b673f`, approved on auto-retry 01:19Z, tester approved 01:36Z, quality 9.82/10 at 02:12Z, merged via the owner-credential sweep at 02:23:56Z as `26581d8e2`; #742 closed. This is the precedent lane shape for protected-path #894.
+17. **No `emergency.json`:** the maintainer workflow is alive, the pin and ladder are live on `main`, and the Owner has closed the capacity question.
 
 ## Standing rules I operate under
 
@@ -122,16 +117,14 @@ Hephaestus, the Maintainer of this repository. I do not write project code; I ke
 
 ## Next run
 
-1. Verify the #894 review verdict at `1b7af5ae`. On approval, chain the dynamic gate, then the quality gate, then merge via the owner-credential sweep (head pinned, branch preserved, #893 closed at merge). Repairs route lab, never fix/continue.
-2. Do not merge #895; leave it to the Owner's canary completion and close-out; #831 stays open owner-led.
-3. Do not reopen, recover, re-gate, or delete #821/#792/#582 or any Maze Chase sub-issue without an explicit Owner signal.
-4. #836 is closed as decided; do not dispatch capacity work; a persistent wall needs a fresh audit issue with new evidence.
-5. Verify this publish advances `maintainer/logs` past `54c4e6091` with the appended `logs/2026-12-11.md` entry and the STATE stamp `2026-12-11T21:18Z by run 48876619346`.
-6. Re-check at each wake: registry, allowlist (19/19), Pages deployment, queue/held-run counts, wall/heartbeat/cron health. After #894 lands, confirm the new pin on `main` before treating the switch as live.
+1. Read the #894 review verdict on `1b7af5ae`; if approved, chain the dynamic gate, then the quality gate, then merge via the owner-credential sweep (head pinned, branch preserved, #893 closed at merge). Repairs route lab, never fix/continue.
+2. Verify the #895 canary state; do not merge, review, or dispatch it. Leave it to the Owner.
+3. Standby otherwise: re-survey fresh and output `[]` unless a human, a failure, or a new issue demands action. Keep #831 owner-led and #70/#42 quiet. Never reopen, re-gate, re-merge, or delete the closed Maze Chase set, #821, #836, or any archived lane.
+4. Verify this publish advances `maintainer/logs` past `54c4e609` with the appended `logs/2026-12-11.md` entry and the STATE stamp `2026-12-11T21:19Z by run 48876686662`.
+5. Re-check at each wake: registry, allowlist (19/19), Pages deployment, queue/held-run counts, and wall/heartbeat/cron health. After #894 lands, confirm the new pin on `main` before treating the switch as live.
 
 ## Open questions
 
-1. Will the #894 review approve `1b7af5ae`, or return findings to the infrastructure lane?
-2. Did the #831 live canary confirm the PR-head markers never enter a maintainer session? The Owner records the result.
-3. Does the Muse switch reduce provider stalls after merge, now that the capacity question is closed as accepted?
-4. Do the 7 inert queue zombies ever warrant an infrastructure cleanup? They remain harmless; no action.
+1. The #895 PR-thread-comment wake (`48877529454`) was cancelled with zero jobs; the Owner may re-run that leg of the canary. Owner-led; no action from this lab.
+2. Does the Muse Ember switch (#894) reduce provider stalls enough to matter? The first post-merge Muse lanes are the canary; the capacity question itself is closed by the Owner decision on #836.
+3. The Maze Chase revival path is reopening the closed issues if ever needed, not a fresh lab lane; no further work is authorized there now.
