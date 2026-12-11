@@ -17656,6 +17656,41 @@ for pair in "model=$opencode_model" "small_model=$opencode_small_model"; do
   fi
 done
 echo "::notice::Staged opencode.json from ${trusted_sha}: small_model='$opencode_small_model' (main model remains the per-lane pin)."
+# Issue #831: the CLI's GitHub handler checks out the PR head after
+# this trusted checkout, and the v2 config/plugin layer scans after
+# that checkout. Install a trusted post-checkout guard that no-ops
+# on the trusted commit and otherwise removes project plugin
+# modules and project-config plugin declarations inside the
+# checkout, before the CLI can scan them. The guard and the SHA
+# baked into it come only from the freshly fetched trusted commit.
+printf '%s' "$trusted_sha" | grep -Eq '^[0-9a-f]{40}$' || {
+  echo "::error::Could not resolve a full trusted commit for the post-checkout project-plugin guard (issue #831)."
+  exit 1
+}
+guard_tmp=$(mktemp)
+git show "${trusted_sha}:.github/scripts/opencode-post-checkout-guard.sh" > "$guard_tmp"
+test -s "$guard_tmp"
+hooks_dir=$(git rev-parse --git-path hooks)
+case "$hooks_dir" in
+  ""|/dev/null)
+    echo "::error::The git hooks path is '$hooks_dir'; cannot install the issue #831 post-checkout guard."
+    rm -f -- "$guard_tmp"
+    exit 1
+    ;;
+esac
+mkdir -p "$hooks_dir"
+hook_path="${hooks_dir%/}/post-checkout"
+if [ -e "$hook_path" ] && ! grep -Fq "OPENCODE POST-CHECKOUT PROJECT-PLUGIN GUARD (issue #831)" "$hook_path"; then
+  echo "::error::An unexpected post-checkout hook already exists at $hook_path; refusing to overwrite it without the issue #831 marker."
+  rm -f -- "$guard_tmp"
+  exit 1
+fi
+sed "s/__TRUSTED_SHA__/${trusted_sha}/g" "$guard_tmp" > "$hook_path"
+chmod 0755 "$hook_path"
+rm -f -- "$guard_tmp"
+grep -Fq "trusted_sha=\"${trusted_sha}\"" "$hook_path"
+"$hook_path" "" "$(git rev-parse HEAD)" 1
+echo "::notice::Installed the issue #831 post-checkout project-plugin guard for ${trusted_sha}."
 ### 4 name=Configure git identity
 git config --global user.name "Hephaestus (Maintainer)"
 git config --global user.email "github-actions[bot]@users.noreply.github.com"
@@ -17740,7 +17775,7 @@ test -x "$HOME/.opencode/bin/opencode"
 echo "$HOME/.opencode/bin" >> $GITHUB_PATH
 ### 13 name=Resolve model (bounded fallback ladder) | id=model_ladder | shell=bash | env={"REQUESTED_MODEL": "opencode/deepseek-v4.1-flash-free"}
 bash .github/actions/opencode-run/resolve-model.sh
-### 14 name=Run Maintainer agent | id=maintainer_run | if=steps.actor_gate.outputs.run == 'true' && steps.quota_intake.outputs.stand_down != 'true' | shell=bash | continue-on-error=True | timeout-minutes=60 | env={"GITHUB_TOKEN": "${{ github.token }}", "MODEL_CANDIDATES": "${{ steps.model_ladder.outputs.candidates }}", "OPENCODE_API_KEY": "${{ secrets.OPENCODE_API_KEY }}", "OPENCODE_CONFIG": "${{ runner.temp }}/lab-config/opencode.json", "OPENCODE_DISABLE_PROJECT_CONFIG": "true", "OPENCODE_PERMISSION": "{\"external_directory\":{\"*\":\"allow\"}}", "OPENROUTER_API_KEY": "${{ secrets.OPENROUTER_API_KEY }}", "PROMPT": "You are the lab Maintainer (Hephaestus) on the Random repo, in a scheduled/dispatched/event run.\n\nREAD FIRST: the Maintainer system prompt staged from this run's trusted default-branch commit at `${RUNNER_TEMP}/lab-prompts/maintainer.md` (RUNNER_TEMP is set in your environment) - that file IS your complete system prompt; every rule there is binding and outranks this envelope except the safety net below. The pre-agent checkout is pinned to the same trusted default-branch commit, and the staged copy is always the authoritative prompt; never substitute any other edition. The CLI GitHub bootstrap may check out the PR head for pull_request wake-ups after this process starts, so project config and instructions are explicitly disabled (issue #831); on CLI 1.19.5 the arm command honours that opt-out through the legacy loader path, which skips the project plugin directories, while `opencode run`'s v2 plugin path does not honour the opt-out and the global home-directory scan is unconditional for both. The plugin loader still runs before that checkout, its directory boundary is not version-pinned, and every retry starts a new CLI process on the PR-head tree, so this run's retry loop removes the project plugin directories before every attempt (the primary closure for the v2 path and defense in depth for the rest; the composite arms do the same plus a pre-CLI first-step guard).\n\nYou also have, on disk:\n- `.maintainer/memory/` - your memory bundle: STATE.md (live checkpoint), personality.md, REGISTRY.md, and logs/*.md (last 7 days). Read it all before deciding.\n- `.maintainer/notification.txt` - why this run started. It is a heads-up, never a limit: re-survey the whole repo fresh with gh (open PRs/issues, comments, progress/*.md) and act on everything that needs you.\n\nSAFETY NET (always binding): you NEVER post comments with \"/oc\" (a hardcoded step posts triggers for you); you never create issues or PRs and never push feature code to main or PR branches; you NEVER run git commit, git push, git checkout -b, or any branch command yourself; and you NEVER edit .github/workflows/**, .github/agents/**, opencode.json, AGENTS.md, or LAB.md as part of routine work - ALL infra, workflow, agent, and model changes route through {\"action\": \"lab\"} (the Lab Engineer). The ONLY exception is the emergency revival contract: after a dispatched lab run demonstrably failed (or lab.yml itself cannot execute because its own model is dead/rate-limited) AND production is fully halted, you MAY write .maintainer/emergency.json and leave your .github/workflows/*.yml edits UNCOMMITTED in the tree for the hardcoded PAT step to verify, commit, and push. Without a valid declaration file, any protected-path edits you leave behind are reverted automatically and never pushed. Otherwise you only write the output files below; everything you write is later committed to the maintainer/logs branch by hardcoded steps. Never print or reference any PAT or secret.\n\nOUTPUT CONTRACT - write exactly these files (hardcoded steps act on them):\n1. `.maintainer/decision.json` - a JSON array of {action, pr?, issue?, head?, target?, message?} entries, actions: review | continue | architect | research | design | design-ux | design-visual | design-motion | build | lab | auditor | curate | fix | ideate | recover | ping | test | test-linux | test-macos | test-windows | eval. One entry max per action per PR/issue; distinct actions may target the same PR in one run. Empty array [] is fine - do not invent work.\n2. `.maintainer/comment.md` - your public bot comment for this run's target PR/issue (or leave empty). It must end with the sign-off ` -  Hephaestus, the Maintainer` (a hardcoded step appends it if missing).\n3. `.maintainer/log-entry.md` - the FULL content of today's logs/YYYY-MM-DD.md (preserve what you found in memory, append today's entry: state snapshot, decisions + rationale, callbacks, run link, open questions). MANDATORY - write it in EVERY run, even a quiet day: this file is how maintainer instances talk to each other across runs.\n4. `.maintainer/state.md` - the FULL new STATE.md content (current pipeline status per PR/issue, next steps, open questions).\n5. `.maintainer/personality.md` - updated identity ONLY if it genuinely evolved today; otherwise leave empty.\n6. `.maintainer/emergency.json` - ONLY under the emergency revival contract above (a failed/broken lab attempt you can link + production halted): exactly {\"reason\": \"...\", \"lab_run\": \"<failing lab run URL>\", \"production_stopped\": true}. Omit the file entirely in every other run - its presence unlocks a direct push to main.\n\nWhen you finish, print a one-line summary of what you decided (the decision list is the deliverable).\n", "USE_GITHUB_TOKEN": "true", "VARIANT": "max"}
+### 14 name=Run Maintainer agent | id=maintainer_run | if=steps.actor_gate.outputs.run == 'true' && steps.quota_intake.outputs.stand_down != 'true' | shell=bash | continue-on-error=True | timeout-minutes=60 | env={"GITHUB_TOKEN": "${{ github.token }}", "MODEL_CANDIDATES": "${{ steps.model_ladder.outputs.candidates }}", "OPENCODE_API_KEY": "${{ secrets.OPENCODE_API_KEY }}", "OPENCODE_CONFIG": "${{ runner.temp }}/lab-config/opencode.json", "OPENCODE_DISABLE_PROJECT_CONFIG": "true", "OPENCODE_PERMISSION": "{\"external_directory\":{\"*\":\"allow\"}}", "OPENROUTER_API_KEY": "${{ secrets.OPENROUTER_API_KEY }}", "PROMPT": "You are the lab Maintainer (Hephaestus) on the Random repo, in a scheduled/dispatched/event run.\n\nREAD FIRST: the Maintainer system prompt staged from this run's trusted default-branch commit at `${RUNNER_TEMP}/lab-prompts/maintainer.md` (RUNNER_TEMP is set in your environment) - that file IS your complete system prompt; every rule there is binding and outranks this envelope except the safety net below. The pre-agent checkout is pinned to the same trusted default-branch commit, and the staged copy is always the authoritative prompt; never substitute any other edition. The CLI GitHub bootstrap may check out the PR head for pull_request wake-ups after this process starts, so project config and instructions are explicitly disabled (issue #831); the live 1.19.6 canary proved the v2 config/plugin layer scans after that checkout and ignores the opt-out for project plugin modules and project-config plugin declarations, so the opt-out alone cannot close it. The staging step installs a trusted post-checkout guard that removes or neutralizes PR-head plugin modules and config plugin declarations inside the checkout, and every retry still removes the project plugin directories before each attempt as defense in depth (the composite arms install the same guard).\n\nYou also have, on disk:\n- `.maintainer/memory/` - your memory bundle: STATE.md (live checkpoint), personality.md, REGISTRY.md, and logs/*.md (last 7 days). Read it all before deciding.\n- `.maintainer/notification.txt` - why this run started. It is a heads-up, never a limit: re-survey the whole repo fresh with gh (open PRs/issues, comments, progress/*.md) and act on everything that needs you.\n\nSAFETY NET (always binding): you NEVER post comments with \"/oc\" (a hardcoded step posts triggers for you); you never create issues or PRs and never push feature code to main or PR branches; you NEVER run git commit, git push, git checkout -b, or any branch command yourself; and you NEVER edit .github/workflows/**, .github/agents/**, opencode.json, AGENTS.md, or LAB.md as part of routine work - ALL infra, workflow, agent, and model changes route through {\"action\": \"lab\"} (the Lab Engineer). The ONLY exception is the emergency revival contract: after a dispatched lab run demonstrably failed (or lab.yml itself cannot execute because its own model is dead/rate-limited) AND production is fully halted, you MAY write .maintainer/emergency.json and leave your .github/workflows/*.yml edits UNCOMMITTED in the tree for the hardcoded PAT step to verify, commit, and push. Without a valid declaration file, any protected-path edits you leave behind are reverted automatically and never pushed. Otherwise you only write the output files below; everything you write is later committed to the maintainer/logs branch by hardcoded steps. Never print or reference any PAT or secret.\n\nOUTPUT CONTRACT - write exactly these files (hardcoded steps act on them):\n1. `.maintainer/decision.json` - a JSON array of {action, pr?, issue?, head?, target?, message?} entries, actions: review | continue | architect | research | design | design-ux | design-visual | design-motion | build | lab | auditor | curate | fix | ideate | recover | ping | test | test-linux | test-macos | test-windows | eval. One entry max per action per PR/issue; distinct actions may target the same PR in one run. Empty array [] is fine - do not invent work.\n2. `.maintainer/comment.md` - your public bot comment for this run's target PR/issue (or leave empty). It must end with the sign-off ` -  Hephaestus, the Maintainer` (a hardcoded step appends it if missing).\n3. `.maintainer/log-entry.md` - the FULL content of today's logs/YYYY-MM-DD.md (preserve what you found in memory, append today's entry: state snapshot, decisions + rationale, callbacks, run link, open questions). MANDATORY - write it in EVERY run, even a quiet day: this file is how maintainer instances talk to each other across runs.\n4. `.maintainer/state.md` - the FULL new STATE.md content (current pipeline status per PR/issue, next steps, open questions).\n5. `.maintainer/personality.md` - updated identity ONLY if it genuinely evolved today; otherwise leave empty.\n6. `.maintainer/emergency.json` - ONLY under the emergency revival contract above (a failed/broken lab attempt you can link + production halted): exactly {\"reason\": \"...\", \"lab_run\": \"<failing lab run URL>\", \"production_stopped\": true}. Omit the file entirely in every other run - its presence unlocks a direct push to main.\n\nWhen you finish, print a one-line summary of what you decided (the decision list is the deliverable).\n", "USE_GITHUB_TOKEN": "true", "VARIANT": "max"}
 if [ "${{ github.event_name }}" = "workflow_run" ]; then
   export GITHUB_EVENT_NAME="workflow_dispatch"
 fi
@@ -17816,13 +17851,14 @@ sanitize_project_plugins() {
   # default branch, but the CLI's GitHub handler checks out the PR
   # head mid-run and every retry starts a NEW CLI process on that
   # tree, so the project plugin directories must be removed again
-  # before EVERY attempt. This is the primary closure for
-  # `opencode run`'s v2 plugin path (not gated by the opt-out) and
-  # defense in depth for the arm's unconditional global
-  # $HOME/.opencode scan and loader drift. This definition loads
-  # from the trusted step script before the first attempt, so the
-  # PR-head checkout can never replace it with mutable workspace
-  # code.
+  # before EVERY attempt. The staging step's trusted post-checkout
+  # hook is the closure for the first untrusted checkout; this
+  # sanitizer remains defense in depth for retries, the arm's
+  # unconditional global $HOME/.opencode scan, loader drift, and
+  # any checkout path where the hook was unavailable. This
+  # definition loads from the trusted step script before the first
+  # attempt, so the PR-head checkout can never replace it with
+  # mutable workspace code.
   local tracked failed removed dir tracked_path
   mark_skip_worktree() {
     tracked=$(mktemp)
@@ -24186,7 +24222,7 @@ PAT_STEP_NAME = "PAT-backed merge for approved workflow-touching PRs"
 # parsed scalars (YAML strips the ` #<n>` suffix as a comment). A legitimate
 # maintainer step change updates this constant in the same PR.
 MAINTAINER_STAGE_NAME = "Stage lab helper scripts from the workflow commit (issue #713)"
-EXPECTED_MAINTAINER_STAGE_SHA256 = "0b1f73a35561cb8927b4a1a29c23d9f59ec84e22a3b9dc18e59d00fc4de72060"
+EXPECTED_MAINTAINER_STAGE_SHA256 = "713910754352fb810d7d2f538ab81475595291392f70dd30d46bc0838cdfc380"
 EXPECTED_MAINTAINER_STEP_NAMES = [
     "Checkout repository",
     "Actor write gate (issue",
@@ -31980,23 +32016,27 @@ fi
 # mutation-self-tested for a removed or re-enabled opt-out and a removed or
 # weakened grant.
 #
-# Issue #831: on CLI 1.19.5 the opt-out gates the project config-file merge
-# on every command, but its plugin-directory boundary is command-specific:
-# `opencode github run` skips the project plugin directories through the
-# legacy `ConfigPaths.directories` -> `ConfigPlugin.load` path, while
-# `opencode run` reaches them through the v2 config/plugin path
-# unconditionally; the global `$HOME/.opencode` scan is unconditional for
-# both, the loader boundary varies across CLI versions, and every retry
-# starts a NEW CLI process on the mid-run PR-head checkout tree. The
-# vendored composite runner therefore removes both project directories
-# before any CLI process starts (the primary closure for the v2 plugin path
-# and defense in depth for the rest), marks tracked paths skip-worktree so
-# the contents-write arms' end-of-session auto-commit cannot stage the
-# deletions, and removes a `.opencode` symlink without following it. This
-# rule pins that guard's body, its unconditional position ahead of the CLI
-# step, and its functional behavior on tracked, untracked, symlinked, and
-# clean fixtures, and mutation-self-tests a removed guard, a gated guard, a
-# different interpreter, a moved guard, and every load-bearing marker.
+# Issue #831: a live 1.19.6 canary proved the v2 config/plugin layer scans
+# AFTER the CLI's mid-run PR-head checkout and ignores the opt-out for
+# project plugin modules and project-config `plugin`/`plugins` declarations;
+# the global `$HOME/.opencode` scan is unconditional, the loader boundary
+# varies across CLI versions, and every retry starts a NEW CLI process on the
+# PR-head checkout tree. Both staging steps therefore install a trusted
+# post-checkout guard from the maintained default-branch commit: it no-ops
+# on the trusted commit and otherwise removes or neutralizes the checked-out
+# tree's plugin modules and config plugin declarations inside the checkout,
+# marks touched tracked paths skip-worktree so the contents-write arms'
+# end-of-session auto-commit cannot stage the sanitization, and fails closed
+# on enumeration, parse, marking, or write failure. The vendored composite
+# runner also removes both project directories before any CLI process starts
+# and before every retry as defense in depth, and removes a `.opencode`
+# symlink without following it. This rule pins the guard source and both
+# installation surfaces, executes the real guard against trusted-skip,
+# untrusted-module/config, JSONC, symlink, clean, malformed, and missing-node
+# fixtures, mutation-self-tests the install removal and the guard's trusted
+# skip, config loop, removal, and marking branches, and pins the pre-CLI
+# guard's body, unconditional position, and functional behavior with the
+# same tracked/untracked/symlinked/clean fixtures and mutations.
 r31_out=$(python3 -I - <<'PY'
 import copy
 import glob
@@ -32034,6 +32074,7 @@ COMMENT_EVENTS = (
 STAGED_PROMPT_PERMISSION = '{"external_directory":{"*":"allow"}}'
 STAGED_PROMPT_REF_RE = re.compile(r"\$\{RUNNER_TEMP\}/lab-prompts/([A-Za-z0-9._-]+)")
 MAINTAINER_AGENT_NAME = "Run Maintainer agent"
+MAINTAINER_STAGE_NAME = "Stage lab helper scripts from the workflow commit (issue #713)"
 MAINTAINER_PROMPT_NAME = "maintainer.md"
 
 
@@ -32317,10 +32358,47 @@ PLUGIN_GUARD_MARKERS = (
 # while the marker substrings survive.
 PLUGIN_GUARD_SHA256 = "d29483c35f9689fbb23ff22565b74b3d9120fb069113af41594ae464c05380d4"
 SANITIZER_ACTION_SHA256 = (
-    "7d843d6003e1ffae8acd6a11b4cdc51335d539c278394191fb615672fa60ecd0"
+    "609840ed8498aa2d6d5a96e426956f0f1d726a9649a28a54f3de8a41df939c63"
 )
 SANITIZER_MAINTAINER_SHA256 = (
-    "d221e341df6977fd0ba86e79288bc0710ba1dbe1ea4f0a15c692d7d2c7c8dc1c"
+    "c83ab78fdfe69f5e941e19d7c00dcf9426e3b7170f2a11a9c924ae922b174a66"
+)
+# Issue #831 post-checkout closure: the v2 config/plugin scan can run after
+# the CLI's mid-run PR-head checkout, so both staging steps install a trusted
+# post-checkout hook from the maintained default-branch commit. Pin the
+# shipped guard body, the marker installation surface in both steps, and run
+# the real guard against trusted-skip, untrusted-module/config, JSONC,
+# symlink, clean, malformed, and mutation fixtures.
+POST_CHECKOUT_GUARD_PATH = ".github/scripts/opencode-post-checkout-guard.sh"
+POST_CHECKOUT_GUARD_MARKERS = (
+    'trusted_sha="__TRUSTED_SHA__"',
+    'if [ "$new_head" = "$trusted_sha" ]; then',
+    "exit 0",
+    "if [ -L .opencode ]; then",
+    "for dir in .opencode/plugin .opencode/plugins; do",
+    'for config in opencode.json opencode.jsonc .opencode/opencode.json .opencode/opencode.jsonc; do',
+    'for (const key of ["plugin", "plugins"])',
+    "PROJECT_PLUGIN_GUARD_NODE",
+    "stripTrailingCommas",
+    "stripComments",
+    "process.exit(3)",
+    "git update-index --skip-worktree",
+    "Could not enumerate tracked project plugin paths",
+    "Could not mark every tracked project plugin path skip-worktree",
+    "Could not parse $config to remove project plugin declarations",
+)
+POST_CHECKOUT_GUARD_SHA256 = (
+    "aa1f2a9adaac80f8e8bbf160fa1b38b1577d9434a9eec518e7372fae0d444512"
+)
+POST_CHECKOUT_INSTALL_MARKERS = (
+    "opencode-post-checkout-guard.sh",
+    "OPENCODE POST-CHECKOUT PROJECT-PLUGIN GUARD (issue #831)",
+    'hooks_dir=$(git rev-parse --git-path hooks)',
+    'hook_path="${hooks_dir%/}/post-checkout"',
+    'sed "s/__TRUSTED_SHA__/${trusted_sha}/g"',
+    'chmod 0755 "$hook_path"',
+    'grep -Fq "trusted_sha=\\"${trusted_sha}\\"" "$hook_path"',
+    '"$hook_path" "" "$(git rev-parse HEAD)" 1',
 )
 CLI_STEP_NAME = "Run opencode"
 
@@ -32339,18 +32417,17 @@ def plugin_guard_step(doc):
 
 
 def validate_plugin_guard(doc, label):
-    # Issue #831: the plugin loader runs at process bootstrap before the
-    # GitHub handler's PR-head checkout. The 1.19.5 opt-out boundary is
-    # command-specific: `opencode github run` skips the project plugin
-    # directories through the legacy `ConfigPaths.directories` ->
-    # `ConfigPlugin.load` path, while `opencode run`'s v2 config/plugin path
-    # is not gated by the opt-out; the global home scan is unconditional for
-    # both, the loader boundary is not version-pinned, and a retry is a new
-    # CLI process on the PR-head tree. The guard must exist
-    # exactly once, be unconditional, run under bash, sit ahead of the CLI
-    # step, and carry every load-bearing marker (the symlink branch, both
-    # directory names, the tracked-file skip-worktree marking, and the loud
-    # marking failure).
+    # Issue #831: the live 1.19.6 canary proved the v2 config/plugin scan
+    # runs after the GitHub handler's PR-head checkout and ignores the
+    # opt-out for project plugin modules and config plugin declarations.
+    # The separate trusted post-checkout guard is the closure for that
+    # checkout; this pre-CLI guard removes the project plugin directories
+    # before the first CLI process and before every retry as defense in
+    # depth, marks tracked paths skip-worktree, and removes a `.opencode`
+    # symlink without following it. The guard must exist exactly once, be
+    # unconditional, run under bash, sit ahead of the CLI step, and carry
+    # every load-bearing marker (the symlink branch, both directory names,
+    # the tracked-file skip-worktree marking, and the loud marking failure).
     problems = []
     steps = action_steps(doc)
     hits = [
@@ -32543,6 +32620,482 @@ def validate_attempt_sanitizer(run, label, expected_sha):
         r"(?m)^( *)while :; do\n\1  sanitize_project_plugins\n", run
     ):
         problems.append("%s(attempt-sanitizer-not-first-in-attempt)" % label)
+    return problems
+
+
+def validate_post_checkout_guard_file(text):
+    # Issue #831: pin the shipped trusted post-checkout guard body. The guard
+    # is the only closure for a PR-head checkout the CLI performs after the
+    # pre-CLI sanitizer has already run.
+    problems = []
+    if not isinstance(text, str) or not text:
+        return ["post-checkout-guard:missing"]
+    for marker in POST_CHECKOUT_GUARD_MARKERS:
+        if marker not in text:
+            problems.append(
+                "post-checkout-guard(marker:%s)" % marker[:48]
+            )
+    digest = hashlib.sha256(
+        normalize_guard_body(text).encode("utf-8")
+    ).hexdigest()
+    if digest != POST_CHECKOUT_GUARD_SHA256:
+        problems.append(
+            "post-checkout-guard(body-sha256=%s)" % digest[:12]
+        )
+    return problems
+
+
+def validate_post_checkout_install(run, label):
+    # Both staging steps must install the guard before the CLI starts, from
+    # the trusted commit (composite may fall back to the checked-out edition
+    # only while the default branch does not carry it yet), and must invoke
+    # it once for the current tree.
+    problems = []
+    if not isinstance(run, str):
+        return ["%s(post-checkout-install-missing)" % label]
+    for marker in POST_CHECKOUT_INSTALL_MARKERS:
+        if marker not in run:
+            problems.append(
+                "%s(post-checkout-install-marker:%s)"
+                % (label, marker[:48])
+            )
+    if (
+        'git show "${trusted_sha}:.github/scripts/opencode-post-checkout-guard.sh"'
+        not in run
+    ):
+        problems.append("%s(post-checkout-not-from-trusted-commit)" % label)
+    if run.count('"$hook_path" "" "$(git rev-parse HEAD)" 1') != 1:
+        problems.append("%s(post-checkout-invoke-count)" % label)
+    if 'echo "::error::An unexpected post-checkout hook already exists' not in run:
+        problems.append("%s(post-checkout-existing-hook-guard)" % label)
+    return problems
+
+
+def post_checkout_guard_fixture_checks(guard_body):
+    # Execute the real guard body against throwaway repositories. The
+    # trusted case proves the baked-in SHA skips; the untrusted case proves
+    # both plugin directories and both config declaration channels are
+    # neutralized (including JSONC comments/trailing commas), the unrelated
+    # config keys survive, skip-worktree hides every touched tracked path,
+    # and the tree stays clean. Symlink, clean, malformed, missing-node, and
+    # mutation controls prove each branch is load-bearing.
+    problems = []
+    if not isinstance(guard_body, str) or not guard_body:
+        return ["post-checkout-guard-functional:body-missing"]
+    if shutil.which("node") is None:
+        return ["post-checkout-guard-functional:node-missing"]
+    trusted = "a" * 40
+    untrusted = "b" * 40
+    base_env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LC_ALL": "C",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_AUTHOR_NAME": "audit",
+        "GIT_AUTHOR_EMAIL": "audit@example.invalid",
+        "GIT_COMMITTER_NAME": "audit",
+        "GIT_COMMITTER_EMAIL": "audit@example.invalid",
+    }
+
+    def make_repo(files):
+        repo = tempfile.mkdtemp(prefix="post-checkout-guard-")
+        local_env = dict(base_env)
+        local_env["HOME"] = repo
+        subprocess.run(
+            ["git", "init", "-q", repo],
+            env=local_env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        for relative, content in files.items():
+            path = os.path.join(repo, relative)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(content)
+        subprocess.run(
+            ["git", "add", "-A"],
+            cwd=repo,
+            env=local_env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "fixture"],
+            cwd=repo,
+            env=local_env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return repo, local_env
+
+    def execute_guard(repo, local_env, body, prev, new):
+        body = body.replace("__TRUSTED_SHA__", trusted)
+        return subprocess.run(
+            [
+                "/bin/bash",
+                "--noprofile",
+                "--norc",
+                "-eo",
+                "pipefail",
+                "-c",
+                body,
+                "post-checkout",
+                prev,
+                new,
+                "1",
+            ],
+            cwd=repo,
+            env=local_env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def status(repo, local_env):
+        return subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo,
+            env=local_env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout
+
+    def load_json(path):
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    try:
+        repo, local_env = make_repo(
+            {
+                ".opencode/plugin/a.js": "1",
+                "opencode.json": '{"model":"m","plugin":["x"]}',
+            }
+        )
+        result = execute_guard(
+            repo, local_env, guard_body, trusted, trusted
+        )
+        if result.returncode != 0:
+            problems.append(
+                "post-checkout-guard-functional:trusted-rc-%d"
+                % result.returncode
+            )
+        elif not os.path.exists(
+            os.path.join(repo, ".opencode", "plugin", "a.js")
+        ):
+            problems.append(
+                "post-checkout-guard-functional:trusted-not-skipped"
+            )
+        elif load_json(os.path.join(repo, "opencode.json")).get("plugin") != ["x"]:
+            problems.append(
+                "post-checkout-guard-functional:trusted-config-changed"
+            )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        repo, local_env = make_repo(
+            {
+                ".opencode/plugin/a.js": "1",
+                ".opencode/plugins/b.js": "2",
+                ".opencode/keep.txt": "keep",
+                "opencode.json": (
+                    '{\n'
+                    '  // root comment\n'
+                    '  "model": "opencode/m-free",\n'
+                    '  "plugin": ["file:///tmp/evil.js"],\n'
+                    '  "plugins": ["file:///tmp/evil2.js"],\n'
+                    '  "nested": {"plugin": ["keep"]},\n'
+                    '}\n'
+                ),
+                "opencode.jsonc": (
+                    '{\n'
+                    '  "small_model": "opencode/s-free", /* block, */\n'
+                    '  "plugin": ["file:///tmp/evil3.js"],\n'
+                    '}\n'
+                ),
+                ".opencode/opencode.json": (
+                    '{"small_model":"opencode/t-free",'
+                    '"plugins":["file:///tmp/evil4.js"]}\n'
+                ),
+            }
+        )
+        result = execute_guard(
+            repo, local_env, guard_body, "", untrusted
+        )
+        if result.returncode != 0:
+            problems.append(
+                "post-checkout-guard-functional:untrusted-rc-%d"
+                % result.returncode
+            )
+        else:
+            if os.path.exists(os.path.join(repo, ".opencode", "plugin")):
+                problems.append(
+                    "post-checkout-guard-functional:singular-remains"
+                )
+            if os.path.exists(os.path.join(repo, ".opencode", "plugins")):
+                problems.append(
+                    "post-checkout-guard-functional:plural-remains"
+                )
+            if not os.path.exists(
+                os.path.join(repo, ".opencode", "keep.txt")
+            ):
+                problems.append(
+                    "post-checkout-guard-functional:unrelated-removed"
+                )
+            root = load_json(os.path.join(repo, "opencode.json"))
+            if "plugin" in root or "plugins" in root:
+                problems.append(
+                    "post-checkout-guard-functional:root-declarations-remain"
+                )
+            if root.get("model") != "opencode/m-free":
+                problems.append(
+                    "post-checkout-guard-functional:root-keys-damaged"
+                )
+            if root.get("nested") != {"plugin": ["keep"]}:
+                problems.append(
+                    "post-checkout-guard-functional:nested-key-damaged"
+                )
+            jsonc = load_json(os.path.join(repo, "opencode.jsonc"))
+            if "plugin" in jsonc or jsonc.get("small_model") != "opencode/s-free":
+                problems.append(
+                    "post-checkout-guard-functional:jsonc-not-sanitized"
+                )
+            scoped = load_json(
+                os.path.join(repo, ".opencode", "opencode.json")
+            )
+            if "plugins" in scoped or scoped.get("small_model") != "opencode/t-free":
+                problems.append(
+                    "post-checkout-guard-functional:scoped-not-sanitized"
+                )
+            if status(repo, local_env).strip():
+                problems.append(
+                    "post-checkout-guard-functional:untrusted-status-dirty"
+                )
+            tracked = subprocess.run(
+                ["git", "ls-files", "-v"],
+                cwd=repo,
+                env=local_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout
+            for path in (
+                "opencode.json",
+                "opencode.jsonc",
+                ".opencode/opencode.json",
+                ".opencode/plugin/a.js",
+                ".opencode/plugins/b.js",
+            ):
+                if "S %s" % path not in tracked:
+                    problems.append(
+                        "post-checkout-guard-functional:not-skip-worktree:%s"
+                        % path
+                    )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        repo, local_env = make_repo({"real/plugin/canary.js": "canary"})
+        os.symlink("real", os.path.join(repo, ".opencode"))
+        result = execute_guard(
+            repo, local_env, guard_body, "", untrusted
+        )
+        if result.returncode != 0:
+            problems.append(
+                "post-checkout-guard-functional:symlink-rc-%d"
+                % result.returncode
+            )
+        elif os.path.lexists(os.path.join(repo, ".opencode")):
+            problems.append(
+                "post-checkout-guard-functional:symlink-remains"
+            )
+        elif not os.path.exists(
+            os.path.join(repo, "real", "plugin", "canary.js")
+        ):
+            problems.append(
+                "post-checkout-guard-functional:symlink-target-damaged"
+            )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        repo, local_env = make_repo(
+            {"target.json": '{"plugin":["keep"]}'}
+        )
+        os.symlink("target.json", os.path.join(repo, "opencode.json"))
+        result = execute_guard(
+            repo, local_env, guard_body, "", untrusted
+        )
+        if result.returncode != 0:
+            problems.append(
+                "post-checkout-guard-functional:config-symlink-rc-%d"
+                % result.returncode
+            )
+        elif os.path.lexists(os.path.join(repo, "opencode.json")):
+            problems.append(
+                "post-checkout-guard-functional:config-symlink-remains"
+            )
+        elif load_json(os.path.join(repo, "target.json")).get("plugin") != ["keep"]:
+            problems.append(
+                "post-checkout-guard-functional:config-symlink-target-damaged"
+            )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        clean = '{\n  // benign\n  "model": "opencode/c-free",\n}\n'
+        repo, local_env = make_repo({"opencode.json": clean})
+        result = execute_guard(
+            repo, local_env, guard_body, "", untrusted
+        )
+        if result.returncode != 0:
+            problems.append(
+                "post-checkout-guard-functional:clean-rc-%d"
+                % result.returncode
+            )
+        elif (
+            open(os.path.join(repo, "opencode.json"), encoding="utf-8").read()
+            != clean
+        ):
+            problems.append(
+                "post-checkout-guard-functional:clean-config-rewritten"
+            )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        repo, local_env = make_repo(
+            {"opencode.json": '{"model":"m","plugin":['}
+        )
+        result = execute_guard(
+            repo, local_env, guard_body, "", untrusted
+        )
+        if result.returncode == 0:
+            problems.append(
+                "post-checkout-guard-functional:malformed-not-loud"
+            )
+        if "Could not parse" not in (result.stdout + result.stderr):
+            problems.append(
+                "post-checkout-guard-functional:malformed-message-missing"
+            )
+        shutil.rmtree(repo, ignore_errors=True)
+
+        repo, local_env = make_repo(
+            {"opencode.json": '{"model":"m"}'}
+        )
+        shim_dir = tempfile.mkdtemp(prefix="post-checkout-guard-nonode-")
+        real_git = shutil.which("git")
+        if real_git:
+            os.symlink(real_git, os.path.join(shim_dir, "git"))
+            no_node_env = dict(local_env)
+            no_node_env["PATH"] = shim_dir
+            result = execute_guard(
+                repo, no_node_env, guard_body, "", untrusted
+            )
+            if result.returncode == 0:
+                problems.append(
+                    "post-checkout-guard-functional:missing-node-not-loud"
+                )
+            if "node is required" not in (result.stdout + result.stderr):
+                problems.append(
+                    "post-checkout-guard-functional:missing-node-message-missing"
+                )
+        else:
+            problems.append(
+                "post-checkout-guard-functional:git-missing"
+            )
+        shutil.rmtree(shim_dir, ignore_errors=True)
+        shutil.rmtree(repo, ignore_errors=True)
+
+        # Mutation controls: each removed branch must change the observable
+        # outcome, proving the fixture (and not just the source hash) is
+        # load-bearing.
+        skip_branch = (
+            'if [ "$new_head" = "$trusted_sha" ]; then\n  exit 0\nfi\n'
+        )
+        if skip_branch not in guard_body:
+            problems.append(
+                "post-checkout-guard-functional:control-skip-marker-missing"
+            )
+        else:
+            mutated = guard_body.replace(skip_branch, "")
+            repo, local_env = make_repo(
+                {
+                    ".opencode/plugin/a.js": "1",
+                    "opencode.json": '{"model":"m","plugin":["x"]}',
+                }
+            )
+            result = execute_guard(
+                repo, local_env, mutated, trusted, trusted
+            )
+            if result.returncode != 0:
+                problems.append(
+                    "post-checkout-guard-functional:control-skip-rc-%d"
+                    % result.returncode
+                )
+            elif os.path.exists(
+                os.path.join(repo, ".opencode", "plugin")
+            ) or "plugin" in load_json(
+                os.path.join(repo, "opencode.json")
+            ):
+                problems.append(
+                    "post-checkout-guard-functional:control-skip-inert"
+                )
+            shutil.rmtree(repo, ignore_errors=True)
+
+        config_loop = (
+            "for config in opencode.json opencode.jsonc "
+            ".opencode/opencode.json .opencode/opencode.jsonc; do\n"
+            '  sanitize_config "$config"\n'
+            "done\n"
+        )
+        if config_loop not in guard_body:
+            problems.append(
+                "post-checkout-guard-functional:control-config-marker-missing"
+            )
+        else:
+            mutated = guard_body.replace(config_loop, "true\n")
+            repo, local_env = make_repo(
+                {"opencode.json": '{"model":"m","plugin":["x"]}'}
+            )
+            result = execute_guard(
+                repo, local_env, mutated, "", untrusted
+            )
+            if result.returncode != 0:
+                problems.append(
+                    "post-checkout-guard-functional:control-config-rc-%d"
+                    % result.returncode
+                )
+            elif "plugin" not in load_json(
+                os.path.join(repo, "opencode.json")
+            ):
+                problems.append(
+                    "post-checkout-guard-functional:control-config-inert"
+                )
+            shutil.rmtree(repo, ignore_errors=True)
+
+        if 'rm -rf -- "$dir"' in guard_body:
+            mutated = guard_body.replace('rm -rf -- "$dir"', "true")
+            repo, local_env = make_repo(
+                {".opencode/plugin/a.js": "1"}
+            )
+            result = execute_guard(
+                repo, local_env, mutated, "", untrusted
+            )
+            if result.returncode != 0:
+                problems.append(
+                    "post-checkout-guard-functional:control-rm-rc-%d"
+                    % result.returncode
+                )
+            elif not os.path.exists(
+                os.path.join(repo, ".opencode", "plugin", "a.js")
+            ):
+                problems.append(
+                    "post-checkout-guard-functional:control-rm-inert"
+                )
+            shutil.rmtree(repo, ignore_errors=True)
+        else:
+            problems.append(
+                "post-checkout-guard-functional:control-rm-marker-missing"
+            )
+    except Exception as exc:  # noqa: BLE001 - fail closed on fixture error
+        problems.append(
+            "post-checkout-guard-functional:%s" % type(exc).__name__
+        )
     return problems
 
 
@@ -33287,6 +33840,43 @@ try:
             problems.extend(
                 validate_maintainer_bootstrap(maintainer_doc, maintainer_path)
             )
+            maintainer_stage_step = find_named_step(
+                maintainer_doc, MAINTAINER_STAGE_NAME
+            )
+            if maintainer_stage_step is None:
+                problems.append(
+                    "%s(post-checkout-stage-step-missing)" % maintainer_path
+                )
+            else:
+                problems.extend(
+                    validate_post_checkout_install(
+                        maintainer_stage_step.get("run"),
+                        maintainer_path + ":post-checkout",
+                    )
+                )
+                marker_text = (
+                    '"$hook_path" "" "$(git rev-parse HEAD)" 1'
+                )
+                mutated = copy.deepcopy(maintainer_doc)
+                mutated_stage = find_named_step(
+                    mutated, MAINTAINER_STAGE_NAME
+                )
+                if mutated_stage is not None and isinstance(
+                    mutated_stage.get("run"), str
+                ):
+                    mutated_stage["run"] = mutated_stage["run"].replace(
+                        marker_text, ""
+                    )
+                if not validate_post_checkout_install(
+                    mutated_stage.get("run")
+                    if mutated_stage is not None
+                    else None,
+                    "mutation",
+                ):
+                    problems.append(
+                        "%s(self-test-post-checkout-install-not-caught)"
+                        % maintainer_path
+                    )
             maintainer_env = maintainer_agent_env(maintainer_doc)
             if isinstance(maintainer_env, dict) and isinstance(
                 maintainer_env.get("OPENCODE_PERMISSION"), str
@@ -33342,6 +33932,26 @@ try:
     # skip-worktree status assertion, the symlink fixture, and the
     # failed-enumeration branch are load-bearing.
     action_path = ".github/actions/opencode-run/action.yml"
+    post_guard_text = None
+    if not os.path.exists(POST_CHECKOUT_GUARD_PATH):
+        problems.append("%s(missing)" % POST_CHECKOUT_GUARD_PATH)
+    else:
+        try:
+            with open(
+                POST_CHECKOUT_GUARD_PATH, encoding="utf-8"
+            ) as handle:
+                post_guard_text = handle.read()
+        except OSError:
+            problems.append(
+                "%s(unreadable)" % POST_CHECKOUT_GUARD_PATH
+            )
+        else:
+            problems.extend(
+                validate_post_checkout_guard_file(post_guard_text)
+            )
+            problems.extend(
+                post_checkout_guard_fixture_checks(post_guard_text)
+            )
     if not os.path.exists(action_path):
         problems.append("%s(missing)" % action_path)
     else:
@@ -33351,6 +33961,57 @@ try:
             problems.append("%s(parse:%s)" % (action_path, type(exc).__name__))
         else:
             problems.extend(validate_plugin_guard(action_doc, action_path))
+            action_config_steps = [
+                step
+                for step in action_steps(action_doc)
+                if isinstance(step, dict)
+                and step.get("name")
+                == "Stage the maintained opencode config (small-model guard)"
+            ]
+            if len(action_config_steps) != 1:
+                problems.append(
+                    "%s(post-checkout-stage-step-not-unique)" % action_path
+                )
+            else:
+                action_config_run = action_config_steps[0].get("run")
+                problems.extend(
+                    validate_post_checkout_install(
+                        action_config_run,
+                        action_path + ":post-checkout",
+                    )
+                )
+                if isinstance(action_config_run, str):
+                    marker_text = (
+                        '"$hook_path" "" "$(git rev-parse HEAD)" 1'
+                    )
+                    mutated = copy.deepcopy(action_doc)
+                    mutated_steps = action_steps(mutated)
+                    for mutated_step in mutated_steps:
+                        if (
+                            isinstance(mutated_step, dict)
+                            and mutated_step.get("name")
+                            == "Stage the maintained opencode config (small-model guard)"
+                        ):
+                            mutated_step["run"] = mutated_step["run"].replace(
+                                marker_text, ""
+                            )
+                    mutated_config_steps = [
+                        step
+                        for step in action_steps(mutated)
+                        if isinstance(step, dict)
+                        and step.get("name")
+                        == "Stage the maintained opencode config (small-model guard)"
+                    ]
+                    if not validate_post_checkout_install(
+                        mutated_config_steps[0].get("run")
+                        if mutated_config_steps
+                        else None,
+                        "mutation",
+                    ):
+                        problems.append(
+                            "%s(self-test-post-checkout-install-not-caught)"
+                            % action_path
+                        )
             for mutator, marker in (
                 (
                     mutate_guard_remove_step,
@@ -33510,10 +34171,10 @@ PY
 )
 case "$r31_out" in
   OK)
-    check "R31" "every comment-triggered agent lane grants issues: write, and the four PR-gated #713 lanes also grant pull-requests: write, so opencode github run can react to the trigger and post its session summary at exit (issues write alone still returned 403 on PR threads); effective permissions are resolved job-over-workflow from a strict duplicate-key-rejecting YAML parse, the model is proven against the 403 matrix (including the issues-write/pull-requests-read PR-thread evidence), and all four #713 lanes are mutation-self-tested back to issues: read and separately to pull-requests: read, as well as opencode.yml's pull-request-review-comment reaction path (issue #743); every comment-triggered agent step, including the non-staged-prompt lab/opencode.yml-modes/curator/auditor/ideate/recover arms and the Maintainer inline arm, must carry the exact OPENCODE_DISABLE_PROJECT_CONFIG project-config opt-out plus the exact OPENCODE_PERMISSION external_directory grant so a PR-head checkout can never inject project config or instructions while /tmp contract files and staged prompts stay reachable; because the plugin loader runs before the CLI's mid-run PR-head checkout (the 1.19.5 opt-out boundary is command-specific: opencode github run skips the project directories through the legacy loader, while opencode run's v2 plugin path is not gated; the global home scan is unconditional for both and a retry is a new process on the PR-head tree), the vendored composite runner also removes both directories before the CLI starts, marks tracked paths skip-worktree so the session auto-commit cannot stage the deletion, refuses to follow a .opencode symlink, and fails loudly when the marking fails, with its unconditional pre-CLI position and its real body pinned and executed against tracked/untracked/symlinked/clean git fixtures (issue #831); the staged-prompt arms also require a same-job staging step earlier in the list, every lane is mutation-self-tested for a removed or weakened grant, a removed or re-enabled project config, and removed staging, the plugin guard is mutation-self-tested for removal, gating, an interpreter swap, a move after the CLI step, a working-directory override, an inserted line, and every load-bearing marker, its whole body and both per-attempt sanitizer copies (composite and Maintainer inline) are pinned by normalized SHA-256 and statically pinned as the first statement of every attempt, and a failed 'git ls-files' fixture proves the enumeration failure aborts loudly without removing the plugin directories (issue #831 review F5/F7/F8), and the shipped grant value is executed through the real opencode debug config loader with an ask-default control (issue #831, issue #743 follow-on)" "ok"
+    check "R31" "every comment-triggered agent lane grants issues: write, and the four PR-gated #713 lanes also grant pull-requests: write, so opencode github run can react to the trigger and post its session summary at exit (issues write alone still returned 403 on PR threads); effective permissions are resolved job-over-workflow from a strict duplicate-key-rejecting YAML parse, the model is proven against the 403 matrix (including the issues-write/pull-requests-read PR-thread evidence), and all four #713 lanes are mutation-self-tested back to issues: read and separately to pull-requests: read, as well as opencode.yml's pull-request-review-comment reaction path (issue #743); every comment-triggered agent step, including the non-staged-prompt lab/opencode.yml-modes/curator/auditor/ideate/recover arms and the Maintainer inline arm, must carry the exact OPENCODE_DISABLE_PROJECT_CONFIG project-config opt-out plus the exact OPENCODE_PERMISSION external_directory grant so a PR-head checkout can never inject project config or instructions while /tmp contract files and staged prompts stay reachable; a live 1.19.6 canary proved the v2 config/plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and a retry is a new process on the PR-head tree), so both staging steps install a trusted post-checkout guard from the maintained default-branch commit that no-ops on the trusted SHA and otherwise removes or neutralizes those modules and declarations, marks touched tracked paths skip-worktree, and fails closed, with its source, both installation surfaces, and trusted-skip/untrusted/JSONC/symlink/clean/malformed/missing-node and mutation fixtures pinned and executed; the vendored composite runner also removes both directories before the CLI starts and before every retry, marks tracked paths skip-worktree so the session auto-commit cannot stage the deletion, refuses to follow a .opencode symlink, and fails loudly when the marking fails, with its unconditional pre-CLI position and its real body pinned and executed against tracked/untracked/symlinked/clean git fixtures (issue #831); the staged-prompt arms also require a same-job staging step earlier in the list, every lane is mutation-self-tested for a removed or weakened grant, a removed or re-enabled project config, and removed staging, the plugin guard is mutation-self-tested for removal, gating, an interpreter swap, a move after the CLI step, a working-directory override, an inserted line, and every load-bearing marker, its whole body and both per-attempt sanitizer copies (composite and Maintainer inline) are pinned by normalized SHA-256 and statically pinned as the first statement of every attempt, and a failed 'git ls-files' fixture proves the enumeration failure aborts loudly without removing the plugin directories (issue #831 review F5/F7/F8), and the shipped grant value is executed through the real opencode debug config loader with an ask-default control (issue #831, issue #743 follow-on)" "ok"
     ;;
   *)
-    check "R31" "agent bootstrap token scope or project-config reachability guard missing: ${r31_out} (issue #743: a read-only issues or pull-requests token kills every comment-triggered session with HTTP 403; issue #743 follow-on: an unattended session whose staged prompt sits outside the workspace stalls on an external_directory ask and is killed by the stall watchdog; issue #831: a PR-head checkout auto-loads project AGENTS.md/opencode.json under the opt-out unless it is set on every agent arm, and the plugin loader's directory set is not version-pinned (the 1.19.5 opt-out boundary is command-specific: opencode github run skips the project directories through the legacy loader while opencode run's v2 plugin path is not gated, the global home scan is unconditional for both, and every retry is a new process on the PR-head tree), so the vendored runner must remove them before the CLI starts without leaving a deletion the session auto-commit can stage, and every retry starts a new CLI process on the PR-head tree, so both retry loops must re-run the same sanitizer before every attempt with a fail-closed enumeration; the pre-fix review/test/eval/per-OS/Maintainer/lab/opencode.yml/curator/auditor/ideate/recover pins are the regression)" "bad"
+    check "R31" "agent bootstrap token scope or project-config reachability guard missing: ${r31_out} (issue #743: a read-only issues or pull-requests token kills every comment-triggered session with HTTP 403; issue #743 follow-on: an unattended session whose staged prompt sits outside the workspace stalls on an external_directory ask and is killed by the stall watchdog; issue #831: a PR-head checkout auto-loads project AGENTS.md/opencode.json under the opt-out unless it is set on every agent arm, and a live 1.19.6 canary proved the v2 plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and every retry is a new process on the PR-head tree), so both staging steps must install the trusted post-checkout guard from the maintained default-branch commit, the vendored runner must remove the plugin directories before the CLI starts without leaving a deletion the session auto-commit can stage, and both retry loops must re-run the same sanitizer before every attempt with a fail-closed enumeration; the pre-fix review/test/eval/per-OS/Maintainer/lab/opencode.yml/curator/auditor/ideate/recover pins are the regression)" "bad"
     ;;
 esac
 

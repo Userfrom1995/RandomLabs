@@ -27,27 +27,27 @@ branding:
 # the provider-stall watchdog, all guarded by extended audit rule R15), and
 # (3) the pre-CLI project-plugin sanitizer below, which removes the
 # checked-out tree's `.opencode/plugin(s)` modules before any CLI process
-# starts (issue #831: the 1.19.5 opt-out boundary is command-specific. The
-# GitHub arm command honours OPENCODE_DISABLE_PROJECT_CONFIG
-# through the legacy `ConfigPaths.directories` -> `ConfigPlugin.load` path,
-# which skips the project plugin directories, while `opencode run` walks
-# project `.opencode` through the v2 config/plugin layer unconditionally, so
-# the sanitizer is the primary closure for that v2 path and defense in depth
-# for the arm's unconditional global `$HOME/.opencode` scan, loader drift
-# across CLI versions, and every retry after the CLI's mid-run PR-head
-# checkout; on the PR-head-checkout arms a PR-controlled module must never be
-# reachable when the CLI starts).
+# starts and before every retry (issue #831), plus a trusted post-checkout
+# hook installed from the maintained default-branch commit. The live 1.19.6
+# canary proved the v2 config/plugin layer scans after the CLI's mid-run
+# PR-head checkout and ignores OPENCODE_DISABLE_PROJECT_CONFIG for project
+# plugin modules and project-config `plugin`/`plugins` declarations, so the
+# pre-CLI sanitizer cannot cover files the checkout materializes afterward.
+# The hook no-ops on the trusted commit and otherwise removes or neutralizes
+# those modules and declarations inside the checkout, marks touched tracked
+# paths skip-worktree, and fails closed. It is the closure for the
+# post-checkout v2 path; the sanitizer remains defense in depth for the
+# global `$HOME/.opencode` scan, loader drift, and every retry.
 # Per-lane model selection stays an input (the previous flexible setup).
 # opencode.json in the repository root is still staged from the maintained
 # default-branch commit and loaded via OPENCODE_CONFIG so the CLI's paid
 # built-in small model (gpt-5.4-nano) is never used on any agent lane: every
-# lane sets OPENCODE_DISABLE_PROJECT_CONFIG (issue #831), which makes
-# GitHub arm command ignore the checked-out tree's opencode.json,
-# instruction files, and (on 1.19.5) the project plugin directories through
-# the legacy loader path; `opencode run`'s v2 plugin path is closed by the
-# sanitizer below, which also covers loader drift and the global-home scan
-# described above. The staged config supplies `small_model`; the main model
-# remains the per-lane `model` input below.
+# lane sets OPENCODE_DISABLE_PROJECT_CONFIG (issue #831), which makes the
+# GitHub arm command ignore the checked-out tree's opencode.json and
+# instruction files, while the trusted post-checkout hook closes the
+# project plugin modules and config plugin declarations the opt-out does not
+# gate. The staged config supplies `small_model`; the main model remains the
+# per-lane `model` input below.
 inputs:
   model:
     description: "Model to use"
@@ -87,24 +87,23 @@ runs:
   steps:
     # Issue #831: opencode reads `.opencode/plugin/*.js` and
     # `.opencode/plugins/*.js` from the project `.opencode` directories when
-    # they are discovered, and discovery happens at process bootstrap before
-    # the GitHub handler checks out the PR head and before the agent runs. On
-    # CLI 1.19.5 the boundary is command-specific: the GitHub arm command
-    # honours OPENCODE_DISABLE_PROJECT_CONFIG through the legacy
-    # `ConfigPaths.directories` -> `ConfigPlugin.load` path, which skips those
-    # project directories, while `opencode run` reaches them through the v2
-    # config/plugin path unconditionally. The global `$HOME/.opencode` scan is
+    # they are discovered. The live 1.19.6 canary proved the v2 config/plugin
+    # scan runs AFTER the GitHub handler checks out the PR head, and
+    # OPENCODE_DISABLE_PROJECT_CONFIG does not gate those project modules or
+    # project-config `plugin`/`plugins` declarations. The trusted
+    # post-checkout hook installed by the config staging step closes the
+    # post-checkout path; this earlier step removes both project directories
+    # before the first CLI process and before every retry so a lane that
+    # checked out a PR head before the action starts, and the retry process
+    # after a mid-run checkout, is also closed if the hook cannot run (for
+    # example a custom hooks path). The global `$HOME/.opencode` scan is
     # unconditional for both commands (a HOME that equals the repo root
-    # reaches the checked-out tree), the loader boundary varies across CLI
-    # versions, and a retry after the CLI's mid-run PR-head checkout is a new
-    # process on a PR-controlled tree. Remove both project directories before
-    # the first CLI process starts so both commands and those paths stay
-    # closed. Tracked paths are marked skip-worktree first so the
-    # deletions never surface in `git status` and the contents-write arms'
-    # end-of-session auto-commit cannot stage them onto the PR branch. A
-    # `.opencode` symlink is removed without being followed, and a failed
-    # enumeration or marking aborts instead of leaving an unprotected deletion
-    # behind.
+    # reaches the checked-out tree). Tracked paths are marked skip-worktree
+    # first so the deletions never surface in `git status` and the
+    # contents-write arms' end-of-session auto-commit cannot stage them onto
+    # the PR branch. A `.opencode` symlink is removed without being followed,
+    # and a failed enumeration or marking aborts instead of leaving an
+    # unprotected deletion behind.
     # This step only covers the FIRST attempt: the CLI's GitHub handler
     # checks out the PR head mid-run, and every retry starts a NEW CLI
     # process on that tree, so the `Run opencode` step re-runs the same
@@ -294,6 +293,51 @@ runs:
           echo "small_model=$small_model"
         } >> "$GITHUB_OUTPUT"
         echo "::notice::Staged opencode.json from ${trusted_sha}: small_model='$small_model' (main model remains the per-lane model input)."
+        # Issue #831: the CLI's GitHub handler can check out the PR head
+        # after this step (and after the pre-CLI plugin guard), and the v2
+        # config/plugin layer scans after that checkout. Install a trusted
+        # post-checkout guard that no-ops on the trusted commit and otherwise
+        # removes project plugin modules and project-config plugin
+        # declarations inside the checkout, before the CLI can scan them.
+        # Invoke it once for the current tree so a lane that already checked
+        # out a PR head is sanitized before the first CLI process.
+        printf '%s' "$trusted_sha" | grep -Eq '^[0-9a-f]{40}$' || {
+          echo "::error::Could not resolve a full trusted commit for the post-checkout project-plugin guard (issue #831)."
+          exit 1
+        }
+        guard_tmp=$(mktemp)
+        if git show "${trusted_sha}:.github/scripts/opencode-post-checkout-guard.sh" > "$guard_tmp" 2>/dev/null; then
+          :
+        elif [ -s .github/scripts/opencode-post-checkout-guard.sh ]; then
+          cp .github/scripts/opencode-post-checkout-guard.sh "$guard_tmp"
+          echo "::warning::The maintained default branch does not carry the post-checkout project-plugin guard yet; using the checked-out edition for this run. The guard is still installed before any CLI process starts."
+        else
+          echo "::error::Could not stage the post-checkout project-plugin guard from ${trusted_sha} or the checkout; refusing to start an agent without the issue #831 guard."
+          rm -f -- "$guard_tmp"
+          exit 1
+        fi
+        test -s "$guard_tmp"
+        hooks_dir=$(git rev-parse --git-path hooks)
+        case "$hooks_dir" in
+          ""|/dev/null)
+            echo "::error::The git hooks path is '$hooks_dir'; cannot install the issue #831 post-checkout guard."
+            rm -f -- "$guard_tmp"
+            exit 1
+            ;;
+        esac
+        mkdir -p "$hooks_dir"
+        hook_path="${hooks_dir%/}/post-checkout"
+        if [ -e "$hook_path" ] && ! grep -Fq "OPENCODE POST-CHECKOUT PROJECT-PLUGIN GUARD (issue #831)" "$hook_path"; then
+          echo "::error::An unexpected post-checkout hook already exists at $hook_path; refusing to overwrite it without the issue #831 marker."
+          rm -f -- "$guard_tmp"
+          exit 1
+        fi
+        sed "s/__TRUSTED_SHA__/${trusted_sha}/g" "$guard_tmp" > "$hook_path"
+        chmod 0755 "$hook_path"
+        rm -f -- "$guard_tmp"
+        grep -Fq "trusted_sha=\"${trusted_sha}\"" "$hook_path"
+        "$hook_path" "" "$(git rev-parse HEAD)" 1
+        echo "::notice::Installed the issue #831 post-checkout project-plugin guard for ${trusted_sha}."
 
     - name: Resolve model (bounded fallback ladder)
       id: model_ladder
@@ -536,10 +580,11 @@ runs:
           # CLI process. The CLI's GitHub handler checks out the PR head
           # mid-run, and every provider/stall/ladder retry starts a NEW CLI
           # process on that tree, so the project plugin directories must be
-          # removed again before EVERY attempt (primary closure for
-          # `opencode run`'s v2 plugin path, which is not gated by the opt-out,
-          # and defense in depth for the arm's unconditional global-home scan
-          # and loader drift).
+          # removed again before EVERY attempt. The trusted post-checkout
+          # hook is the closure for the first untrusted checkout; this
+          # sanitizer remains defense in depth for retries, the arm's
+          # unconditional global-home scan, loader drift, and any checkout
+          # path where the hook was unavailable.
           # This definition is loaded from the trusted step script before the
           # first attempt, so a PR-head checkout can never replace it with
           # mutable workspace code.

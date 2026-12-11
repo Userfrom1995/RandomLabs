@@ -663,31 +663,32 @@ Round 13 also
   `opencode/schedule-*` branch and never check out a PR, so every agent
   arm sets `OPENCODE_DISABLE_PROJECT_CONFIG: "true"` plus the supported
   `OPENCODE_PERMISSION` grant and never merges the checked-out tree's
-  `AGENTS.md` or `opencode.json` (issue #831; canary-verified). On CLI
-  1.19.5 the opt-out boundary is command-specific: `opencode github run`
-  skips the project plugin directories through the legacy
-  `ConfigPaths.directories` -> `ConfigPlugin.load` path, while
-  `opencode run` reaches them through the v2 config/plugin path
-  unconditionally; the global `$HOME/.opencode` scan is unconditional
-  for both, the loader boundary varies across CLI versions, and every
-  retry is a new process on the mid-run PR-head checkout tree, so the
-  vendored composite runner removes both project directories before the
-  first CLI process starts (the primary closure for the v2 plugin path
-  and defense in depth for the rest), marks tracked paths skip-worktree
-  so the session auto-commit cannot stage the deletions, removes a
-  `.opencode` symlink without following it, and fails loudly when the
-  enumeration or marking fails.
+  `AGENTS.md` or `opencode.json` (issue #831; canary-verified). A live
+  1.19.6 canary on the Maintainer `pull_request` path proved the v2
+  config/plugin layer scans AFTER the CLI's mid-run PR-head checkout and
+  ignores the opt-out for project plugin modules and project-config
+  `plugin`/`plugins` declarations; the global `$HOME/.opencode` scan is
+  unconditional, the loader boundary varies across CLI versions, and every
+  retry is a new process on the PR-head checkout tree. The vendored runner
+  therefore installs a trusted post-checkout hook from the maintained
+  default-branch commit: it no-ops on the trusted commit and otherwise
+  removes or neutralizes the checked-out tree's plugin modules and config
+  plugin declarations inside the checkout, marks touched tracked paths
+  skip-worktree so the session auto-commit cannot stage the sanitization,
+  and fails closed. It also removes both project directories before the
+  first CLI process starts and again before every retry attempt as defense
+  in depth for a pre-checked-out PR tree, the global-home scan, loader
+  drift, and retry processes.
   The CLI's GitHub handler checks out the PR head mid-run and every retry
   starts a NEW CLI process on that tree, so the runner re-runs the same
   sanitizer before every attempt (issue #831 review F5); the Maintainer
-  inline arm runs the same
-  per-attempt sanitizer in its retry loop (its first process bootstraps on
-  the trusted default-branch checkout, but a retry runs on the PR-head
-  tree).
+  inline arm installs the same hook from its freshly fetched trusted commit
+  and runs the same per-attempt sanitizer in its retry loop.
   R30 pins the checkout's exact `{name, uses, with}` surface and a mutant
   removing or redirecting the ref must trip `checkout-with-not-exact`,
-  while R26's pre-handler manifest pins the new `with` map and envelope and
-  R31 pins the pre-CLI first-step guard plus both per-attempt calls.
+  while R26's pre-handler manifest pins the new `with` map, envelope, and
+  guard installation and R31 pins the pre-CLI first-step guard, the trusted
+  post-checkout guard, and both per-attempt calls.
 - **Merge capability**: Workflow-file PRs require `workflows` scope, which `GITHUB_TOKEN` cannot grant via `permissions:` (valid `GITHUB_TOKEN` scopes are `actions`, `contents`, `pull-requests`, etc.; `workflows` is App/PAT only). The mutating workflows (`lab.yml`, `maintainer.yml`, `opencode.yml`, `opencode-recover.yml`) push via the PAT-backed runner step (`https://x-access-token:${OPENCODE_PAT}@github.com/...` with credential-injection cleanup), and merges of PRs touching `.github/workflows/*` must likewise use the PAT or an owner click. No lane gains push or merge capability from #743: contents scopes are unchanged (`read` on Review, Auditor, Ideator, and Eval; `write` on Test and per-OS for tester commits), and the lab's merge path still runs through the owner-PAT sweep or an owner click. Issue #743 adds `pull-requests: write` plus `issues: write` to the four PR-gated lanes (Review, Test, Eval, and per-OS) for the `opencode github run` reaction and session-summary POST on PR threads (the first fix, `issues: write` with `pull-requests: read`, still returned 403 at bootstrap on review runs 39843594629 and 39843603743). Auditor and Ideator also carry `issues: write`, `pull-requests: read`, and `actions: write`; those grants predate #743, and held-run approval remains the owner-PAT `approve-held-runs.sh` sweep in the Maintainer and build/fix lanes, not an Auditor or Ideator function. Every Review, Test, Eval, and per-OS verdict, marker, and findings comment is still published only by a hardcoded owner-PAT step and accepted only when owner-authored; the Auditor's health-board and audit-issue posts and the Ideator's candidate posts use the job token and are not gate verdicts. Without a PAT merge, infra PR merges fail with "refusing to allow a GitHub App to create or update workflow ... without workflows permission" (observed on PR #139; flagged in #120). The opencode CLI wrapper additionally performs its own end-of-session push of the checked-out branch with the checkout App token, so on workflow-touching branches that internal push is rejected by the same rule (one rejection comment plus a masked `continue-on-error` step failure; the PAT-backed runner step is the authoritative push). That rejection is expected noise, not agent misbehavior (lab run 39024455956, 2026-10-17). The PAT merge sweep additionally restores full history when the workspace is shallow before its merge-base linkage checks: the opencode CLI session bootstrap re-shallows the checkout with depth-limited fetches, and on a shallow workspace both the three-dot workflow diff and the orphan guard fail closed, silently skipping a legitimately linked workflow PR (issue #602, guarded by audit rule R16).
 - In-progress continuation: When a build requires additional phases (`Status: in-progress`), the workflow triggers `/oc continue`.
 
