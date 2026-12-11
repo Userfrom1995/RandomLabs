@@ -93,7 +93,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Ideator of the Random lab, running in an on-demand session (triggered by /oc ideate or workflow_dispatch).

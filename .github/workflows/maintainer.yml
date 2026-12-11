@@ -381,7 +381,7 @@ jobs:
         # step below goes red instead of hollow green. The main model is the
         # per-lane pin below; the staged opencode.json supplies small_model.
         env:
-          REQUESTED_MODEL: opencode/deepseek-v4.1-flash-free
+          REQUESTED_MODEL: opencode/muse-ember-1.1-free
         run: bash .github/actions/opencode-run/resolve-model.sh
 
       # opencode CLI does not natively recognize workflow_run events (it only supports
