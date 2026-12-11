@@ -42,7 +42,11 @@
    instead of `Userfrom1995` and every good-path case failed outside
    CI (CI masked it via `GITHUB_REPOSITORY_OWNER`). The fixtures now
    use `Userfrom1995/RandomLabs`, matching the R19 fixture. Negative
-   author cases still fail as designed.
+   author cases still fail as designed. Review follow-up: the R17 and
+   R22 invocations also pin `GITHUB_REPOSITORY_OWNER=Userfrom1995`
+   explicitly, so an ambient owner can no longer flip the good cases,
+   and the R17 static ban now rejects the owner literal as well as the
+   full slug (parity with R19/R22).
 7. **Stability sweep.** `setup.sh --check` exit 0; every workflow and
    composite-action YAML parses; the production site returns HTTP 200
    with successful Pages deploys on 2026-12-10; a local reference crawl
@@ -87,3 +91,34 @@
 - Issue #836 (capacity) and parked PR #821 remain Owner decisions,
   unchanged by this PR. The lab is otherwise at standby with no
   queued lane, ready for the next assignment.
+
+## Delegation ledger
+
+This review-fix revision re-ran the above-threshold sweep with subagents:
+- `explore` (audit fixture and ban sweep): returned the exact R17 comment
+  and ban lines, owner derivation in the four owner-sensitive scripts,
+  and the hermeticity edits; the primary re-read the cited lines.
+- `general` (pin inventory and registry check): returned 20/20 workflow
+  pins, the Maintainer inline pin, ladder order, both config values, four
+  audit expectation sites, stale-pin classification, and live registry
+  facts; the primary re-checked the load-bearing lines.
+- `general` (post-fix verification): returned an independent full audit
+  (41 passed, 0 failed), setup check exit 0, YAML/JSON parse, em-dash and
+  `git diff --check` scans, and an R17 owner probe (matching owner 0,
+  mismatched ambient owner 1, unset owner 0 via slug fallback); the
+  primary re-ran the full audit and setup check.
+- Primary verification: full audit (41 passed, 0 failed), `bash
+  setup.sh --check` exit 0, YAML/JSON parse, live registry check, clean
+  worktree.
+
+## Skills
+
+Loaded `customize-opencode`; applied its guidance to keep `opencode.json`
+valid: both `model` and `small_model` keep the required `provider/model`
+shape, `$schema` and every unrelated field are preserved, and only the
+model values changed (config is read at process start, so the next run
+picks it up). The skill covers opencode configuration procedure; the
+workflow pin, ladder, prompt, and audit expectation edits follow the
+lab's own model-management contract.
+
+- the Lab Engineer

@@ -8010,10 +8010,12 @@ else
   grep -qF 'expected_nonce="${LAB_RUN_NONCE:-}"' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-report-nonce-binding)"
   # Harness-detection ban and exact sign-off assignments (independent-verifier
   # findings P1-P4): the poster must not branch on CI-only env or hardcode the
-  # production repo slug (the functional test runs with realistic values), and
-  # each OS case must map to its literal sign-off line, not a derived value.
+  # production repo slug or owner (the functional test runs with realistic
+  # values), and each OS case must map to its literal sign-off line, not a
+  # derived value.
   grep -qF 'GITHUB_ACTIONS' "$R17_SCRIPT" && r17_bad="${r17_bad} script(poster-references-GITHUB_ACTIONS)"
   grep -qF 'MOCK_' "$R17_SCRIPT" && r17_bad="${r17_bad} script(poster-references-MOCK)"
+  grep -qF 'Userfrom1995' "$R17_SCRIPT" && r17_bad="${r17_bad} script(poster-hardcodes-owner)"
   grep -qF 'RandomLabs/' "$R17_SCRIPT" && r17_bad="${r17_bad} script(poster-hardcodes-repo-slug)"
   sed 's/^[[:space:]]*//' "$R17_SCRIPT" | grep -qxF 'linux)   signoff="- the Linux Tester" ;;' || r17_bad="${r17_bad} script(linux-signoff-assignment-not-exact)"
   sed 's/^[[:space:]]*//' "$R17_SCRIPT" | grep -qxF 'macos)   signoff="- the macOS Tester" ;;' || r17_bad="${r17_bad} script(macos-signoff-assignment-not-exact)"
@@ -8050,12 +8052,12 @@ else
   # execute the real script). Per delegation.md section 6 the mock is
   # executable, interception is asserted BEFORE any poster run, credentials
   # are scrubbed, and the sandbox lives outside the repository tree. Live
-  # non-credential Actions env is set realistically (GITHUB_ACTIONS=true and a
-  # realistic repo slug whose owner segment differs from production) and
-  # per-case mock behavior comes from a
-  # case.cfg file, not from env, so env-fingerprint detection cannot green a
-  # broken poster (the full production slug is statically banned, so an
-  # owner-only fingerprint remains a review-gated boundary, round-2 note N3).
+  # non-credential Actions env is set realistically (GITHUB_ACTIONS=true, the
+  # real repository slug Userfrom1995/RandomLabs, and the owner pinned via
+  # GITHUB_REPOSITORY_OWNER=Userfrom1995) and per-case mock behavior comes
+  # from a case.cfg file, not from env, so env-fingerprint detection cannot
+  # green a broken poster (the full production slug and the owner literal are
+  # both statically banned, round-2 note N3).
   # A body that keeps the sign-off tail but tampers with
   # earlier content must be rejected; a tampered-body run that exits 0
   # (guards unreachable or expected_body clobbered) trips the rule.
@@ -8158,6 +8160,7 @@ R17_MOCK
         } > "$r17_tmp/case.cfg"
         r17_case_out=$(cd "$r17_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
           PATH="$r17_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
+          GITHUB_REPOSITORY_OWNER="Userfrom1995" \
           GITHUB_EVENT_PATH="$r17_tmp/event.json" \
           bash "$r17_script_abs" "$r17_case_os" 1 "$r17_case_report" 2>&1)
         r17_case_rc=$?
@@ -13525,6 +13528,7 @@ R22_PAYLOAD
         } > "$r22_tmp/case.cfg"
         r22_cc_out=$(cd "$r22_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
           PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
+          GITHUB_REPOSITORY_OWNER="Userfrom1995" \
           bash "$r22_checker_abs" 628 "$r22_since" 2>&1)
         r22_cc_rc=$?
         if [ "$r22_cc_rc" -ne "$r22_cc_want" ]; then
@@ -13603,6 +13607,7 @@ R22_PUBLISHER_MOCK
           rm -f "$r22_tmp/posted-$r22_pc_name"
           r22_pc_out=$(cd "$r22_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
             PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
+            GITHUB_REPOSITORY_OWNER="Userfrom1995" \
             bash "$r22_publisher_abs" "$r22_pc_target" "infra" 2>&1)
           r22_pc_rc=$?
           if [ "$r22_pc_rc" -ne "$r22_pc_want" ]; then
