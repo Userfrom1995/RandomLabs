@@ -1,5 +1,7 @@
 # Coding agent behavior
 
+<!-- AGENTS-CANARY-831-LIVE: scratch canary for issue 831 live verification, do not merge -->
+
 Everything below applies to every agent run on this repo (the lab). The
 full architecture is documented in `LAB.md`; the agent prompts live in
 `.github/agents/`.

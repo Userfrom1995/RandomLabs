@@ -6,7 +6,10 @@
     "auto": true
   },
   "permission": {
-    "external_directory": { "*": "allow" },
+    "external_directory": {
+      "*": "allow"
+    },
     "doom_loop": "allow"
-  }
+  },
+  "username": "WORKSPACE-CONFIG-CANARY-831"
 }
