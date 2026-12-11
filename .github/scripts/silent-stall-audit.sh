@@ -8157,7 +8157,7 @@ R17_MOCK
           for r17_kv in "$@"; do printf '%s\n' "$r17_kv"; done
         } > "$r17_tmp/case.cfg"
         r17_case_out=$(cd "$r17_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
-          PATH="$r17_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="RandomLabs/RandomLabs" \
+          PATH="$r17_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
           GITHUB_EVENT_PATH="$r17_tmp/event.json" \
           bash "$r17_script_abs" "$r17_case_os" 1 "$r17_case_report" 2>&1)
         r17_case_rc=$?
@@ -13524,7 +13524,7 @@ R22_PAYLOAD
           for r22_kv in "$@"; do printf '%s\n' "$r22_kv"; done
         } > "$r22_tmp/case.cfg"
         r22_cc_out=$(cd "$r22_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
-          PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="RandomLabs/RandomLabs" \
+          PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
           bash "$r22_checker_abs" 628 "$r22_since" 2>&1)
         r22_cc_rc=$?
         if [ "$r22_cc_rc" -ne "$r22_cc_want" ]; then
@@ -13602,7 +13602,7 @@ R22_PUBLISHER_MOCK
           } > "$r22_tmp/case.cfg"
           rm -f "$r22_tmp/posted-$r22_pc_name"
           r22_pc_out=$(cd "$r22_tmp" && env -u GITHUB_TOKEN -u GH_TOKEN -u GH_API_TOKEN \
-            PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="RandomLabs/RandomLabs" \
+            PATH="$r22_mockdir:$PATH" GITHUB_ACTIONS=true GITHUB_REPOSITORY="Userfrom1995/RandomLabs" \
             bash "$r22_publisher_abs" "$r22_pc_target" "infra" 2>&1)
           r22_pc_rc=$?
           if [ "$r22_pc_rc" -ne "$r22_pc_want" ]; then
