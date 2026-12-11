@@ -13,6 +13,7 @@
 #     two-knob guard, audit R6; non-free lines are ignored by the resolver);
 #   - verify each rung against the live registry before adding or reordering
 #     (the Auditor surveys the model ecosystem daily and proposes updates).
+opencode/muse-ember-1.1-free
 opencode/deepseek-v4.1-flash-free
 opencode/mimo-v2.6-flash-free
 opencode/nemotron-3.5-lightning-free

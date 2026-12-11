@@ -178,7 +178,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Researcher of the Random lab, triggered by "/oc research".
@@ -580,7 +580,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Architect of the Random lab, triggered by "/oc architect" or "/oc plan".
@@ -1158,7 +1158,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Builder of the Random lab, triggered by "/oc build" or "/oc continue" on this issue/PR.
@@ -2005,7 +2005,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Fixer of the Random lab, responding to the reviewer's findings on the open PR this comment was posted on.
@@ -2393,7 +2393,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Design Council of the Random lab, triggered by "/oc design".
@@ -2856,7 +2856,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Product Designer (UX) of the Random lab, triggered by "/oc design-ux".
@@ -3318,7 +3318,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Visual Designer of the Random lab, triggered by "/oc design-visual".
@@ -3780,7 +3780,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Interaction Designer of the Random lab, triggered by "/oc design-motion".
@@ -4291,7 +4291,7 @@ jobs:
           OPENCODE_PERMISSION: '{"external_directory":{"*":"allow"}}'
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the General agent of the Random lab, triggered by a plain "/oc" request (a question, housekeeping, or a small change).

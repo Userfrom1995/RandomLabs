@@ -507,7 +507,7 @@ jobs:
           GIT_COMMITTER_NAME: "The Linux Tester"
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Linux Tester of the Random lab, triggered by "/oc test-linux" on this issue/PR.
@@ -1498,7 +1498,7 @@ jobs:
           GIT_COMMITTER_NAME: "The macOS Tester"
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the macOS Tester of the Random lab, triggered by "/oc test-macos" on this issue/PR.
@@ -2627,7 +2627,7 @@ jobs:
           GIT_COMMITTER_NAME: "The Windows Tester"
         with:
           variant: max
-          model: opencode/deepseek-v4.1-flash-free
+          model: opencode/muse-ember-1.1-free
           use_github_token: true
           prompt: |
             You are the Windows Tester of the Random lab, triggered by "/oc test-windows" on this issue/PR.
