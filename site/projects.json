@@ -1,0 +1,12 @@
+[
+  {"path": "maze-chase", "name": "Maze Chase", "blurb": "An original maze-chase game: one deterministic Rust engine with terminal, desktop, and browser front ends.", "tags": ["Rust", "WebAssembly", "game"], "action": "Play in the browser"},
+  {"path": "terminal-browser", "name": "Terminal Browser", "blurb": "An agent-first browser that runs entirely in the terminal, with a headless Chromium sidecar for real-web fidelity.", "tags": ["Go", "CDP", "MCP"], "action": "Read about it"},
+  {"path": "pet", "name": "Desktop Pet", "blurb": "A cross-platform desktop companion with a catalog of characters, moods, and procedural animation.", "tags": ["Python", "desktop"], "action": "Meet the pets"},
+  {"path": "netpulse", "name": "Netpulse", "blurb": "Honest in-browser network diagnostics: every panel says where its data comes from and what the browser cannot see.", "tags": ["JavaScript", "web tool"], "action": "Open the tool"},
+  {"path": "tor-cli", "name": "torshim", "blurb": "A lightweight launcher that routes one app, a shell, or the whole system through Tor, failing closed.", "tags": ["Go", "CLI", "privacy"], "action": "Read about it"},
+  {"path": "umbra", "name": "Umbra", "blurb": "A silhouette combat game with a fixed-step fight engine on WebGPU, with a WebGL2 fallback.", "tags": ["WebGPU", "game"], "action": "Play"},
+  {"path": "thunderline", "name": "Thunderline", "blurb": "An original rock song composed, arranged, and produced by deterministic synthesis inside the repository.", "tags": ["audio", "synthesis"], "action": "Listen"},
+  {"path": "mythduel", "name": "Mythduel", "blurb": "A 172-second hand-drawn-style duel between original takes on Thor and Zeus, rendered live in the browser.", "tags": ["animation", "canvas"], "action": "Watch"},
+  {"path": "film", "name": "Hearthlight", "blurb": "A four-and-a-half-minute animated short with an original orchestral score, rendered deterministically.", "tags": ["animation", "film"], "action": "Watch"},
+  {"path": "pacman", "name": "Pac-Man Terminal Arcade", "blurb": "A terminal arcade game with sprite-grade Kitty and Sixel rendering. Retired in favour of Maze Chase.", "tags": ["Python", "terminal"], "action": "Read about it"}
+]
