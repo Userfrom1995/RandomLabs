@@ -4390,7 +4390,7 @@ freetier_error_terminal() {
 ( set +o pipefail; tail -n 40 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?OpenCode's free tier can only be used from within OpenCode\. Download it at https://opencode\.ai and keep building\.?$" )
 }
 free_usage_limit_terminal() {
-( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go)\.?$" )
+( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?)\.?$" )
 }
 account_funds_terminal() {
 ( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Upstream request failed: Insufficient account funds\.?$" )
@@ -4678,7 +4678,7 @@ freetier_error_terminal() {
 ( set +o pipefail; tail -n 40 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?OpenCode's free tier can only be used from within OpenCode\. Download it at https://opencode\.ai and keep building\.?$" )
 }
 free_usage_limit_terminal() {
-( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go)\.?$" )
+( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?)\.?$" )
 }
 account_funds_terminal() {
 ( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Upstream request failed: Insufficient account funds\.?$" )
@@ -5065,7 +5065,7 @@ r15_freetier_pins() {
   grep -qF 'free_usage_limit_terminal() {' "$f" || r15_bad="${r15_bad} ${label}(no-free-usage-limit-detector)"
   fn=$(sed -n '/free_usage_limit_terminal() {/,/^[[:space:]]*}[[:space:]]*$/p' "$f" | sed 's/^[[:space:]]*//')
   printf '%s\n' "$fn" | grep -qF '( set +o pipefail; tail -n 600 "$1" | grep -qE' || r15_bad="${r15_bad} ${label}(free-usage-limit-detector-not-pipefail-safe-tail-600)"
-  printf '%s\n' "$fn" | grep -qF 'Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go)\.?$' || r15_bad="${r15_bad} ${label}(no-anchored-free-usage-limit-terminal-form)"
+  printf '%s\n' "$fn" | grep -qF 'Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?)\.?$' || r15_bad="${r15_bad} ${label}(no-anchored-free-usage-limit-terminal-form)"
   [ "$(grep -cE '^[[:space:]]*if free_usage_limit_terminal "\$log"; then$' "$f" || true)" = "2" ] || r15_bad="${r15_bad} ${label}(free-usage-limit-detector-not-wired-twice)"
   [ "$(grep -cE '^[[:space:]]*echo "::(warning|error)::provider daily free-usage limit reached' "$f" || true)" = "3" ] || r15_bad="${r15_bad} ${label}(no-canonical-free-usage-limit-message)"
   [ "$(grep -cF 'quota_flag="${log}.quota"' "$f" || true)" = "1" ] || r15_bad="${r15_bad} ${label}(no-free-usage-limit-flag)"
@@ -5919,6 +5919,16 @@ done
 # uppercase line, and a line stale beyond the 600-line window. The 599/600
 # pair pins the window to exactly 600 lines. The quota detector must also not
 # match the account-funds line and vice versa.
+# Issue #898: the provider appends a UTM query string to the terminal
+# `https://opencode.ai/go` URL (observed in eval run 48895794813), so the
+# whole-line anchor admits a query-shaped suffix on both wording variants and
+# every prefix. Accept fixtures cover the four prefixes (`AI_APICallError: `,
+# `APIError: `, `Error: `, bare) for both wordings, the exact observed line,
+# an optional trailing period after the query, and a percent-escaped query.
+# Reject fixtures pin the strict boundary: a quoted tool-result suffix, random
+# prose, a non-query `#fragment`, and an empty `?` query (the character class
+# requires at least one query character). Together they prove the broadened
+# pattern cannot create a false positive.
 cat > "$r15_fn_dir/quota-terminal-old-ai.txt" <<'R15EOF'
 AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go
 AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go.
@@ -5946,6 +5956,61 @@ R15EOF
 cat > "$r15_fn_dir/quota-bare.txt" <<'R15EOF'
 Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go
 Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go
+R15EOF
+cat > "$r15_fn_dir/quota-utm-old-ai.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-old-api.txt" <<'R15EOF'
+APIError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+APIError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-old-error.txt" <<'R15EOF'
+Error: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+Error: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-old-bare.txt" <<'R15EOF'
+Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-new-ai.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-new-api.txt" <<'R15EOF'
+APIError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+APIError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-new-error.txt" <<'R15EOF'
+Error: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+Error: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-new-bare.txt" <<'R15EOF'
+Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-observed.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit
+R15EOF
+cat > "$r15_fn_dir/quota-utm-percent.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&note=%20encoded
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&note=%20encoded.
+R15EOF
+cat > "$r15_fn_dir/quota-utm-empty-query.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?
+R15EOF
+cat > "$r15_fn_dir/quota-utm-suffix.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway (quoted from a tool result)
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal (quoted from a tool result)
+R15EOF
+cat > "$r15_fn_dir/quota-utm-prose.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go and then arbitrary prose continues
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway and then arbitrary prose continues
+R15EOF
+cat > "$r15_fn_dir/quota-utm-nonquery.txt" <<'R15EOF'
+AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go#utm_source=gateway
+AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/gofoo
 R15EOF
 cat > "$r15_fn_dir/quota-echo.txt" <<'R15EOF'
   | AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go
@@ -6234,6 +6299,20 @@ for r15_fn in "$r15_fn_dir/action-quota.fn" "$r15_fn_dir/maint-quota.fn"; do
   r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-terminal-new-api.txt"
   r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-terminal-new-error.txt"
   r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-bare.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-old-ai.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-old-api.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-old-error.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-old-bare.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-new-ai.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-new-api.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-new-error.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-new-bare.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-observed.txt"
+  r15_quota_detector_case "$r15_fn" 0 "$r15_fn_dir/quota-utm-percent.txt"
+  r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-utm-empty-query.txt"
+  r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-utm-suffix.txt"
+  r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-utm-prose.txt"
+  r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-utm-nonquery.txt"
   r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-echo.txt"
   r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-envelope.txt"
   r15_quota_detector_case "$r15_fn" 1 "$r15_fn_dir/quota-suffix.txt"
@@ -6440,6 +6519,14 @@ case "${R15_SCENARIO}:${n}" in
   quota-nz7:*) echo "healthy success"; exit 0 ;;
   quota-old:1) echo "AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go"; exit 0 ;;
   quota-old:*) echo "healthy success"; exit 0 ;;
+  # Issue #898: the exact provider line from eval run 48895794813 appends a
+  # UTM query to the terminal URL. The watchdog-cut shape must fast-fail at
+  # the next poll, and the self-ended shape must fast-fail through the
+  # post-attempt detector, both with exactly one attempt on the first rung.
+  quota-utm:1) echo "AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit"; exec "$R15_REAL_SLEEP" 30 ;;
+  quota-utm:*) echo "healthy success"; exit 0 ;;
+  quota-utm-zero:1) echo "APIError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit."; exit 0 ;;
+  quota-utm-zero:*) echo "healthy success"; exit 0 ;;
   quota-stderr:1) echo "AI_APICallError: Free usage limit reached. Subscribe to OpenCode Go to keep going: https://opencode.ai/go" >&2; exec "$R15_REAL_SLEEP" 30 ;;
   quota-stderr:*) echo "healthy success"; exit 0 ;;
   quota-after-http:1) echo "AI_APICallError: Internal Server Error"; exit 0 ;;
@@ -7070,6 +7157,8 @@ R15MKFIFO
   r15_behavioral_case quota-zero 1 "a-free" "provider daily free-usage limit reached" ""
   r15_behavioral_case quota-nz7 1 "a-free" "provider daily free-usage limit reached" ""
   r15_behavioral_case quota-old 1 "a-free" "provider daily free-usage limit reached" ""
+  R15_HANG_IDLE=1 r15_behavioral_case quota-utm 1 "a-free" "provider daily free-usage limit reached" ""
+  r15_behavioral_case quota-utm-zero 1 "a-free" "provider daily free-usage limit reached" ""
   R15_HANG_IDLE=1 r15_behavioral_case quota-stderr 1 "a-free" "provider daily free-usage limit reached" ""
   r15_behavioral_case quota-after-http 1 "a-free a-free" "provider daily free-usage limit reached" "30:1"
   r15_behavioral_case quota-after-ft 1 "a-free a-free" "provider daily free-usage limit reached" "15:1"
@@ -17756,7 +17845,7 @@ freetier_error_terminal() {
   ( set +o pipefail; tail -n 40 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?OpenCode's free tier can only be used from within OpenCode\. Download it at https://opencode\.ai and keep building\.?$" )
 }
 free_usage_limit_terminal() {
-  ( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go)\.?$" )
+  ( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Free usage limit reached\.( Subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?| Free models work in OpenCode \(https://opencode\.ai\); subscribe to OpenCode Go to keep going: https://opencode\.ai/go(\?[A-Za-z0-9._~%&=-]+)?)\.?$" )
 }
 account_funds_terminal() {
   ( set +o pipefail; tail -n 600 "$1" | grep -qE "^(AI_APICallError: |APIError: |Error: )?Upstream request failed: Insufficient account funds\.?$" )
