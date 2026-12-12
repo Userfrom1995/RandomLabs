@@ -1,0 +1,33 @@
+name: lab-tests
+
+# Tests for the lab harness itself: unit tests for lab/bin and an end-to-end
+# simulation of lab.yml with mock agents against a local bare repository.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lab/bin/**"
+      - "lab/tests/**"
+      - "lab/roles/**"
+      - ".github/workflows/lab.yml"
+      - ".github/workflows/lab-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: python3 -m unittest discover -s lab/tests -v
+      - name: Workflow simulation
+        run: |
+          python3 -m pip install --quiet pyyaml
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          python3 lab/tests/simulate_cycle.py

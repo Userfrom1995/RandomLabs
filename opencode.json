@@ -1,12 +1,17 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/deepseek-v4.1-flash-free",
-  "small_model": "opencode/deepseek-v4.1-flash-free",
+  "model": "opencode/muse-ember-1.1-free",
+  "small_model": "opencode/muse-ember-1.1-free",
+  "share": "disabled",
+  "autoupdate": false,
   "compaction": {
     "auto": true
   },
   "permission": {
-    "external_directory": { "*": "allow" },
-    "doom_loop": "allow"
+    "edit": "allow",
+    "bash": "allow",
+    "webfetch": "allow",
+    "external_directory": "allow",
+    "doom_loop": "deny"
   }
 }
