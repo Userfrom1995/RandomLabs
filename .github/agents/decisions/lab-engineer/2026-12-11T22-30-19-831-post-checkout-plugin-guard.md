@@ -64,3 +64,41 @@ pre-checked-out PR tree, the global-home scan, loader drift, and retries.
 - A fresh canary after merge must use a PR head carrying both plugin
   module directories and config plugin declarations, and must show no
   sentinel and a clean post-run tree.
+
+## Review round 1 response (2026-12-12)
+
+- **B1 fixed:** `validate_post_checkout_action_trust` now pins the
+  composite staging step's `TRUSTED_REF` to the repository default branch,
+  the `git fetch --quiet origin "$TRUSTED_REF"` and `FETCH_HEAD`
+  provenance lines, and the trusted-before-fallback ordering, with three
+  mutation self-tests (`FETCH_HEAD` to `HEAD`, fallback-first swap,
+  `TRUSTED_REF` to `github.head_ref`). The reviewer's three mutations,
+  which passed 41/0 before this change, now each fail R31 by name in
+  detached worktrees (`post-checkout-trusted-provenance`,
+  `post-checkout-trusted-fallback-order`,
+  `post-checkout-trusted-ref-not-default-branch`). The Maintainer step
+  stays covered by the R26 exact-text pre-handler region.
+- **N1 fixed:** the untrusted fixture now carries `.opencode/opencode.jsonc`
+  and asserts its plugin declaration is stripped, its unrelated key
+  survives, and the path is skip-worktree marked. A marking mutation
+  control proves the skip-worktree assertion is load-bearing.
+- **B2 fixed:** delegation ledger for this round:
+  - explore subagent (guard install and validator site enumeration):
+    confirmed the only two runtime installers are the composite step and
+    the Maintainer step, the Maintainer step sits in the R26 exact-text
+    region, and the composite trust gaps were at the expected lines;
+    flagged the missing marking mutation control, now added.
+  - general subagent (B1 mutation-catch verification): extracted the R31
+    block and confirmed the unmutated step passes while all three manual
+    mutations and all three shipped mutators fail with the expected
+    problem tokens; confirmed both `.opencode/opencode.jsonc` fixture
+    assertions are present.
+  - Primary verified itself: full `silent-stall-audit.sh` runs (41 passed,
+    0 failed before and after the marking control), the three reviewer
+    mutations in detached worktrees (each a named R31 failure), `bash -n`,
+    `python3 -m py_compile` of the R31 block, and the final diff.
+- **Skills:** no lab-registry skill fits this audit and workflow-pin
+  change (`customize-opencode` covers opencode configuration only); none
+  loaded.
+- N2 (per-OS smoke test) and N3 (post-merge canary) remain post-merge
+  verification, as recorded in the follow-ups above.
