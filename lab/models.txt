@@ -1,0 +1,7 @@
+# Model ladder for lab sessions, in order of preference. Free-tier models only.
+# The first model that is available runs the session; provider limits on one
+# model fall through to the next, and if all are unavailable the cycle skips.
+opencode/muse-ember-1.1-free
+opencode/deepseek-v4.1-flash-free
+opencode/mimo-v2.6-flash-free
+opencode/nemotron-3.5-lightning-free
