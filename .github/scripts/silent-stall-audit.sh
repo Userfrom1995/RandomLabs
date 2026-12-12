@@ -32411,6 +32411,23 @@ POST_CHECKOUT_TRUSTED_PROVENANCE = (
     'git fetch --quiet origin "$TRUSTED_REF"',
     "trusted_sha=$(git rev-parse --verify FETCH_HEAD)",
 )
+# Issue #831 review round 2 B1: pin the composite staging step structurally.
+# The earlier raw-substring pin let one expression-free second fetch insert
+# between the pinned fetch and the FETCH_HEAD resolution, which baked the
+# guard from the PR head while the audit stayed green. Pin the whole
+# normalized run body (comments and blank lines dropped), the exact step key
+# set, the id, the shell, and the exact env map, and require the step ahead
+# of the CLI step. The three round-1 drifts still fail by their named
+# tokens, and the extra-fetch, comment-decoy, if-false, continue-on-error,
+# and move-after-CLI mutants each fail the structural pin.
+POST_CHECKOUT_STAGE_NAME = (
+    "Stage the maintained opencode config (small-model guard)"
+)
+POST_CHECKOUT_STAGE_SHA256 = (
+    "52d8ad2cc14c9129a1e49aed18bfbc63347a67867f646c3224838195e61bab19"
+)
+POST_CHECKOUT_STAGE_KEYS = {"name", "id", "env", "run", "shell"}
+POST_CHECKOUT_STAGE_ENV = {"TRUSTED_REF": POST_CHECKOUT_TRUSTED_REF}
 CLI_STEP_NAME = "Run opencode"
 
 
@@ -32557,9 +32574,7 @@ def mutate_guard_insert_line(doc):
 
 
 def mutate_post_checkout_fetch_head(doc):
-    step = find_named_step(
-        doc, "Stage the maintained opencode config (small-model guard)"
-    )
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
     if step is not None and isinstance(step.get("run"), str):
         step["run"] = step["run"].replace(
             "trusted_sha=$(git rev-parse --verify FETCH_HEAD)",
@@ -32569,9 +32584,7 @@ def mutate_post_checkout_fetch_head(doc):
 
 
 def mutate_post_checkout_fallback_first(doc):
-    step = find_named_step(
-        doc, "Stage the maintained opencode config (small-model guard)"
-    )
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
     if step is not None and isinstance(step.get("run"), str):
         run = step["run"].replace(
             'if git show "${trusted_sha}:'
@@ -32592,14 +32605,92 @@ def mutate_post_checkout_fallback_first(doc):
 
 def mutate_post_checkout_head_ref(doc):
     step = find_named_step(
-        doc, "Stage the maintained opencode config (small-model guard)"
+        doc, POST_CHECKOUT_STAGE_NAME
     )
     if step is not None and isinstance(step.get("env"), dict):
         step["env"]["TRUSTED_REF"] = "${{ github.head_ref }}"
 
 
+def mutate_post_checkout_extra_fetch(doc):
+    # Issue #831 review round 2 B1: an expression-free second fetch inserted
+    # between the pinned fetch and the FETCH_HEAD resolution leaves every raw
+    # needle in order while baking the PR head. The body pin must catch it.
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
+    if step is not None and isinstance(step.get("run"), str):
+        step["run"] = step["run"].replace(
+            "trusted_sha=$(git rev-parse --verify FETCH_HEAD)",
+            'git fetch --quiet origin '
+            '"+refs/pull/897/head:refs/remotes/origin/pr-897"\n'
+            "        trusted_sha=$(git rev-parse --verify FETCH_HEAD)",
+            1,
+        )
+
+
+def mutate_post_checkout_comment_decoy(doc):
+    # The meantime trick: keep the pinned text as a shell comment and replace
+    # the live resolution with the PR head. Comment and blank lines are
+    # dropped from the normalized body, so the live line must fail the pin.
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
+    if step is not None and isinstance(step.get("run"), str):
+        step["run"] = step["run"].replace(
+            "trusted_sha=$(git rev-parse --verify FETCH_HEAD)",
+            "# trusted_sha=$(git rev-parse --verify FETCH_HEAD)\n"
+            "        trusted_sha=$(git rev-parse HEAD)",
+            1,
+        )
+
+
+def mutate_post_checkout_stage_condition(doc):
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
+    if step is not None:
+        step["if"] = "false"
+
+
+def mutate_post_checkout_stage_continue(doc):
+    step = find_named_step(doc, POST_CHECKOUT_STAGE_NAME)
+    if step is not None:
+        step["continue-on-error"] = True
+
+
+def mutate_post_checkout_stage_move_after_cli(doc):
+    runs = doc.get("runs")
+    if not isinstance(runs, dict) or not isinstance(runs.get("steps"), list):
+        return
+    steps = runs["steps"]
+    stage = [
+        index
+        for index, step in enumerate(steps)
+        if isinstance(step, dict) and step.get("name") == POST_CHECKOUT_STAGE_NAME
+    ]
+    cli = [
+        index
+        for index, step in enumerate(steps)
+        if isinstance(step, dict) and step.get("name") == CLI_STEP_NAME
+    ]
+    if len(stage) == 1 and len(cli) == 1:
+        moved = steps.pop(stage[0])
+        cli_index = [
+            index
+            for index, step in enumerate(steps)
+            if isinstance(step, dict) and step.get("name") == CLI_STEP_NAME
+        ][0]
+        steps.insert(cli_index + 1, moved)
+
+
 def normalize_guard_body(body):
     return "\n".join(line.rstrip() for line in body.strip().splitlines())
+
+
+def normalized_sha(text):
+    # Issue #831 review round 2 B1: hash executable content only. Comments
+    # and blank lines are dropped, so a decoy comment cannot smuggle the
+    # pinned string past the structural pin while a live line stays altered.
+    lines = []
+    for line in text.split("\n"):
+        stripped = line.strip(" \t")
+        if stripped and not stripped.startswith("#"):
+            lines.append(stripped)
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 def extract_sanitizer(run, name="sanitize_project_plugins"):
@@ -32725,22 +32816,28 @@ def validate_post_checkout_install(run, label):
 
 
 def validate_post_checkout_action_trust(step, label):
-    # Issue #831 review B1: the composite staging step is the only trust
-    # anchor the R26 exact-text Maintainer region does not cover. Pin the
-    # default-branch trust input, the fetch resolution, and the ordering
-    # that prefers the trusted blob over the checked-out bootstrap fallback.
+    # Issue #831 review B1/round 2 B1: the composite staging step is the only
+    # trust anchor the R26 exact-text Maintainer region does not cover. Pin
+    # the exact step surface and the whole normalized run body, and keep the
+    # provenance needles as named defense in depth.
     problems = []
     if not isinstance(step, dict):
         return ["%s(post-checkout-stage-step-missing)" % label]
-    env = step.get("env")
-    trusted_ref = env.get("TRUSTED_REF") if isinstance(env, dict) else None
-    if trusted_ref != POST_CHECKOUT_TRUSTED_REF:
+    if set(step) != POST_CHECKOUT_STAGE_KEYS:
+        problems.append("%s(post-checkout-stage-keys-not-exact)" % label)
+    if step.get("id") != "opencode_config":
+        problems.append("%s(post-checkout-stage-id-not-exact)" % label)
+    if step.get("shell") != "bash":
+        problems.append("%s(post-checkout-stage-shell-not-bash)" % label)
+    if step.get("env") != POST_CHECKOUT_STAGE_ENV:
         problems.append(
             "%s(post-checkout-trusted-ref-not-default-branch)" % label
         )
     run = step.get("run")
     if not isinstance(run, str):
         return problems + ["%s(post-checkout-install-missing)" % label]
+    if normalized_sha(run) != POST_CHECKOUT_STAGE_SHA256:
+        problems.append("%s(post-checkout-stage-run-not-exact)" % label)
     for needle in POST_CHECKOUT_TRUSTED_PROVENANCE:
         if needle not in run:
             problems.append(
@@ -32758,6 +32855,32 @@ def validate_post_checkout_action_trust(step, label):
         problems.append(
             "%s(post-checkout-trusted-fallback-order)" % label
         )
+    return problems
+
+
+def validate_post_checkout_stage(doc, label):
+    # Issue #831 review round 2 B1: validate the structural pin and the
+    # pre-CLI position together, so the pristine step, the three round-1
+    # drifts, and the extra-fetch, comment-decoy, gating, continue-on-error,
+    # and moved-step self-tests all flow through the same check.
+    problems = []
+    steps = action_steps(doc)
+    hits = [
+        (index, step)
+        for index, step in enumerate(steps)
+        if isinstance(step, dict) and step.get("name") == POST_CHECKOUT_STAGE_NAME
+    ]
+    if len(hits) != 1:
+        return ["%s(post-checkout-stage-step-not-unique)" % label]
+    index, step = hits[0]
+    problems.extend(validate_post_checkout_action_trust(step, label))
+    cli = [
+        cli_index
+        for cli_index, cli_step in enumerate(steps)
+        if isinstance(cli_step, dict) and cli_step.get("name") == CLI_STEP_NAME
+    ]
+    if len(cli) != 1 or index > cli[0]:
+        problems.append("%s(post-checkout-stage-not-before-cli)" % label)
     return problems
 
 
@@ -34097,8 +34220,7 @@ try:
                 step
                 for step in action_steps(action_doc)
                 if isinstance(step, dict)
-                and step.get("name")
-                == "Stage the maintained opencode config (small-model guard)"
+                and step.get("name") == POST_CHECKOUT_STAGE_NAME
             ]
             if len(action_config_steps) != 1:
                 problems.append(
@@ -34113,8 +34235,8 @@ try:
                     )
                 )
                 problems.extend(
-                    validate_post_checkout_action_trust(
-                        action_config_steps[0],
+                    validate_post_checkout_stage(
+                        action_doc,
                         action_path + ":post-checkout",
                     )
                 )
@@ -34128,7 +34250,7 @@ try:
                         if (
                             isinstance(mutated_step, dict)
                             and mutated_step.get("name")
-                            == "Stage the maintained opencode config (small-model guard)"
+                            == POST_CHECKOUT_STAGE_NAME
                         ):
                             mutated_step["run"] = mutated_step["run"].replace(
                                 marker_text, ""
@@ -34137,8 +34259,7 @@ try:
                         step
                         for step in action_steps(mutated)
                         if isinstance(step, dict)
-                        and step.get("name")
-                        == "Stage the maintained opencode config (small-model guard)"
+                        and step.get("name") == POST_CHECKOUT_STAGE_NAME
                     ]
                     if not validate_post_checkout_install(
                         mutated_config_steps[0].get("run")
@@ -34163,15 +34284,31 @@ try:
                         mutate_post_checkout_head_ref,
                         "self-test-post-checkout-trusted-ref-not-caught",
                     ),
+                    (
+                        mutate_post_checkout_extra_fetch,
+                        "self-test-post-checkout-extra-fetch-not-caught",
+                    ),
+                    (
+                        mutate_post_checkout_comment_decoy,
+                        "self-test-post-checkout-comment-decoy-not-caught",
+                    ),
+                    (
+                        mutate_post_checkout_stage_condition,
+                        "self-test-post-checkout-stage-condition-not-caught",
+                    ),
+                    (
+                        mutate_post_checkout_stage_continue,
+                        "self-test-post-checkout-stage-continue-not-caught",
+                    ),
+                    (
+                        mutate_post_checkout_stage_move_after_cli,
+                        "self-test-post-checkout-stage-moved-not-caught",
+                    ),
                 ):
                     mutated = copy.deepcopy(action_doc)
                     mutator(mutated)
-                    mutated_stage = find_named_step(
+                    if not validate_post_checkout_stage(
                         mutated,
-                        "Stage the maintained opencode config (small-model guard)",
-                    )
-                    if not validate_post_checkout_action_trust(
-                        mutated_stage,
                         "mutation",
                     ):
                         problems.append(
@@ -34336,10 +34473,10 @@ PY
 )
 case "$r31_out" in
   OK)
-    check "R31" "every comment-triggered agent lane grants issues: write, and the four PR-gated #713 lanes also grant pull-requests: write, so opencode github run can react to the trigger and post its session summary at exit (issues write alone still returned 403 on PR threads); effective permissions are resolved job-over-workflow from a strict duplicate-key-rejecting YAML parse, the model is proven against the 403 matrix (including the issues-write/pull-requests-read PR-thread evidence), and all four #713 lanes are mutation-self-tested back to issues: read and separately to pull-requests: read, as well as opencode.yml's pull-request-review-comment reaction path (issue #743); every comment-triggered agent step, including the non-staged-prompt lab/opencode.yml-modes/curator/auditor/ideate/recover arms and the Maintainer inline arm, must carry the exact OPENCODE_DISABLE_PROJECT_CONFIG project-config opt-out plus the exact OPENCODE_PERMISSION external_directory grant so a PR-head checkout can never inject project config or instructions while /tmp contract files and staged prompts stay reachable; a live 1.19.6 canary proved the v2 config/plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and a retry is a new process on the PR-head tree), so both staging steps install a trusted post-checkout guard from the maintained default-branch commit that no-ops on the trusted SHA and otherwise removes or neutralizes those modules and declarations, marks touched tracked paths skip-worktree, and fails closed, with its source, both installation surfaces, the composite staging step's default-branch trust input, FETCH_HEAD resolution, and trusted-before-fallback ordering pinned with mutation self-tests, and trusted-skip/untrusted/JSONC/symlink/clean/malformed/missing-node and mutation fixtures pinned and executed; the vendored composite runner also removes both directories before the CLI starts and before every retry, marks tracked paths skip-worktree so the session auto-commit cannot stage the deletion, refuses to follow a .opencode symlink, and fails loudly when the marking fails, with its unconditional pre-CLI position and its real body pinned and executed against tracked/untracked/symlinked/clean git fixtures (issue #831); the staged-prompt arms also require a same-job staging step earlier in the list, every lane is mutation-self-tested for a removed or weakened grant, a removed or re-enabled project config, and removed staging, the plugin guard is mutation-self-tested for removal, gating, an interpreter swap, a move after the CLI step, a working-directory override, an inserted line, and every load-bearing marker, its whole body and both per-attempt sanitizer copies (composite and Maintainer inline) are pinned by normalized SHA-256 and statically pinned as the first statement of every attempt, and a failed 'git ls-files' fixture proves the enumeration failure aborts loudly without removing the plugin directories (issue #831 review F5/F7/F8), and the shipped grant value is executed through the real opencode debug config loader with an ask-default control (issue #831, issue #743 follow-on)" "ok"
+    check "R31" "every comment-triggered agent lane grants issues: write, and the four PR-gated #713 lanes also grant pull-requests: write, so opencode github run can react to the trigger and post its session summary at exit (issues write alone still returned 403 on PR threads); effective permissions are resolved job-over-workflow from a strict duplicate-key-rejecting YAML parse, the model is proven against the 403 matrix (including the issues-write/pull-requests-read PR-thread evidence), and all four #713 lanes are mutation-self-tested back to issues: read and separately to pull-requests: read, as well as opencode.yml's pull-request-review-comment reaction path (issue #743); every comment-triggered agent step, including the non-staged-prompt lab/opencode.yml-modes/curator/auditor/ideate/recover arms and the Maintainer inline arm, must carry the exact OPENCODE_DISABLE_PROJECT_CONFIG project-config opt-out plus the exact OPENCODE_PERMISSION external_directory grant so a PR-head checkout can never inject project config or instructions while /tmp contract files and staged prompts stay reachable; a live 1.19.6 canary proved the v2 config/plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and a retry is a new process on the PR-head tree), so both staging steps install a trusted post-checkout guard from the maintained default-branch commit that no-ops on the trusted SHA and otherwise removes or neutralizes those modules and declarations, marks touched tracked paths skip-worktree, and fails closed, with its source, both installation surfaces, the composite staging step pinned structurally by its exact key set, id, shell, env map, and normalized whole-body SHA-256 (default-branch trust input, FETCH_HEAD provenance, and trusted-before-fallback ordering included) with extra-fetch, comment-decoy, if-false, continue-on-error, move-after-CLI, and the three round-1 drift mutation self-tests, and trusted-skip/untrusted/JSONC/symlink/clean/malformed/missing-node and mutation fixtures pinned and executed; the vendored composite runner also removes both directories before the CLI starts and before every retry, marks tracked paths skip-worktree so the session auto-commit cannot stage the deletion, refuses to follow a .opencode symlink, and fails loudly when the marking fails, with its unconditional pre-CLI position and its real body pinned and executed against tracked/untracked/symlinked/clean git fixtures (issue #831); the staged-prompt arms also require a same-job staging step earlier in the list, every lane is mutation-self-tested for a removed or weakened grant, a removed or re-enabled project config, and removed staging, the plugin guard is mutation-self-tested for removal, gating, an interpreter swap, a move after the CLI step, a working-directory override, an inserted line, and every load-bearing marker, its whole body and both per-attempt sanitizer copies (composite and Maintainer inline) are pinned by normalized SHA-256 and statically pinned as the first statement of every attempt, and a failed 'git ls-files' fixture proves the enumeration failure aborts loudly without removing the plugin directories (issue #831 review F5/F7/F8), and the shipped grant value is executed through the real opencode debug config loader with an ask-default control (issue #831, issue #743 follow-on)" "ok"
     ;;
   *)
-    check "R31" "agent bootstrap token scope or project-config reachability guard missing: ${r31_out} (issue #743: a read-only issues or pull-requests token kills every comment-triggered session with HTTP 403; issue #743 follow-on: an unattended session whose staged prompt sits outside the workspace stalls on an external_directory ask and is killed by the stall watchdog; issue #831: a PR-head checkout auto-loads project AGENTS.md/opencode.json under the opt-out unless it is set on every agent arm, and a live 1.19.6 canary proved the v2 plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and every retry is a new process on the PR-head tree), so both staging steps must install the trusted post-checkout guard from the maintained default-branch commit (the composite step's TRUSTED_REF default-branch input, FETCH_HEAD provenance, and trusted-before-fallback order are pinned with mutation self-tests), the vendored runner must remove the plugin directories before the CLI starts without leaving a deletion the session auto-commit can stage, and both retry loops must re-run the same sanitizer before every attempt with a fail-closed enumeration; the pre-fix review/test/eval/per-OS/Maintainer/lab/opencode.yml/curator/auditor/ideate/recover pins are the regression)" "bad"
+    check "R31" "agent bootstrap token scope or project-config reachability guard missing: ${r31_out} (issue #743: a read-only issues or pull-requests token kills every comment-triggered session with HTTP 403; issue #743 follow-on: an unattended session whose staged prompt sits outside the workspace stalls on an external_directory ask and is killed by the stall watchdog; issue #831: a PR-head checkout auto-loads project AGENTS.md/opencode.json under the opt-out unless it is set on every agent arm, and a live 1.19.6 canary proved the v2 plugin layer scans after the CLI's mid-run PR-head checkout and ignores the opt-out for project plugin modules and config plugin declarations (the global home scan is unconditional and every retry is a new process on the PR-head tree), so both staging steps must install the trusted post-checkout guard from the maintained default-branch commit (the composite step is pinned structurally by exact key set, id, shell, env map, and normalized whole-body SHA-256, its default-branch trust input, FETCH_HEAD provenance, and trusted-before-fallback ordering included, with extra-fetch, comment-decoy, if-false, continue-on-error, move-after-CLI, and the three drift mutation self-tests), the vendored runner must remove the plugin directories before the CLI starts without leaving a deletion the session auto-commit can stage, and both retry loops must re-run the same sanitizer before every attempt with a fail-closed enumeration; the pre-fix review/test/eval/per-OS/Maintainer/lab/opencode.yml/curator/auditor/ideate/recover pins are the regression)" "bad"
     ;;
 esac
 
@@ -46280,7 +46417,7 @@ if [ "$fail" -gt 0 ]; then
 ${summary}
 ${report}
 
-A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/evaluator/tester/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, the trusted post-checkout guard baked from the maintained default-branch commit with the composite step's trust input, FETCH_HEAD provenance, and trusted-before-fallback ordering pinned, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856), or R40 owner-PAT privileged launcher (every owner-PAT step across all twelve workflows pins the OS-specific bash -p launcher, no in-step child bash drops -p, the per-workflow counts and 77-step total are pinned, and a functional fixture proves the launcher and a bash -p child are immune to BASH_FUNC_git/jq/python3 plus a SHELLOPTS/PS4 payload while plain-bash controls are hijacked, issue #742)). Investigate before merging any workflow change.
+A lab CI invariant was violated in the audited workflow set rooted at ${WF} (silent-stall S1/S2/L1/L2, R6 free-tier model pins, R7 review-restore ownership, R8 vendored hardened runner, R9 schedule/dispatch retry parity, R10 dispatch-input indirection, R11 post-agent PAT gates, R12 actor-write gate, R13 bot-created triage parity, R14 heterogeneous-group queue preservation, R15 model fallback ladder plus transient free-tier, 429/5xx, and provider-stall bounded retries, R16 shallow-workspace PAT merge guard, R17 per-OS findings-report contract, R18 Windows MSYS argv-conversion guard, R19 review-comment publication evidence, R20 paginated comment reads, R21 PAT merge approval binding, R22 tester verdict publication, R23 maintainer memory publish concurrency, R24 per-OS cap headroom and partial-report salvage, R25 lab/fix/review/evaluator/tester/curator agent cap headroom, R26 create-issue dedupe, R27 stray-PR cleanup boundary, R28 phase thread binding and build-push attribution, R29 trailer-strip thread binding, R30 evaluator verdict publication, decision provenance, and PAT merge gate binding, R31 agent bootstrap token scope plus staged-prompt reachability (issues write on every comment lane, pull-requests write on the PR-gated lanes, the exact OPENCODE_PERMISSION external_directory grant with a same-job staging step on every staged-prompt agent, Maintainer arm included, the trusted post-checkout guard baked from the maintained default-branch commit with the composite step pinned structurally by exact key set, id, shell, env map, and normalized whole-body SHA-256 including its trust input, FETCH_HEAD provenance, and trusted-before-fallback ordering, and the vendored runner's pre-CLI .opencode/plugin(s) removal with skip-worktree marking so the plugin-loader channels the 1.19.5 opt-out does not gate (global home scan, loader drift, retry after the mid-run PR-head checkout) cannot reopen), R32 open-PR guarding on the fix and review arms (a non-OPEN trigger runs no agent step and posts no comment, with the per-OS forwarders routing dead targets to the Maintainer), or R33 run-scalar size budget (every run scalar at most 20,000 UTF-8 bytes and the two incident steps present exactly once, so a scalar that is one expression edit away from GitHub's 21,000-character rejection can never land again), or R34 quota-wall recovery and cross-arm heartbeat (the inline runner's wall marker, the wall-aware intake stand-down keyed to the triggering run's check-run annotations, the bounded one-attempt fresh-run dispatch, the fixed quota-recovery concurrency group, the empty-decision handoff that keeps the byte-pinned verify green, the cap escalation and red exit, the #775 token-free intake and recovery notes with the periodic-arm bodies pinned by R9, and the recover arm's 90-minute stale-session heartbeat with its bot-only cooldown ledger recorded before the dispatch and fail-closed reads, all pinned and executed against mock gh/sleep fixtures with mutation self-tests), or R34 per-OS tester commit-scope sanitization (every arm captures the pre-agent baseline, strips leaked owner co-author trailers, enforces the test-lane scope after the agent, pins the post-agent PEROS_PREFLIGHT=0 against an inherited value, pins the four Git pathspec environment overrides to 0 and unsets them in the guard body so an agent-exported value cannot turn :(literal) into a literal filename, pins the literal lookup against Windows argv conversion and macOS argument precomposition, refuses non-canonical raw-tree paths unconditionally and folds ASCII case plus fails closed on any non-ASCII path in the protected classifiers in both the post-agent judge and the durable preflight, and pins the uppercase proxy/TLS spellings empty on every post-agent trust-boundary step env map while unsetting the lowercase spellings in its body, so a tester auto-commit can never ship a protected-path or out-of-lane edit, a crafted merge cannot be exempted by the pathspec environment or a test-lane-looking malformed path, and an agent-exported proxy can never serve a decoy branch or leak the owner PAT; the real extracted bodies pass a sandbox matrix with mutation controls and a decoy-proxy fixture)), R35 owner-PAT pager pin (every step that references the owner PAT, and every step that pins GIT_PAGER, also pins GH_PAGER/PAGER to /bin/cat and GH_FORCE_TTY empty, so an agent-exported pager from $GITHUB_ENV can never run with the owner PAT or forge the force-lab API file list, with owner-PAT, lane-guard, and per-OS strip mutation controls), or R36 owner-PAT isolation in the remaining utility workflows (every owner-PAT step in auditor, curator, ideate, lab, opencode-pr-trigger, and opencode-recover carries the full sanitized env map, a privileged bash -p launcher, and the builtins-only function-clearing preamble, with mutation and functional fixtures proving the launcher is immune to BASH_FUNC_git plus a SHELLOPTS/PS4 payload, issue #742)), or R37 universal lab-health board selector (one title-first shared helper resolves the universal Lab Health & Audit Logs board ahead of the oldest labeled fallback at all six call sites, a second open non-PR issue carrying lab-health is a loud helper warning and a live audit failure, the post-agent board and self-heal reads are anchored to the freshly fetched default-branch commit through the contents API, and the helper, its call sites, its trusted reads, and its title-first/PR-guard/sort/branch-SHA mutants are pinned by mock-gh fixtures, issue #848), or R38 decision-forward delivery fail-closed (the Auditor and Curator forward steps guard and annotate every post, accept only numeric targets and known actions so an option-like target or an unknown, missing, or non-string action fails closed instead of reaching gh as a flag or a no-op, process the decision without a pipeline subshell, fail the step on any lost post or failed board lookup, keep only an absent decision file or empty action array a clean no-op, and are pinned structurally with per-branch failed=1/exit removal, bare-cat, bare-jq, subshell, unwrapped-post, and swallowed-post mutants plus both real extracted bodies executed under the production shell flags against a mock gh across option-like, zero, success, 401, absent, empty-array, empty-file, malformed-item, unknown-action, board-fetch/helper/empty/none/selector, trusted-empty, first-fail, mixed, and exact-target fixtures, issue #857), or R39 held-run approval fail-closed (the shared approve helper merges query stderr, checks each query rc, percent-escapes annotation text, warns and returns nonzero instead of printing a false empty sweep, stops the head poll after one failed query and hands off to the repo-wide sweep, runs an owner-PAT auth preflight, logs approve API errors, notifies through the bot token on failure, and the Maintainer trigger batch prints both the trigger and sweep errors before a single raise when any /oc comment post fails, with structural mutation controls and mock-gh fixtures across empty, 401, empty-stderr failure, percent-bearing failure, approve failure/success, head-empty, head-401, head-silent-failure, PR-view-401, PR-view-silent-failure, PR-gone, and preflight failure, issue #856), or R40 owner-PAT privileged launcher (every owner-PAT step across all twelve workflows pins the OS-specific bash -p launcher, no in-step child bash drops -p, the per-workflow counts and 77-step total are pinned, and a functional fixture proves the launcher and a bash -p child are immune to BASH_FUNC_git/jq/python3 plus a SHELLOPTS/PS4 payload while plain-bash controls are hijacked, issue #742)). Investigate before merging any workflow change.
 
 - the Auditor"
   if [ -n "$HEALTH_ISSUE" ] && [ -n "${GITHUB_TOKEN:-}" ]; then

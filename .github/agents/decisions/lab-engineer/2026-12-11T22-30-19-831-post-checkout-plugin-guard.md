@@ -102,3 +102,50 @@ pre-checked-out PR tree, the global-home scan, loader drift, and retries.
   loaded.
 - N2 (per-OS smoke test) and N3 (post-merge canary) remain post-merge
   verification, as recorded in the follow-ups above.
+
+## Review round 2 response (2026-12-12)
+
+- **B1 follow-up fixed:** the round-1 pin was marker-only, so one
+  expression-free second fetch between the pinned fetch and the
+  `FETCH_HEAD` resolution baked the guard from the PR head while the audit
+  stayed 41/0. The composite config staging step is now pinned structurally
+  by `validate_post_checkout_stage`: the exact key set
+  `{name, id, env, run, shell}`, the `opencode_config` id, the bash shell,
+  the exact default-branch `TRUSTED_REF` env map, the normalized
+  whole-body SHA-256 (comments and blank lines dropped), and the step
+  position ahead of `Run opencode`. The round-1 provenance needles and
+  trusted-before-fallback order check remain as named defense in depth.
+- **Mutation evidence:** the reviewer's five drifts now each fail R31 by
+  name, and all five run as in-suite self-tests:
+  - the extra fetch insertion (previously 41/0) fails
+    `post-checkout-stage-run-not-exact`;
+  - the comment decoy (live `git rev-parse HEAD` plus the pinned line in a
+    shell comment) fails `post-checkout-stage-run-not-exact`;
+  - `if: false` and `continue-on-error: true` fail
+    `post-checkout-stage-keys-not-exact`;
+  - a move after the CLI step fails `post-checkout-stage-not-before-cli`.
+  The three round-1 drift mutators still fail their named tokens
+  (`post-checkout-trusted-provenance`,
+  `post-checkout-trusted-fallback-order`,
+  `post-checkout-trusted-ref-not-default-branch`), now with the structural
+  token as well.
+- **Delegation ledger for this round:**
+  - explore subagent (staging-step pin-site sweep): confirmed the R31 block
+    is the only structural pin of this composite step, R15's substring
+    check does not conflict, the parsed step surface and index order match
+    the expected values, `normalized_sha` and the new constants are
+    defined once, and the Maintainer staging step stays covered by R26 and
+    `EXPECTED_MAINTAINER_STAGE_SHA256`.
+  - general subagent (mutation-catch verification): independently applied
+    the reviewer's five drifts plus the move-after-CLI mutation in a
+    detached worktree; every mutation failed R31 by the expected token,
+    the unmutated tree stayed 41/0, and the textual extra-fetch full audit
+    failed only R31.
+  - Primary verified itself: full audit runs (41 passed, 0 failed before
+    and after the report-text update), the extracted R31 block against all
+    eight drifts, the textual extra-fetch end-to-end run, `bash -n`,
+    `python3 -m py_compile` of the R31 block, and the final diff.
+- **Skills:** no lab-registry skill fits this audit pin change
+  (`customize-opencode` covers opencode configuration only); none loaded.
+- N4 (composite fallback breadth) is the documented bootstrap path, not a
+  finding; N2 and N3 remain post-merge verification.
