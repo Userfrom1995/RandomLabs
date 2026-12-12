@@ -137,7 +137,8 @@
   ad-hoc signed, passes <code>codesign --verify --deep --strict</code>, and is
   not notarized. The rc.2 dmg and tarball embed the desktop guide as
   <code>README-desktop.md</code> from the rc.2 tag; that published copy is
-  immutable, so the corrected text ships in the next candidate.</p>
+  immutable, and the corrected text lives in the current repository copy of
+  the guide.</p>
   <ul>
     <li>Linux: <code>maze-chase-terminal_0.1.0_amd64.deb</code>,
     <code>maze-chase-terminal-0.1.0-1.x86_64.rpm</code>,
@@ -202,8 +203,10 @@ bash maze-chase/packaging/release/check-tag.sh "$GITHUB_REF_NAME" --allow-branch
     checksum.</li>
     <li>Publish the artifacts and notes through the release workflow, as a
     prerelease for a candidate tag.</li>
-    <li>Before a stable tag, re-run every per-OS install, upgrade, and uninstall
-    row and re-sign the compatibility matrix.</li>
+    <li>The stable cut never happened: the project closed on 2026-12-11 with
+    <code>maze-chase-v0.1.0-rc.2</code> as the latest release. A stable tag
+    would have required re-running every per-OS install, upgrade, and uninstall
+    row and re-signing the compatibility matrix.</li>
   </ol>
   <p>The complete checklist, commands, and known constraints are in the
   <a href="docs/release.html">release guide</a>. Upgrade and uninstall
