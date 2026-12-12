@@ -580,10 +580,19 @@ jobs:
           # the re-fetch strips CR, so a CRLF-bearing body would otherwise
           # compare unequal against the local literal and false-red the gate.
           body="${body//$'\r'/}"
-          # Issue #849: a summary that looks like a trigger or an eval marker would
-          # be consumed as a verdict by the gate; reject it before publishing.
-          if printf '%s\n' "$body" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then
-            echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."
+          # Issue #849/#900: screen only the shapes the real consumers read. A
+          # command trigger is a raw line-start or whitespace-prefixed /oc or
+          # /opencode token (a backtick is not whitespace, so an inline quoted
+          # marker in mid-body prose is inert), and the merge gate reads its
+          # markers only from the first line, optionally wrapped in backticks.
+          if printf '%s\n' "$body" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
+            echo "::error::Refusing to publish a Quality Council result that would be consumed as a trigger (issue #849)."
+            exit 1
+          fi
+          first_line=$(printf '%s\n' "$body" | head -n 1)
+          marker_line=$(printf '%s\n' "$first_line" | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')
+          if printf '%s\n' "$marker_line" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then
+            echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict (issue #849)."
             exit 1
           fi
 

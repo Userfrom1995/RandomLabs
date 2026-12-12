@@ -86,19 +86,24 @@ else
   fi
 fi
 
-# Issue #798 review round 16: the command workflows match triggers anywhere
-# in the raw comment body (opencode.yml consumes the bare token with
-# `contains(body, ' /oc')` and `startsWith(body, '/oc')`), so screening only
-# the first non-blank line let a trigger on any later line be consumed as an
-# owner-authored command; a salvaged report also prepends a provenance banner,
-# which moves the report's own first line down. Scan the whole body instead.
-# Backticks are stripped first so a backticked trigger still counts when the
-# raw text carries the whitespace the workflow predicates match; a trigger
-# followed by punctuation (for example `/oc:` or `/opencode/foo`) is still a
-# command word and must be refused, while a trigger glued to a preceding word
-# (for example `trigger:/oc`) is not preceded by whitespace and still posts.
-if printf '%s\n' "$expected_body" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then
-  echo "::error::publish-agent-report.sh: report '$report' contains the command trigger or merge-gate marker; refusing to publish a report that could be consumed as a verdict (issue #713)."
+# Issue #849/#900: screen only the shapes the real consumers read. A command
+# trigger is a raw line-start or whitespace-prefixed /oc or /opencode token
+# (opencode.yml consumes the bare token with `contains(body, ' /oc')` and
+# `startsWith(body, '/oc')`; a backtick is not whitespace, so a trigger
+# followed by punctuation such as `/oc:` or `/opencode/foo` still matches,
+# while an inline quoted marker in mid-body prose is inert). The merge gate
+# reads its markers only from the first line, optionally wrapped in backticks
+# (maintainer.yml tester and eval predicates), so normalize just that line.
+# The old whole-body backtick-stripping scan refused legitimate signed reports
+# that quoted a marker (issue #900).
+if printf '%s\n' "$expected_body" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
+  echo "::error::publish-agent-report.sh: report '$report' contains a command trigger; refusing to publish a report that could be consumed as a trigger (issues #713, #849, #900)."
+  exit 1
+fi
+first_line=$(printf '%s\n' "$expected_body" | head -n 1)
+marker_line=$(printf '%s\n' "$first_line" | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')
+if printf '%s\n' "$marker_line" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then
+  echo "::error::publish-agent-report.sh: report '$report' opens with the merge-gate marker; refusing to publish a report that could be consumed as a verdict (issues #713, #849, #900)."
   exit 1
 fi
 

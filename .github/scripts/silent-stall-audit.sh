@@ -8081,17 +8081,24 @@ else
   grep -qF 'gh api --hostname github.com "repos/${repo}/issues/${target}/comments"' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-post-host-pin)"
   grep -qF 'gh api --hostname github.com "repos/${repo}/issues/comments/${comment_id}"' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-fetch-host-pin)"
   grep -qF 'Verified owner-authored' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-verified-terminal-marker)"
-  # Issue #798 review round 16: the command workflows match triggers anywhere
-  # in the raw comment body, so the findings poster must scan the whole report
-  # (backticks stripped) and refuse any line-start or space-prefixed trigger or
-  # the merge-gate marker. Review round 17 B2: the trigger word itself is the
-  # token, so suffix punctuation (for example /oc: or /opencode/foo) must also
-  # match; no trailing boundary may reopen the bypass. The old first-line-only
-  # guard must be gone.
-  grep -qF '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-whole-body-trigger-or-marker-ban)"
+  # Issue #849/#900: screen only the shapes the real consumers read. The
+  # command workflows consume a raw line-start or whitespace-prefixed /oc or
+  # /opencode token (a backtick is not whitespace, so an inline quoted mention
+  # in mid-body prose is inert), and the merge gate reads its markers only
+  # from the first line, optionally wrapped in backticks. The old whole-body
+  # backtick-stripping scan and its combined refusal message must be gone.
+  # Review round 17 B2: the trigger word itself is the token, so suffix
+  # punctuation (for example /oc: or /opencode/foo) must still match; no
+  # trailing boundary may reopen the bypass.
+  grep -qF "printf '%s\\n' \"\$expected_body\" | grep -E '(^|[[:space:]])/(oc|opencode)'" "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-raw-trigger-screen)"
   grep -qF '(^|[[:space:]])/(oc|opencode)([[:space:]]|$)' "$R17_SCRIPT" && r17_bad="${r17_bad} script(trailing-boundary-trigger-ban)"
-  grep -qF 'expected_body" | tr -d' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-backtick-normalization)"
-  grep -qF 'contains the command trigger or merge-gate marker' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-whole-body-refusal-message)"
+  grep -qF '(^|[[:space:]])eval-verdict:' "$R17_SCRIPT" && r17_bad="${r17_bad} script(whole-body-marker-ban)"
+  grep -qF 'expected_body" | tr -d' "$R17_SCRIPT" && r17_bad="${r17_bad} script(backtick-stripping-screen)"
+  grep -qF 'contains a command trigger; refusing' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-trigger-refusal-message)"
+  grep -qF 'first_line=$(printf' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-first-line-extraction)"
+  grep -qF 'marker_line=$(printf' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-first-line-normalization)"
+  grep -qF '^(eval-verdict:|/oc approve-test)' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-first-line-marker-screen)"
+  grep -qF 'opens with the merge-gate marker; refusing' "$R17_SCRIPT" || r17_bad="${r17_bad} script(no-marker-refusal-message)"
   grep -qF 'first_line=$(awk' "$R17_SCRIPT" && r17_bad="${r17_bad} script(first-line-only-trigger-guard)"
   # Issue #713 round 18: the findings report is bound to this run's nonce so
   # a stale or blind replacement is refused before the owner-PAT post.
@@ -8311,6 +8318,19 @@ R17_MOCK
       r17_trigger_glued="$r17_tmp/trigger-glued.md"
       printf 'Finding one: see trigger:/oc test in the log.\n\n- the Linux Tester\n' > "$r17_trigger_glued"
       r17_case trigger-glued 0 linux "$r17_trigger_glued" "posted_capture=$r17_tmp/trigger-glued-posted.md"
+      # Issue #900: an inline backticked marker in mid-body prose is inert (a
+      # backtick is not whitespace and the marker readers only read line 1),
+      # so a signed report quoting the observed sentence must publish. The
+      # first-line marker families stay refused in raw and backticked form.
+      r17_inline_marker="$r17_tmp/inline-backticked-marker.md"
+      printf '%s\n' 'Finding one.' '' "The Tester's \`/oc approve-test\` marker is present at 2026-12-11T23:06:26Z, with no fix commit after either." '' '- the Linux Tester' > "$r17_inline_marker"
+      r17_case inline-backticked-marker 0 linux "$r17_inline_marker"
+      r17_marker_raw="$r17_tmp/marker-first-line-raw.md"
+      printf '/oc approve-test\n\nFinding one.\n\n- the Linux Tester\n' > "$r17_marker_raw"
+      r17_marker_backticked="$r17_tmp/marker-first-line-backticked.md"
+      printf '`/oc approve-test`\n\nFinding one.\n\n- the Linux Tester\n' > "$r17_marker_backticked"
+      r17_case marker-first-line-raw 1 linux "$r17_marker_raw" "posted_capture=$r17_tmp/marker-first-line-raw-posted.md"
+      r17_case marker-first-line-backticked 1 linux "$r17_marker_backticked" "posted_capture=$r17_tmp/marker-first-line-backticked-posted.md"
       # Prove the refusals happen BEFORE gh runs: a captured body would mean
       # the trigger-bearing report was posted and could be consumed as an
       # owner-authored command or val approval marker.
@@ -8322,7 +8342,9 @@ R17_MOCK
         "$r17_tmp/trigger-opencode-mid-posted.md" \
         "$r17_tmp/trigger-suffix-colon-posted.md" \
         "$r17_tmp/trigger-suffix-slash-posted.md" \
-        "$r17_tmp/trigger-suffix-comma-posted.md"; do
+        "$r17_tmp/trigger-suffix-comma-posted.md" \
+        "$r17_tmp/marker-first-line-raw-posted.md" \
+        "$r17_tmp/marker-first-line-backticked-posted.md"; do
         if [ -e "$r17_refused_posted" ]; then
           r17_bad="${r17_bad} script(functional-$(basename "$r17_refused_posted")-reached-gh)"
         fi
@@ -10187,7 +10209,7 @@ for r17_prompt in tester-linux.md tester-macos.md tester-windows.md; do
   grep -qF 'Findings Report Contract' "$r17_path" || r17_bad="${r17_bad} ${r17_prompt}(no-contract-marker)"
 done
 if [ -z "$r17_bad" ]; then
-  check "R17" "all three per-OS arms stage their system prompt and actor gate from this run's workflow commit into RUNNER_TEMP and unconditionally restore the vendored runner and findings poster from that commit (pinned staging, gate, and restore bodies; staged reference; prompt SHA-256; project-config opt-out; exact gate wiring; the PR-head prompt, gate, runner, and poster are never executed; the strip and scope sanitizers read the reviewed helpers through the GitHub contents API, never a post-agent git show that would trust an agent-exported GIT_DIR or GIT_OBJECT_DIRECTORY plus a fake loose object named GITHUB_SHA, with the fresh private GH_CONFIG_DIR prelude, the GH_HOST pin, and the lowercase-proxy unset pinned, and revert/prelude/gh-host mutation self-tests keeping the API read and prelude load-bearing; issue #798 review B8)), the macOS trusted-tool copy walks the whole non-system dependency graph and retargets every trusted copy's dependency references into the trusted directory (re-signing the modified Mach-O images, with a mutation self-test proving the recursion check load-bearing), clear, require, post, and verify the signed /tmp/random-lab-findings.md report (owner-authored, re-fetched by id) before the decision forward, and the tester prompts carry the contract; the findings poster also refuses a trigger or eval marker in any line position, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the trusted-path capture is pinned bash-3.2-safe (the whole run body is case-free: the path and mode filters plus the macOS dependency walk use if tests, with backslash-newline normalization, no terminator-bounded early exit, and mutation self-tests proving the whole-run ban, the Windows and macOS arms, and the portability check load-bearing) so macOS /bin/bash 3.2.57 can parse the capture step before the agent runs; every per-OS verify and forward reads the decision file on stdin (never as a jq path argument, which MSYS_NO_PATHCONV=1 makes unopenable for a native Windows jq) and strips CR from the decoded nonce (and the forward's action), with the path-argument shape banned and functional CRLF and MSYS path-conversion fixtures executing the shipped read plus raw controls that must fail, so neither a native-Windows jq text-mode CR nor the issue #612 path-conversion opt-out can reject a valid handoff after the findings post, and the nonce fixtures are hermetic: the fixture decision file lives in the sandbox, the extracted shipped reads are path-substituted, and a sandbox-only helper abort probe (with a load-bearing mutation self-test) plus a fail-closed read-only live-path endpoint snapshot (bytes, inode, size, mtime; an unreadable live path fails the rule, with a sandbox unreadable fixture proving that path load-bearing) detects any persistent change to /tmp/random-lab-decision.json between the endpoint samples (issues #608, #713, #763, #791, #843)" "ok"
+  check "R17" "all three per-OS arms stage their system prompt and actor gate from this run's workflow commit into RUNNER_TEMP and unconditionally restore the vendored runner and findings poster from that commit (pinned staging, gate, and restore bodies; staged reference; prompt SHA-256; project-config opt-out; exact gate wiring; the PR-head prompt, gate, runner, and poster are never executed; the strip and scope sanitizers read the reviewed helpers through the GitHub contents API, never a post-agent git show that would trust an agent-exported GIT_DIR or GIT_OBJECT_DIRECTORY plus a fake loose object named GITHUB_SHA, with the fresh private GH_CONFIG_DIR prelude, the GH_HOST pin, and the lowercase-proxy unset pinned, and revert/prelude/gh-host mutation self-tests keeping the API read and prelude load-bearing; issue #798 review B8)), the macOS trusted-tool copy walks the whole non-system dependency graph and retargets every trusted copy's dependency references into the trusted directory (re-signing the modified Mach-O images, with a mutation self-test proving the recursion check load-bearing), clear, require, post, and verify the signed /tmp/random-lab-findings.md report (owner-authored, re-fetched by id) before the decision forward, and the tester prompts carry the contract; the findings poster also refuses a raw line-start or whitespace-prefixed trigger in any line position (plain, trailing-space, and suffix-punctuation forms included) and refuses the eval merge marker or the tester marker only on the optionally backticked first line, while an inline quoted marker in mid-body prose publishes (issues #713 round 19, #798 round 17, #849, #900; behaviorally proven), and the trusted-path capture is pinned bash-3.2-safe (the whole run body is case-free: the path and mode filters plus the macOS dependency walk use if tests, with backslash-newline normalization, no terminator-bounded early exit, and mutation self-tests proving the whole-run ban, the Windows and macOS arms, and the portability check load-bearing) so macOS /bin/bash 3.2.57 can parse the capture step before the agent runs; every per-OS verify and forward reads the decision file on stdin (never as a jq path argument, which MSYS_NO_PATHCONV=1 makes unopenable for a native Windows jq) and strips CR from the decoded nonce (and the forward's action), with the path-argument shape banned and functional CRLF and MSYS path-conversion fixtures executing the shipped read plus raw controls that must fail, so neither a native-Windows jq text-mode CR nor the issue #612 path-conversion opt-out can reject a valid handoff after the findings post, and the nonce fixtures are hermetic: the fixture decision file lives in the sandbox, the extracted shipped reads are path-substituted, and a sandbox-only helper abort probe (with a load-bearing mutation self-test) plus a fail-closed read-only live-path endpoint snapshot (bytes, inode, size, mtime; an unreadable live path fails the rule, with a sandbox unreadable fixture proving that path load-bearing) detects any persistent change to /tmp/random-lab-decision.json between the endpoint samples (issues #608, #713, #763, #791, #843)" "ok"
 else
   check "R17" "per-OS findings-report contract missing:${r17_bad} (issues #608, #791: a PR-creating arm run drops the report and only the run log has it, and an MSYS-opt-out jq path argument or a CR-bearing value rejects a valid decision nonce; issue #843: the CR and MSYS fixtures must never write the live decision contract, so a killed audit cannot leave fixture bytes behind)" "bad"
 fi
@@ -10946,17 +10968,24 @@ else
   # or blind replacement is refused before the owner-PAT post.
   grep -qF 'run-nonce:' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-report-nonce-contract)"
   grep -qF 'expected_nonce="${LAB_RUN_NONCE:-}"' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-report-nonce-binding)"
-  # Issue #798 review round 16: the command workflows match triggers anywhere
-  # in the raw body, so the publisher must scan the whole report (backticks
-  # stripped) and refuse any line-start or space-prefixed trigger or the
-  # merge-gate marker. Review round 17 B2: the trigger word itself is the
-  # token, so suffix punctuation (for example /oc: or /opencode/foo) must also
-  # match; no trailing boundary may reopen the bypass. The old first-line-only
-  # guard must be gone.
-  grep -qF '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-whole-body-trigger-or-marker-ban)"
+  # Issue #849/#900: screen only the shapes the real consumers read. The
+  # command workflows consume a raw line-start or whitespace-prefixed /oc or
+  # /opencode token (a backtick is not whitespace, so an inline quoted mention
+  # in mid-body prose is inert), and the merge gate reads its markers only
+  # from the first line, optionally wrapped in backticks. The old whole-body
+  # backtick-stripping scan and its combined refusal message must be gone.
+  # Review round 17 B2: the trigger word itself is the token, so suffix
+  # punctuation (for example /oc: or /opencode/foo) must still match; no
+  # trailing boundary may reopen the bypass.
+  grep -qF "printf '%s\\n' \"\$expected_body\" | grep -E '(^|[[:space:]])/(oc|opencode)'" "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-raw-trigger-screen)"
   grep -qF '(^|[[:space:]])/(oc|opencode)([[:space:]]|$)' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(trailing-boundary-trigger-ban)"
-  grep -qF 'expected_body" | tr -d' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-backtick-normalization)"
-  grep -qF 'contains the command trigger or merge-gate marker' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-whole-body-refusal-message)"
+  grep -qF '(^|[[:space:]])eval-verdict:' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(whole-body-marker-ban)"
+  grep -qF 'expected_body" | tr -d' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(backtick-stripping-screen)"
+  grep -qF 'contains a command trigger; refusing' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-trigger-refusal-message)"
+  grep -qF 'first_line=$(printf' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-first-line-extraction)"
+  grep -qF 'marker_line=$(printf' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-first-line-normalization)"
+  grep -qF '^(eval-verdict:|/oc approve-test)' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-first-line-marker-screen)"
+  grep -qF 'opens with the merge-gate marker; refusing' "$R19_PUBLISHER" || r19_bad="${r19_bad} publisher(no-marker-refusal-message)"
   grep -qF 'first_line=$(awk' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(first-line-only-trigger-guard)"
   grep -qF 'GITHUB_ACTIONS' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(references-GITHUB_ACTIONS)"
   grep -qF 'MOCK_' "$R19_PUBLISHER" && r19_bad="${r19_bad} publisher(references-MOCK)"
@@ -10976,19 +11005,19 @@ else
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(trigger-leading-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(trigger-guard-did-not-refuse)"
     printf '/opencode eval\n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/opencode-report.md"
     r19g_out2=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/opencode-report.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(slash-opencode-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out2" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(slash-opencode-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out2" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(slash-opencode-guard-did-not-refuse)"
     printf '`/oc approve-test`\n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/backticked.md"
     r19g_out3=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/backticked.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(backticked-marker-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out3" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(backticked-marker-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out3" | grep -qF 'opens with the merge-gate marker' || r19_bad="${r19_bad} publisher(backticked-marker-guard-did-not-refuse)"
     # Issue #798 review round 16: every line is screened, so a mid-body
     # trigger and a trigger below a salvage banner must be refused before gh.
     printf 'Signed report body.\n\nDo not run /oc build here.\n\n- the Tester\n' > "$r19g_dir/trigger-mid.md"
@@ -10997,14 +11026,14 @@ else
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(mid-body-trigger-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out8" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(mid-body-trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out8" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(mid-body-trigger-guard-did-not-refuse)"
     printf '> Salvaged partial report.\n> Provenance banner prepended by the workflow.\n\n/opencode test\n\n- the Tester\n' > "$r19g_dir/trigger-banner.md"
     : > "$r19g_log"
     r19g_out9=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/trigger-banner.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(banner-trigger-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out9" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(banner-trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out9" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(banner-trigger-guard-did-not-refuse)"
     # Issue #798 review round 17 B2: suffix punctuation after the command word
     # does not make it inert (the command jobs match the bare token), so a
     # line-start /oc: and a space-prefixed /opencode/foo or /oc, must be
@@ -11015,21 +11044,21 @@ else
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(suffix-colon-trigger-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out10" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(suffix-colon-trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out10" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(suffix-colon-trigger-guard-did-not-refuse)"
     printf 'Signed report body.\n\nThe upstream trigger was /opencode/foo.\n\n- the Tester\n' > "$r19g_dir/trigger-suffix-slash.md"
     : > "$r19g_log"
     r19g_out11=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/trigger-suffix-slash.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(suffix-slash-trigger-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out11" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(suffix-slash-trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out11" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(suffix-slash-trigger-guard-did-not-refuse)"
     printf 'Signed report body.\n\nDo not run /oc, then continue.\n\n- the Tester\n' > "$r19g_dir/trigger-suffix-comma.md"
     : > "$r19g_log"
     r19g_out12=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/trigger-suffix-comma.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(suffix-comma-trigger-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out12" | grep -qF 'contains the command trigger' || r19_bad="${r19_bad} publisher(suffix-comma-trigger-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out12" | grep -qF 'contains a command trigger' || r19_bad="${r19_bad} publisher(suffix-comma-trigger-guard-did-not-refuse)"
     # Issue #713 review round 19: the owner-PAT report publishers must also
     # refuse the merge-gate marker, in plain, backticked, and trailing-space
     # forms, or a report could be consumed as an owner-authored eval approval.
@@ -11039,25 +11068,38 @@ else
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(eval-marker-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out5" | grep -qF 'contains the command trigger or merge-gate marker' || r19_bad="${r19_bad} publisher(eval-marker-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out5" | grep -qF 'opens with the merge-gate marker' || r19_bad="${r19_bad} publisher(eval-marker-guard-did-not-refuse)"
     printf '`eval-verdict: approve-eval`\n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/eval-marker-backticked.md"
     : > "$r19g_log"
     r19g_out6=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/eval-marker-backticked.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(backticked-eval-marker-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out6" | grep -qF 'contains the command trigger or merge-gate marker' || r19_bad="${r19_bad} publisher(backticked-eval-marker-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out6" | grep -qF 'opens with the merge-gate marker' || r19_bad="${r19_bad} publisher(backticked-eval-marker-guard-did-not-refuse)"
     printf 'eval-verdict: approve-eval   \n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/eval-marker-trailing.md"
     : > "$r19g_log"
     r19g_out7=$(PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/eval-marker-trailing.md" "- the Tester" 2>&1 || true)
     if [ -s "$r19g_log" ]; then
       r19_bad="${r19_bad} publisher(trailing-space-eval-marker-report-reached-gh)"
     fi
-    printf '%s\n' "$r19g_out7" | grep -qF 'contains the command trigger or merge-gate marker' || r19_bad="${r19_bad} publisher(trailing-space-eval-marker-guard-did-not-refuse)"
+    printf '%s\n' "$r19g_out7" | grep -qF 'opens with the merge-gate marker' || r19_bad="${r19_bad} publisher(trailing-space-eval-marker-guard-did-not-refuse)"
     printf '## Findings\n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/control.md"
     : > "$r19g_log"
     PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/control.md" "- the Tester" >/dev/null 2>&1 || true
     [ -s "$r19g_log" ] || r19_bad="${r19_bad} publisher(trigger-guard-rejects-clean-report)"
+    # Issue #900: a signed report that quotes a marker inline in backticks in
+    # mid-body prose must publish. The backtick is not whitespace, so the raw
+    # trigger screen does not match, and the marker readers only read line 1.
+    printf '%s\n' '## Findings' '' "The Tester's \`/oc approve-test\` marker is present at 2026-12-11T23:06:26Z, with no fix commit after either." '' '- the Tester' > "$r19g_dir/inline-backticked-marker.md"
+    : > "$r19g_log"
+    PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/inline-backticked-marker.md" "- the Tester" >/dev/null 2>&1 || true
+    [ -s "$r19g_log" ] || r19_bad="${r19_bad} publisher(inline-backticked-marker-report-refused)"
+    # Issue #900: an inline backticked eval marker in mid-body prose is inert
+    # because the merge gate reads the marker only from the first line.
+    printf '%s\n' '## Findings' '' 'The gate reads `eval-verdict: approve-eval` only from the first line.' '' '- the Tester' > "$r19g_dir/inline-marker-only.md"
+    : > "$r19g_log"
+    PATH="$r19g_dir/bin:/usr/bin:/bin" GITHUB_REPOSITORY="mockowner/mockrepo" GITHUB_REPOSITORY_OWNER="mockowner" GH_TOKEN="x" R19G_LOG="$r19g_log" bash "$R19_PUBLISHER" 716 "$r19g_dir/inline-marker-only.md" "- the Tester" >/dev/null 2>&1 || true
+    [ -s "$r19g_log" ] || r19_bad="${r19_bad} publisher(inline-eval-marker-report-refused)"
     # Issue #713 round 18: a wrong nonce must be refused before gh runs.
     printf '## Findings\nrun-nonce: wrongnonce\n\nSigned report body.\n\n- the Tester\n' > "$r19g_dir/wrong-nonce.md"
     : > "$r19g_log"
@@ -11894,7 +11936,7 @@ else
   r19_bad="${r19_bad} reviewer.md(missing)"
 fi
 if [ -z "$r19_bad" ]; then
-  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the report publisher step's owner-PAT GH_TOKEN mapping, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a report containing a command trigger or the eval merge marker in any line, including plain, backticked, trailing-space, and suffix-punctuation forms (issues #713 round 19, #798 round 17; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1); issue #860 extends the behavioral matrix with a bot-token state read: the verify block fails closed on a bot-token state read 401 and on an explicitly empty state without posting a retry or setting skip_forward, still takes the clean skip only on a positive CLOSED or MERGED state, and fails the owner-PAT preflight with no retry or forward when the credential is dead, and pins the fallback token spellings empty so an empty owner secret cannot fall back to an agent-exported GITHUB_TOKEN, with an empty-owner-plus-job-token fixture that must fail the preflight (issues #616, #637, #856, #860)" "ok"
+  check "R19" "review forwarding requires published decision-comment evidence: the shared script accepts only an owner-authored, post-trigger, reviewer-signed comment (exit 0/1/2), the verify step extracts it from this run's own workflow commit, discards unpublished verdicts before the retry and forward paths and runs the same bounded auto-retry regardless of the agent outcome (issue #637), fails closed on inconclusive verification, both forward steps are verify-success gated AND retry-gated (a posted auto-retry is never red-ed by the missing-decision forward; issue #743, duplicate #744), the retry marker is pinned immediately before the retry POST and asserted behaviorally (present exactly when the retry branch is taken) with mutation self-tests for marker and gate removal, the verify step is bound to its unique id: verify-review and its single run key, the retry POST line, enumeration URL, incident-scoped counter predicate including the head-commit-date scope_since assignment and --arg since, PR-number binding, missing-evidence fail-closed exit, step if: line, AGENT_GATE mapping, and owner-PAT GH_TOKEN, workflow-commit provenance probe/extraction and evidence invocation as exact whole lines with GITHUB_SHA-reassignment and HEAD-provenance bans, the absence of shell/continue-on-error/defaults overrides at step, job, and workflow level, the forward step's five exact trigger bodies, PAT token, and absent attribute overrides, the report publisher step's owner-PAT GH_TOKEN mapping, the review job's exact step sequence, and the absence of harness/env fingerprints and fail-fast bypasses (including quoted set +e) are pinned statically, the shared owner-PAT report publisher is pinned statically (pre/post sign-off, owner authorship, exact-body re-fetch, numeric target, LF-normalization tempfile, no sandbox fingerprints; issue #713), and refuses a raw line-start or whitespace-prefixed command trigger in any line position (plain, trailing-space, and suffix-punctuation forms included) and the eval merge marker or tester marker only on the optionally backticked first line, while an inline quoted marker in mid-body prose publishes (issues #713 round 19, #798 round 17, #849, #900; behaviorally proven), and the real extracted verify block is executed under the runner's bash -e default in a production-shaped env (GITHUB_ACTIONS/GITHUB_REPOSITORY set, ambient CI vars sanitized) with GITHUB_SHA pointing at the good evidence stub and a poisoned workspace tip against an endpoint-bound mock gh across the published, crash/unpublished, outcome-quadrant, rejected-POST, cap/denial/lookalike matrix with an argument-validating evidence stub and the retry cap pinned to exactly 3, plus head-bound fixtures proving pre-head retries restart at 1, mixed head counts only fresh retries, a fresh head that already burned its own three retries still trips the wall, and a failed head read or a swallowed error body fails closed through the payload-first jq -e helper (issue #803 round 1); issue #860 extends the behavioral matrix with a bot-token state read: the verify block fails closed on a bot-token state read 401 and on an explicitly empty state without posting a retry or setting skip_forward, still takes the clean skip only on a positive CLOSED or MERGED state, and fails the owner-PAT preflight with no retry or forward when the credential is dead, and pins the fallback token spellings empty so an empty owner secret cannot fall back to an agent-exported GITHUB_TOKEN, with an empty-owner-plus-job-token fixture that must fail the preflight (issues #616, #637, #856, #860)" "ok"
 else
   check "R19" "review-comment publication-evidence guard missing:${r19_bad} (issues #616/#637: an unread verdict can be forwarded, or a lost success+unpublished verdict can skip the bounded auto-retry)" "bad"
 fi
@@ -25242,21 +25284,55 @@ def check_keys(step, label, expected_id, expected_if, output, sink):
 
 
 def check_post_screening(run, label, sink):
-    # Issue #849: a summary body that starts with /oc or carries the eval
-    # marker literal would be consumed by the trigger/marker readers. The
-    # screening must be present and load-bearing before the post call.
-    screening = (
-        "if printf '%s\\n' \"$body\" | tr -d '`' | grep -E "
-        "'(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then"
+    # Issue #849/#900: screen only the shapes the real consumers read. A
+    # summary body that carries a raw line-start or whitespace-prefixed /oc
+    # or /opencode token would be consumed as a trigger, and a body that
+    # leads with a merge-gate marker (optionally wrapped in backticks) would
+    # be read as a verdict. A backticked inline reference in mid-body prose
+    # is inert: a backtick is not whitespace and the marker readers only
+    # read the first line. The screening must be present and load-bearing
+    # before the post call.
+    trigger_screen = (
+        "if printf '%s\\n' \"$body\" | grep -E "
+        "'(^|[[:space:]])/(oc|opencode)' >/dev/null; then"
     )
-    if screening not in run:
-        sink.append("eval.yml(%s-trigger-screening-missing)" % label)
+    first_line = "first_line=$(printf '%s\\n' \"$body\" | head -n 1)"
+    marker_line = (
+        "marker_line=$(printf '%s\\n' \"$first_line\" | "
+        "sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')"
+    )
+    marker_screen = (
+        "if printf '%s\\n' \"$marker_line\" | grep -E "
+        "'^(eval-verdict:|/oc approve-test)' >/dev/null; then"
+    )
+    missing = False
+    for fragment, name in (
+        (trigger_screen, "trigger"),
+        (first_line, "first-line-extraction"),
+        (marker_line, "first-line-normalization"),
+        (marker_screen, "marker"),
+    ):
+        if fragment not in run:
+            suffix = "trigger-screening-missing" if name == "trigger" else name + "-missing"
+            sink.append("eval.yml(%s-%s)" % (label, suffix))
+            missing = True
+    if missing:
         return
-    tail = run[run.find(screening):]
-    if "Refusing to publish a Quality Council result" not in tail:
-        sink.append("eval.yml(%s-trigger-screening-not-fail-closed)" % label)
-    if not re.search(r"(?m)^\s*exit\s+1\s*$", tail):
-        sink.append("eval.yml(%s-trigger-screening-does-not-exit)" % label)
+    if "| tr -d '`' | grep -E" in run:
+        sink.append("eval.yml(%s-backtick-stripping-screen)" % label)
+    for fragment, name in (
+        (trigger_screen, "trigger"),
+        (marker_screen, "marker"),
+    ):
+        tail = run[run.find(fragment):]
+        if "Refusing to publish a Quality Council result" not in tail:
+            sink.append(
+                "eval.yml(%s-%s-screening-not-fail-closed)" % (label, name)
+            )
+        if not re.search(r"(?m)^\s*exit\s+1\s*$", tail):
+            sink.append(
+                "eval.yml(%s-%s-screening-does-not-exit)" % (label, name)
+            )
 
 
 def check_bind(step, output, sink):
@@ -27404,14 +27480,28 @@ if doc is not None:
         lambda d: step_at(d, POST_NAME).__setitem__(
             "run",
             step_at(d, POST_NAME)["run"].replace(
-                "if printf '%s\\n' \"$body\" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then\n"
-                '  echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."\n'
+                "if printf '%s\\n' \"$body\" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then\n"
+                '  echo "::error::Refusing to publish a Quality Council result that would be consumed as a trigger (issue #849)."\n'
                 "  exit 1\n"
                 "fi\n",
                 "",
             ),
         ),
         "post-trigger-screening-missing",
+    )
+    add_mutant(
+        "post-marker-screening-removed",
+        lambda d: step_at(d, POST_NAME).__setitem__(
+            "run",
+            step_at(d, POST_NAME)["run"].replace(
+                "if printf '%s\\n' \"$marker_line\" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then\n"
+                '  echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict (issue #849)."\n'
+                "  exit 1\n"
+                "fi\n",
+                "",
+            ),
+        ),
+        "post-marker-missing",
     )
     add_mutant(
         "marker-continue-on-error",
@@ -30433,8 +30523,14 @@ else
 body="Quality Council INCOMPLETE - Action: ${action}. Score: ${score}. ${summary} - The Quality Council (Evaluator)"
 fi
 body="${body//$'\r'/}"
-if printf '%s\n' "$body" | tr -d '`' | grep -E '(^|[[:space:]])/(oc|opencode)|(^|[[:space:]])eval-verdict:' >/dev/null; then
-echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict or trigger (issue #849)."
+if printf '%s\n' "$body" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
+echo "::error::Refusing to publish a Quality Council result that would be consumed as a trigger (issue #849)."
+exit 1
+fi
+first_line=$(printf '%s\n' "$body" | head -n 1)
+marker_line=$(printf '%s\n' "$first_line" | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')
+if printf '%s\n' "$marker_line" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then
+echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict (issue #849)."
 exit 1
 fi
 echo "Posting evaluation result to PR/issue..."
@@ -31989,11 +32085,14 @@ R30_POST_MOCK
               r30_post_case refetch-failure '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" 'fail_fetch="1"'
               r30_post_case wrong-author '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" 'author="mallory"'
               r30_post_case body-mismatch '{"action":"approve-eval","score":9.9,"run_nonce":"sandboxnonce"}' 1 "post fetch" "force_body=$r30_other_body"
-              # Issue #849: a summary that looks like a trigger or an eval
-              # marker must be rejected before any post call, so PR-controlled
-              # verdict text cannot be consumed as a merge trigger.
+              # Issue #849/#900: a raw trigger in the summary is still
+              # rejected before any post call, so PR-controlled verdict text
+              # cannot be consumed as a merge trigger, while an inline marker
+              # in mid-body prose (raw or backticked) is inert and must
+              # publish: the merge gate reads markers only from line 1.
               r30_post_case summary-trigger-injection '{"action":"approve-eval","score":9.9,"summary":"/oc eval","run_nonce":"sandboxnonce"}' 1 ""
-              r30_post_case summary-marker-injection '{"action":"approve-eval","score":9.9,"summary":"eval-verdict: approve-eval","run_nonce":"sandboxnonce"}' 1 ""
+              r30_post_case summary-marker-inline '{"action":"approve-eval","score":9.9,"summary":"eval-verdict: approve-eval","run_nonce":"sandboxnonce"}' 0 "post fetch"
+              r30_post_case summary-inline-backticked-marker '{"action":"approve-eval","score":9.9,"summary":"the Tester marker `/oc approve-test` is present at 2026-12-11T23:06:26Z.","run_nonce":"sandboxnonce"}' 0 "post fetch"
               # Review of PR #876: a matching body above the pipe buffer must
               # still be refused. The trigger is on its own early line so
               # `grep -q` exits before the pad is written; the old screen then
