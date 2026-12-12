@@ -42,8 +42,8 @@
     The terminal and Windows binaries are unsigned; the macOS app is ad-hoc
     signed, passes <code>codesign --verify --deep --strict</code>, and is not
     notarized. A quarantined download shows the unidentified-developer dialog,
-    not the damaged-app dialog. The release stays a prerelease until the stable
-    tag.</p>
+    not the damaged-app dialog. The project closed on 2026-12-11 with this
+    rc.2 prerelease as the latest published build; no stable tag was cut.</p>
   </div>
 
   <div class="btn-row">
@@ -132,7 +132,8 @@
   fails <code>codesign --verify --deep --strict</code> and opens as damaged;
   use rc.2 for macOS installs. The rc.2 dmg and tarball embed the desktop guide
   as <code>README-desktop.md</code> from the rc.2 tag. That published copy is
-  immutable, so the corrected Gatekeeper wording ships in the next candidate.</p>
+  immutable; the corrected Gatekeeper wording lives in the current repository
+  copy of the guide.</p>
 
   <p>The measured record behind these rows lives in the
   <a href="docs/scoreboard.html">release scoreboard</a> and the
