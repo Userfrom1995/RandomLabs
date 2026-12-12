@@ -1774,10 +1774,15 @@ free-usage wall. The allowance is per egress IP and shared by every free
 rung, so neither a same-model retry nor a ladder advance can recover it. The
 CLI prints `AI_APICallError: Free usage limit reached. Subscribe to OpenCode
 Go to keep going: https://opencode.ai/go` (the current wording adds `Free
-models work in OpenCode (https://opencode.ai); `), then a long error dump,
-then goes silent; the #653 watchdog therefore killed both attempts after 600
-silent seconds each (about 21 minutes in review run 40048604834 and
-maintainer run 39964118698), consumed the one stall retry, and reported
+models work in OpenCode (https://opencode.ai); `). Since #898 the provider
+also appends a UTM query to the terminal URL, for example
+`?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit`; the
+detector accepts a query-shaped suffix on that URL and still rejects prose,
+fragments, empty queries, and quoted-tool-result suffixes. A long error dump
+follows, then the attempt goes silent; the #653 watchdog therefore killed
+both attempts after 600 silent seconds each (about 21 minutes in review run
+40048604834 and maintainer run 39964118698), consumed the one stall retry,
+and reported
 `repeated provider stall` for the wrong class. Both runner paths now carry a
 named `free_usage_limit_terminal()` detector with the same column-0 terminal
 anchoring and pipefail-safe wrap as the other classes, but a wider bounded
@@ -1800,12 +1805,19 @@ non-fatal per-call paid-title-path 402 (issue #754 addendum), so a fresh run
 is the first recovery; fund the provider plan or escalate to the Owner only
 if the rejection persists. R15 executes both
 detectors functionally over both wordings, every prefix and period form, the
-bare form, the echo/envelope/suffix/phrase-variant/retry-summary/uppercase/
+bare form, the #898 UTM-suffixed terminal URL across all four prefixes and
+both wordings, with and without a trailing period (including the exact
+observed line, a percent-escaped query, and the
+empty-query/fragment/non-query/prose/quoted-suffix rejects), the
+echo/envelope/suffix/phrase-variant/retry-summary/uppercase/
 stale no-match matrix, the 599/600 window boundary for both classes, and the
 mutual exclusion both ways (the quota and transient lines must not match the
 account detector, and the account line must not match the quota or transient
-detector), and the behavioral matrix adds `quota` (watchdog cut), both exit
-shapes, the older wording, stderr, the 599/600 window boundary end-to-end, a
+detector), and the behavioral matrix adds `quota` (watchdog cut),
+`quota-utm` (watchdog-cut UTM shape), and `quota-utm-zero` (self-ended UTM
+shape), each UTM shape proving exactly one attempt on the first rung and no
+stall retry, both exit shapes, the older wording, stderr, the 599/600 window
+boundary end-to-end, a
 ~160 KiB match-first window, the account line followed by silence
 classified inside the hang branch before the stall retry (one attempt, no stall retry), the quota
 and account post-attempt classes in both capture shapes including the
