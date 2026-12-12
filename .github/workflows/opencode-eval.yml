@@ -259,7 +259,7 @@ jobs:
 
           # Verify Tester approval presence (binding mechanism: evaluator blocks after tester).
           approval_comments=$(gh api "repos/${{ github.repository }}/issues/$pr/comments?per_page=100" --paginate --slurp 2>/dev/null \
-            | jq '[.[][] | select(.body | contains("/oc approve-test"))] | length' 2>/dev/null || echo "0")
+            | jq '[.[][] | select(.user.login == "${{ github.repository_owner }}" and ((.body | split("\n")[0]) | contains("/oc approve-test")))] | length' 2>/dev/null || echo "0")
           echo "approval_comments=$approval_comments" >> "$GITHUB_OUTPUT"
 
           # Read progress/status from the branch.
@@ -345,7 +345,7 @@ jobs:
             - RUN-BOUND CONTRACT NONCE (issue #713 round 16): this run exported `LAB_RUN_NONCE`. Read its value with `printf '%s' "$LAB_RUN_NONCE"` and write it VERBATIM as the `<value>` above; never write the placeholder text. Before you finish, run `bash "${RUNNER_TEMP}/lab-bin/verify-agent-contract.sh" --decision /tmp/evaluator-decision.json --action approve-eval,fix` and fix whatever it reports until it prints `contract: OK`. If that file is missing, skip the self-check and follow the contract above; the workflow's gates still enforce it. A handoff that is not bound to this run is rejected by the workflow gate and the run fails without an auto-retry.
             - Sign your work: every comment ends with your sign-off (`- The Quality Council (Evaluator)`).
             - You never post "/oc" comments yourself; the hardcoded workflow step posts the trigger.
-            - Verify the Tester has approved (`/oc approve-test` is present in PR comments) before giving approval; otherwise document the missing phase in your decision file.
+            - Verify the Tester has approved (`/oc approve-test` is the first line of an owner-authored PR comment, optionally wrapped in backticks) before giving approval; otherwise document the missing phase in your decision file.
             - Invoke subagents for parallel evaluation: visual inspection (headless Playwright), scientific review (proof audit, benchmark verification, boundary fuzzing), CLI execution (interactive resilience, hostile inputs, reproduction script verification). NOTE: go test/vet/build and other bare test-runner commands are NOT CLI execution; only executing the shipped entrypoint with its runtime dependencies counts.
             - LIVE-EXECUTION PROOF (hard gate): before any approve-eval verdict you MUST write /tmp/live-run-evidence.json per evaluator.md section 6: {"commands":[{"cmd":"...","exit_code":0,"output_tail":"..."}]} with at least one NON-test command against the shipped entrypoint (or {"scope":"unrunnable","reason":"..."} if the environment truly cannot run it). The workflow blocks approve-eval (red run) if this file is missing or holds only test/compile commands.
             - End with a clean working tree (`git status --porcelain` must be empty at the end).
@@ -582,14 +582,20 @@ jobs:
           body="${body//$'\r'/}"
           # Issue #849/#900: screen only the shapes the real consumers read. A
           # command trigger is a raw line-start or whitespace-prefixed /oc or
-          # /opencode token (a backtick is not whitespace, so an inline quoted
-          # marker in mid-body prose is inert), and the merge gate reads its
-          # markers only from the first line, optionally wrapped in backticks.
-          if printf '%s\n' "$body" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
+          # /opencode token matched case-insensitively (the event lanes use
+          # GitHub's case-insensitive startsWith/contains predicates; a
+          # backtick is not whitespace, so an inline quoted marker in mid-body
+          # prose is inert), and the merge gate reads its markers only from
+          # the first line, optionally wrapped in backticks. The first line is
+          # taken by parameter expansion, never a `head` pipeline: under
+          # `-e -o pipefail` a legal body above the pipe buffer makes `head`
+          # close the pipe and `printf` die with SIGPIPE (141), which would
+          # abort the step before the post and false-red a valid verdict.
+          if printf '%s\n' "$body" | grep -Ei '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
             echo "::error::Refusing to publish a Quality Council result that would be consumed as a trigger (issue #849)."
             exit 1
           fi
-          first_line=$(printf '%s\n' "$body" | head -n 1)
+          first_line=${body%%$'\n'*}
           marker_line=$(printf '%s\n' "$first_line" | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')
           if printf '%s\n' "$marker_line" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then
             echo "::error::Refusing to publish a Quality Council result that would be consumed as a verdict (issue #849)."

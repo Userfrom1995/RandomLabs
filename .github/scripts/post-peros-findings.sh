@@ -115,19 +115,20 @@ fi
 
 # Issue #849/#900: screen only the shapes the real consumers read. A command
 # trigger is a raw line-start or whitespace-prefixed /oc or /opencode token
-# (opencode.yml consumes the bare token with `contains(body, ' /oc')` and
-# `startsWith(body, '/oc')`; a backtick is not whitespace, so a trigger
+# matched case-insensitively (the event lanes use GitHub's case-insensitive
+# startsWith/contains predicates; a backtick is not whitespace, so a trigger
 # followed by punctuation such as `/oc:` or `/opencode/foo` still matches,
 # while an inline quoted marker in mid-body prose is inert). The merge gate
 # reads its markers only from the first line, optionally wrapped in backticks
 # (maintainer.yml tester and eval predicates), so normalize just that line.
 # The old whole-body backtick-stripping scan refused legitimate signed reports
-# that quoted a marker (issue #900).
-if printf '%s\n' "$expected_body" | grep -E '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
+# that quoted a marker (issue #900). The first line is taken by parameter
+# expansion, never a `head` pipeline, for consistency with the eval post step.
+if printf '%s\n' "$expected_body" | grep -Ei '(^|[[:space:]])/(oc|opencode)' >/dev/null; then
   echo "::error::post-peros-findings.sh: findings report '$report' contains a command trigger; refusing to publish a report that could be consumed as a trigger (issues #713, #849, #900)."
   exit 1
 fi
-first_line=$(printf '%s\n' "$expected_body" | head -n 1)
+first_line=${expected_body%%$'\n'*}
 marker_line=$(printf '%s\n' "$first_line" | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')
 if printf '%s\n' "$marker_line" | grep -E '^(eval-verdict:|/oc approve-test)' >/dev/null; then
   echo "::error::post-peros-findings.sh: findings report '$report' opens with the merge-gate marker; refusing to publish a report that could be consumed as a verdict (issues #713, #849, #900)."
