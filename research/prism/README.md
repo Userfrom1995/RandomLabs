@@ -10,6 +10,13 @@ Prism is the successor to Obsidian (issue #68) which plateaued at 9.5208 bpp. Th
 - **Container `PRSM`:** 4-byte magic, LE header, bit-packed model blob with `crc32_model`, post-order payload per band, `crc32_all` footer. Corruption is hard-rejected.
 - **Stages:** reversible color decorrelation (YCoCg-R etc.), optional Squeeze, MED/GAP predictor bank, MA-tree context (single-leaf at M0, capped depth/leaf count), context-modeled entropy (binary adaptation with Rice quotient/remainder), container.
 - **Effort 0..7:** encoder-side search only; bitstream version is 1 for all efforts.
+- **CLI frame mux (effort >= 3, BD8 RGB, both sides >= 32 px):** `prism enc`
+  trial-encodes the direct wavelet frame (LeGall 5/3, 5 levels, bitplane
+  rANS, the `wavelet` probe's container) next to the flat predictive stream
+  and emits the smaller bytes (never-expand; ties keep flat). `prism dec`
+  already routes `WAVELET_FLAG` streams to the wavelet decoder, so the pair
+  round-trips through the normal CLI. Measured on Kodak-24 at effort 3:
+  3.23223 bpp/sample vs 3.37742 for the flat stream alone.
 
 ## Building
 

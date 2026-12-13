@@ -4581,9 +4581,34 @@ int main(int argc, char* argv[]) {
                 opts.use_r1_adaptive=use_r1_adaptive; opts.r1_num_clusters=num_clusters;
                 opts.use_r2_hybrid=use_r2_hybrid; opts.r2_t_esc=r2_t_esc;
                 bytes = encode(r, opts);
+                // Effort>=3 frame mux (BD8 RGB only): trial-encode the direct
+                // wavelet frame (LeGall 5/3, X_DEFAULT_LEVELS, YCoCg-R +
+                // bitplane rANS; WAVELET_FLAG container, decoded by the `dec`
+                // dispatch above) next to the flat predictive stream and emit
+                // the smaller bytes. Never-expand by construction: a tie or a
+                // wavelet loss keeps the flat stream byte-for-byte, and any
+                // wavelet-path exception falls back to flat. The size/BD/
+                // channel gate matches the domain the wavelet frame's unit
+                // tests pin (5 lifting levels need >=32 px per side).
+                bool mux_wavelet = false;
+                if (effort >= 3 && !use_r3 && !use_r1_adaptive && !use_r2_hybrid
+                    && r.bd == BitDepth::BD8 && r.num_channels() == 3
+                    && r.w >= 32 && r.h >= 32) {
+                    try {
+                        size_t net = 0;
+                        auto wbytes = frame_wavelet_encode(r, WaveletFilter::LeGall53,
+                                                           X_DEFAULT_LEVELS, net);
+                        if (wbytes.size() < bytes.size()) {
+                            bytes = std::move(wbytes);
+                            mux_wavelet = true;
+                        }
+                    } catch (...) {
+                        // Fall back to the flat stream already encoded.
+                    }
+                }
                 std::cout << "encoded " << r.w << "x" << r.h << " ch=" << (int)r.num_channels()
                           << " bd=" << (int)bd << " effort=" << (int)effort
-                          << (use_r2_hybrid ? " r2-hybrid" : (use_r1_adaptive ? " r1-adaptive" : (use_r3 ? " r3" : "")))
+                          << (mux_wavelet ? " wavelet-mux" : (use_r2_hybrid ? " r2-hybrid" : (use_r1_adaptive ? " r1-adaptive" : (use_r3 ? " r3" : ""))))
                           << " -> " << bytes.size() << " bytes ("
                           << (8.0*bytes.size()/(r.w*r.h*r.num_channels())) << " bpp)\n";
             }

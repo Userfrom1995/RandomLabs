@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 #include <random>
 #include <numeric>
+#include <algorithm>
 
 using namespace prism::codec;
 

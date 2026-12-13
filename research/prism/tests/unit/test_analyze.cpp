@@ -4,6 +4,7 @@
 #include "prism/codec/acoder.h"
 #include "prism/codec/color.h"
 #include <random>
+#include <algorithm>
 
 namespace prism::codec {
 namespace {

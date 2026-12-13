@@ -181,6 +181,22 @@ TEST(X0Frame, WaveletRoundtripBd16) {
     EXPECT_EQ(dec, r);
 }
 
+// Direct frame (frame_wavelet_encode) round-trip at odd dimensions: the CLI
+// `enc` wavelet mux at effort>=3 emits this frame for BD8 RGB inputs, so the
+// exact stream the mux can win with must round-trip at non-power-of-2 sizes.
+TEST(X0Frame, WaveletRoundtripOddDimensions) {
+    std::mt19937 rng(20261213);
+    for (auto [w, h] : std::vector<std::pair<uint32_t, uint32_t>>{
+             {101, 103}, {33, 65}, {65, 33}, {32, 32}, {63, 47}}) {
+        Raster r = make_raster(w, h, 3, 8, rng);
+        size_t net = 0;
+        auto bytes = frame_wavelet_encode(r, WaveletFilter::LeGall53, 5, net);
+        EXPECT_EQ(bytes.size(), net);
+        Raster dec = frame_wavelet_decode(bytes);
+        EXPECT_EQ(dec, r) << "direct wavelet roundtrip failed for " << w << "x" << h;
+    }
+}
+
 // Odd/non-power-of-2 dimensions for Route 10 D2 (issue #198). Sibling subbands
 // at the same wavelet level can have different sizes (e.g. HL 3x5 vs LH 4x4),
 // which caused out-of-bounds sibling-magnitude reads in the bitplane coder.

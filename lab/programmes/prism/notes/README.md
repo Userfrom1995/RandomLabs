@@ -29,13 +29,36 @@ The best summaries are `research-complete-negative-ledger.md` and
 - Many rounds produced projections rather than measurements. Only harness
   measurements count now.
 
+## Sessions
+
+- 2026-12-13 (wavelet mux): CLI `enc` at effort >= 3 (BD8 RGB, >=32 px/side)
+  now trial-encodes the direct wavelet frame (LeGall 5/3, 5 levels) next to
+  the flat stream and emits the smaller bytes (never-expand; `dec` already
+  routed `WAVELET_FLAG`). Harness-format bench (`bench.sh`): 3.23223 bpp vs
+  3.37742 flat baseline on Kodak-24 (-4.30%); wavelet wins 21/24 images.
+  Encode ~11 s/image locally (limit 30 s). New direct-frame odd-size
+  round-trip test in `test_x0_wavelet.cpp`. Also fixed pre-existing missing
+  `<algorithm>` includes in test_acoder/test_analyze/test_blend (check.sh
+  did not compile on this toolchain without them).
+
 ## Open ideas worth a session
 
-1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
+1. Residual wavelet frame (`frame_wavelet_encode_residual`) in the mux
+   instead of / in addition to the direct frame: historically ~1% better
+   than direct, but its 8-way X6c scale search makes encode ~48 s/image.
+   Dropping the scale search (always code 0) should cost little size and
+   bring it near direct-frame time; measure both size and time.
+2. JPEG XL style self-correcting weighted predictor (four sub-predictors,
    error-weighted blend) as one MA-tree property and as a predictor choice.
-2. Logistic mixing of two or three context models per bit (PAQ-style), with
+   Note S1/D1 measured W/NLMS variants worse under ZFF; needs a concrete
+   structural delta before retrying.
+3. Logistic mixing of two or three context models per bit (PAQ-style), with
    a small learning rate; measure the decode-time cost.
-3. Per-image search over colour transforms at effort 3 (try several
-   reversible transforms, keep the smallest).
+
+Resolved: joint colour x predictor exhaustive search measured ~0.00% gain
+over production choices on kodim01/kodim03 (probe, full-res trial bytes);
+per-plane predictor also tied the global pick there. Do not re-run without
+new evidence. Per-image colour search already exists (legacy set + D4c
+rotations in analyze()).
 
 Update this list as sessions resolve ideas.

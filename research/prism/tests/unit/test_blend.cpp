@@ -2,6 +2,7 @@
 #include "prism/codec/predict.h"
 #include <random>
 #include <vector>
+#include <algorithm>
 
 using namespace prism;
 using namespace prism::codec;
