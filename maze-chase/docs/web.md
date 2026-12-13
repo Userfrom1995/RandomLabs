@@ -25,7 +25,7 @@ On GitHub Pages the game opens directly at the project URL:
 `maze-chase/index.html` is the playable page, and the site subpages carry
 installation, downloads, compatibility, releases, and documentation. The
 shipped artifact is
-`maze-chase/web/maze-chase.wasm` (about 207 KiB / 212,472 bytes, zero
+`maze-chase/web/maze-chase.wasm` (about 208 KiB / 212,732 bytes, zero
 imports, fully
 self-contained), built reproducibly (see below); `web/maze-chase.js` is
 the harness (plain script, no bundler, no external resources, works
@@ -100,12 +100,20 @@ settings panel always shows the live Rust-side bindings.
 The board renders at the terminal bitmap density (224 by 248 logical
 pixels, identical composition: walls, crumbs, sunseed pulse, relish
 bob, fright masks with flash staging, eye pairs, chomp and death
-clips), integer-scaled and letterboxed onto the canvas backing store,
-which tracks CSS size times DPR (capped at 2). Resize and orientation
-changes re-fit live; below the 280 px CSS minimum the board clips
-centered rather than reflowing. HUD text (score, best, wicks, level,
-mode, pickups with a completion bar, tune, fright/relish badges) is DOM,
-updated at 4 Hz; frame diagnostics stay hidden until enabled in Settings.
+clips), scaled fractionally (nearest neighbor) to fill the canvas
+backing store while preserving the board aspect, letterboxed only
+when the canvas aspect itself differs. The backing store tracks CSS
+size times DPR (capped at 2), and the CSS size follows the portrait
+board aspect: width-driven from the stage, then capped by the
+viewport height left below the sticky header once the touch-pad
+block (when shown) is reserved, and on stacked narrow layouts by the
+HUD block too while the board would stay at least 340 px tall. On
+viewports too short for that budget the page scrolls instead of
+shrinking the board below readability, and very small canvases
+shrink the whole board rather than clipping it. HUD text (score,
+best, wicks, level, mode, pickups with a completion bar, tune,
+fright/relish badges) is DOM, updated at 4 Hz; frame diagnostics
+stay hidden until enabled in Settings.
 
 Two honest display notes, both engine-faithful, not harness bugs: a
 fresh board reads Pickups 448/449 with Score 10 because Rill's spawn crumb is
@@ -115,7 +123,7 @@ the HUD previews that state until you press Start.
 
 ## Verification
 
-- `cargo test -p maze-chase-web`: 52 tests (board composition and
+- `cargo test -p maze-chase-web`: 54 tests (board composition and
   determinism, canvas fit/blit math, keyboard/touch mapping, rebind
   steal rules, score table, cue/SFX/tune routing, session flow,
   hostile bridge probes, engine-clock sampling, reduced-motion floater
@@ -170,9 +178,9 @@ cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web
 cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm
 ```
 
-The committed `web/maze-chase.wasm` is that exact artifact: 212,472
+The committed `web/maze-chase.wasm` is that exact artifact: 212,732
 bytes, sha256
-`d6dd16bf8038ae5cbde4a81209e4835391dd4ace8a5e3eb1ef37d6b191c62ac0`,
+`e7f43405ea22059efa474ef967ccb990643a7a180978dd562acfa4d855c7c9cb`,
 built with Rust 1.99.0 (rustc commit
 `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`, embedded in the artifact);
 a second clean build reproduces the same bytes, while a different

@@ -111,7 +111,7 @@ results land in `docs/scoreboard.md` and the parity gate in
   as dependency-free WebAssembly behind a plain C ABI (no wasm-bindgen;
   the committed `web/maze-chase.wasm` builds reproducibly with stock
   `cargo build --target wasm32-unknown-unknown`), canvas board at
-  bitmap density with DPR-aware integer scaling, keyboard plus swipe
+  bitmap density with DPR-aware fractional scaling to the canvas size, keyboard plus swipe
   plus d-pad with a remap screen, DOM title/help/scores/settings/pause
   flows, WebAudio layered SFX plus the five multi-track tunes from the crate's own data
   with gesture unlock, localStorage scores and settings, and

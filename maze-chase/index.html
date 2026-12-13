@@ -43,11 +43,13 @@
   canvas {
     display: block; background: #000; border-radius: 12px;
     border: 1px solid #2a3350; touch-action: none;
-    min-width: 280px; min-height: 280px;
-    /* The intrinsic 640px board must never widen the layout viewport: the
-       boot-failure card is position: fixed, so an overflowing canvas pushes
-       it outside the phone's visual viewport. sizeCanvas() normally caps it,
-       but it is also reachable only after a successful boot. */
+    /* No CSS minimum size: sizeCanvas() owns the canvas size outright
+       (board aspect, viewport-aware), and a stylesheet floor would only
+       stretch the backing store out of proportion. max-width stays so
+       the intrinsic 640px board can never widen the layout viewport
+       before the harness sizes it: the boot-failure card is
+       position: fixed, so an overflowing canvas would push it outside
+       the phone's visual viewport. */
     max-width: 100%;
   }
   aside#hud {

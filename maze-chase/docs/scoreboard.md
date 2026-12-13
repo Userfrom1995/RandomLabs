@@ -615,8 +615,8 @@ packaging was not run on this container and is not claimed here.
 
 Browser artifact (committed `web/maze-chase.wasm`, rebuilt with
 `cargo build --release --locked --target wasm32-unknown-unknown -p
-maze-chase-web` on the recorded toolchain): 212,472 bytes, sha256
-`d6dd16bf8038ae5cbde4a81209e4835391dd4ace8a5e3eb1ef37d6b191c62ac0`.
+maze-chase-web` on the recorded toolchain): 212,732 bytes, sha256
+`e7f43405ea22059efa474ef967ccb990643a7a180978dd562acfa4d855c7c9cb`.
 `packaging/release/check-wasm.sh` reproduces the committed bytes from a
 clean scratch rebuild and fails closed on a mismatch.
 

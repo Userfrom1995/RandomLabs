@@ -29,10 +29,14 @@
  *   suppressed.
  * - Tap (short touch without move on the canvas) equals Enter: it clicks the
  *   visible panel's [data-primary] button, and does nothing while playing.
- * - Canvas clip behavior: the Rust frame is exactly w*h*4 RGBA with
- *   letterboxing baked in, so the browser never clips content; CSS only
- *   enforces a minimum display size (280px) so tiny viewports scale the
- *   baked frame down instead of reflowing the layout.
+ * - Canvas sizing: the Rust frame is exactly w*h*4 RGBA with the board
+ *   fractionally scaled to fill the canvas (letterboxed only when the
+ *   canvas aspect differs from the 224x248 board), so the browser never
+ *   clips content. sizeCanvas() gives the canvas the board's portrait
+ *   aspect, capped so board plus touch pad fit the viewport under the
+ *   sticky header (and the stacked HUD too, while the board stays tall
+ *   enough to read); on viewports too short for that budget the page
+ *   scrolls instead of shrinking the board below readability.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -79,6 +83,7 @@
 
   var canvas, ctx, canvasWrap;
   var lastCssW = 0, lastCssH = 0; // style writes are dirty-checked per frame.
+  var lastImgData = null; // reused ImageData blit buffer (no per-frame alloc).
   var exp = null; // wasm exports once booted.
   var lastScreen = -1;
   var armedRebind = -1; // action index armed, or -1.
@@ -307,11 +312,58 @@
   }
 
   // ---------- canvas sizing (DPR-aware) ----------
+  // Board aspect: 224x248 logical pixels (portrait). The canvas takes the
+  // board's aspect so the fractional fit in Rust fills it edge to edge.
+  // Width-driven size is capped by the viewport height left below the
+  // sticky header after reserving the touch-pad block (when shown), so
+  // board plus pad stay on screen together. On stacked narrow layouts
+  // the HUD block (approximate 150px reserve, held constant so the
+  // fright meter appearing cannot resize the board mid-play) only
+  // tightens the cap when the board would still be at least 340px tall:
+  // below that, board readability wins and the HUD sits below the fold
+  // (the page scrolls). When the budget would force the board under
+  // 240px tall, the cap lifts and the page scrolls instead.
+  var BOARD_ASPECT_W = 224, BOARD_ASPECT_H = 248;
+  var HUD_RESERVE_PX = 150;
+  var HUD_CAP_MIN_H_PX = 340;
+  var MIN_CAPPED_H_PX = 240;
   function sizeCanvas() {
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var avail = (canvasWrap && canvasWrap.clientWidth) || window.innerWidth;
-    var cssW = Math.max(280, Math.min(avail, window.innerWidth * 0.92));
-    var cssH = Math.max(280, Math.round(cssW * 0.72));
+    // Available width: in the stacked (column) layout the wrap shrink-wraps
+    // its canvas (align-items: flex-start), so reading the wrap would feed
+    // back a height-capped size forever and the board could never grow
+    // again after a viewport increase. The stage element's width is the
+    // main content width there. In the row layout the wrap is flex-sized
+    // beside the HUD, independent of the canvas inside it.
+    var avail;
+    if (window.innerWidth <= 760 && canvasWrap && canvasWrap.parentElement) {
+      avail = canvasWrap.parentElement.clientWidth;
+    } else {
+      avail = (canvasWrap && canvasWrap.clientWidth) || window.innerWidth;
+    }
+    var cssW = Math.min(avail, window.innerWidth * 0.92);
+    var cssH = Math.round(cssW * BOARD_ASPECT_H / BOARD_ASPECT_W);
+    var headerEl = document.querySelector('header');
+    var reserved = (headerEl ? headerEl.offsetHeight : 0) + 16; // main top padding
+    var dpadEl = $('dpad');
+    if (dpadEl && dpadEl.offsetHeight) reserved += dpadEl.offsetHeight + 12; // + margin-top
+    var padBtn = $('btn-pad');
+    if (padBtn && padBtn.parentElement) {
+      // The toggle paragraph: button height plus its block margins.
+      reserved += padBtn.parentElement.getBoundingClientRect().height + 32;
+    }
+    reserved += 24; // bottom breathing room
+    var maxCssH = window.innerHeight - reserved;
+    if (window.innerWidth <= 760) {
+      // Stacked layout: tighten to also fit the HUD block, but only while
+      // the capped board stays tall enough to read easily.
+      var withHud = maxCssH - HUD_RESERVE_PX - 16; // HUD block + stage gap
+      if (cssH > withHud && withHud >= HUD_CAP_MIN_H_PX) maxCssH = withHud;
+    }
+    if (maxCssH >= MIN_CAPPED_H_PX && cssH > maxCssH) {
+      cssH = maxCssH;
+      cssW = Math.round(cssH * BOARD_ASPECT_W / BOARD_ASPECT_H);
+    }
     if (cssW !== lastCssW || cssH !== lastCssH) {
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
@@ -322,6 +374,7 @@
     if (canvas.width !== bw || canvas.height !== bh) {
       canvas.width = bw;
       canvas.height = bh;
+      lastImgData = null; // backing size changed: realloc the blit buffer
     }
   }
 
@@ -339,10 +392,16 @@
       var ptr = exp.mc_frame(bw, bh) >>> 0;
       var len = exp.mc_frame_len() >>> 0;
       if (len === (bw * bh * 4) && ptr !== 0) {
-        // Re-fetch memory EVERY frame: it can detach on growth.
+        // Re-fetch memory EVERY frame: it can detach on growth. Copy into
+        // the reused ImageData buffer instead of allocating a fresh
+        // Uint8ClampedArray plus ImageData per frame (the board now fills
+        // a larger backing store, so the allocation showed up as GC churn).
         var view = new Uint8Array(exp.memory.buffer, ptr, len);
-        var copy = new Uint8ClampedArray(view);
-        ctx.putImageData(new ImageData(copy, bw, bh), 0, 0);
+        if (!lastImgData || lastImgData.width !== bw || lastImgData.height !== bh) {
+          lastImgData = new ImageData(bw, bh);
+        }
+        lastImgData.data.set(view);
+        ctx.putImageData(lastImgData, 0, 0);
       }
     } catch (e) { /* transient blit failure: keep last frame */ }
     drainCues();

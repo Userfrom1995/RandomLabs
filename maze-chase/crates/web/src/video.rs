@@ -7,8 +7,8 @@
 //! mapping from `Game` state to pixels.
 //!
 //! Layout: the board is [`BOARD_W`]x[`BOARD_H`] pixels. The JS harness scales
-//! it with [`fit_canvas`] / [`blit_scaled`]. Canvases smaller than the board
-//! clip centered (the JS harness enforces a minimum CSS size; see docs).
+//! it with [`fit_canvas`] / [`blit_scaled`], which shrink the whole board
+//! onto canvases smaller than the board instead of clipping it.
 //!
 //! Glyph legend (see `maze_chase_assets::sprites`): `.` transparent,
 //! `#` outline, `o` body fill (actor color), `*` highlight. Alpha is always
@@ -502,13 +502,13 @@ fn paint_floater(
     }
 }
 
-/// Integer-fit of the board inside a canvas: whole-pixel scale plus the
-/// letterbox offset. Canvases smaller than the board keep scale 1 and center
-/// on `0`, so the board clips centered (the JS harness enforces a minimum
-/// CSS size; see docs).
+/// Fractional fit of the board inside a canvas: the drawn size that
+/// preserves the board aspect at the largest scale the canvas allows,
+/// plus the letterbox offset. Scales below 1 shrink the whole board onto
+/// small canvases instead of clipping a native-size board, so every
+/// canvas shows the complete maze.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fit {
-    pub scale: u32,
     pub dw: u32,
     pub dh: u32,
     pub ox: u32,
@@ -517,47 +517,43 @@ pub struct Fit {
 
 /// Fit the [`BOARD_W`]x[`BOARD_H`] board into a `canvas_w`x`canvas_h` canvas.
 ///
-/// Integer scale is `max(1, min(canvas_w/224, canvas_h/248))` with integer
-/// division. A zero canvas in either dimension returns scale 1 with zero
-/// sizes and offsets (no division by zero, no panic).
+/// The scale is the fractional `min(canvas_w/224, canvas_h/248)`; the drawn
+/// size rounds to whole pixels and never exceeds the canvas. A zero canvas
+/// in either dimension returns zero sizes and offsets (no division by
+/// zero, no panic).
 pub fn fit_canvas(canvas_w: u32, canvas_h: u32) -> Fit {
     if canvas_w == 0 || canvas_h == 0 {
         return Fit {
-            scale: 1,
             dw: 0,
             dh: 0,
             ox: 0,
             oy: 0,
         };
     }
-    let scale = (canvas_w / BOARD_W).min(canvas_h / BOARD_H).max(1);
-    let dw = BOARD_W.saturating_mul(scale);
-    let dh = BOARD_H.saturating_mul(scale);
-    let ox = if dw > canvas_w {
-        0
-    } else {
-        (canvas_w - dw) / 2
-    };
-    let oy = if dh > canvas_h {
-        0
-    } else {
-        (canvas_h - dh) / 2
-    };
+    let scale =
+        (canvas_w as f32 / BOARD_W as f32).min(canvas_h as f32 / BOARD_H as f32);
+    let dw = ((BOARD_W as f32 * scale).round() as u32)
+        .max(1)
+        .min(canvas_w);
+    let dh = ((BOARD_H as f32 * scale).round() as u32)
+        .max(1)
+        .min(canvas_h);
     Fit {
-        scale,
         dw,
         dh,
-        ox,
-        oy,
+        ox: (canvas_w - dw) / 2,
+        oy: (canvas_h - dh) / 2,
     }
 }
 
 /// Blit `src` onto `dst` (a `dw`x`dh` RGBA canvas, `dw*dh*4` bytes).
 ///
-/// Fills `dst` with `bg`, then nearest-neighbor replicates each source pixel
-/// `fit.scale`x`fit.scale` times at offset (`fit.ox`, `fit.oy`), clipping to
-/// the `dw`x`dh` bounds. Never panics: short buffers simply paint the bytes
-/// that fit.
+/// Fills `dst` with `bg`, then nearest-neighbor maps the `fit` rectangle
+/// onto the source at offset (`fit.ox`, `fit.oy`), clipping to the
+/// `dw`x`dh` bounds. Fractional scales replicate some source pixels and
+/// skip none when enlarging, and skip some when shrinking, so the whole
+/// board always lands inside the canvas. Never panics: short buffers
+/// simply paint the bytes that fit.
 pub fn blit_scaled(dst: &mut [u8], dw: u32, dh: u32, src: &Frame, fit: &Fit, bg: Rgb) {
     let cell = [bg.0, bg.1, bg.2, 255];
     // Fill the whole buffer with the background (any trailing partial cell,
@@ -569,30 +565,37 @@ pub fn blit_scaled(dst: &mut [u8], dw: u32, dh: u32, src: &Frame, fit: &Fit, bg:
     for b in tail {
         *b = 255;
     }
-    let scale = fit.scale.max(1) as u64;
-    let (sw, sh) = (src.w as u64, src.h as u64);
-    let (dw64, dh64) = (dw as u64, dh as u64);
-    for sy in 0..sh {
-        for sx in 0..sw {
-            let si = ((sy * sw + sx) * 4) as usize;
+    if fit.dw == 0 || fit.dh == 0 || src.w == 0 || src.h == 0 || dw == 0 || dh == 0 {
+        return;
+    }
+    // Fixed-point nearest-neighbor stepping (1/65536 source-pixel units):
+    // each destination pixel advances the source coordinate by
+    // src_size/dest_size, with no division inside the loops.
+    let step_x = ((src.w as u64) << 16) / fit.dw as u64;
+    let step_y = ((src.h as u64) << 16) / fit.dh as u64;
+    let mut acc_y: u64 = 0;
+    for dy in 0..fit.dh {
+        let y = fit.oy as u64 + dy as u64;
+        if y >= dh as u64 {
+            break;
+        }
+        let sy = ((acc_y >> 16) as u32).min(src.h - 1) as u64;
+        acc_y += step_y;
+        let mut acc_x: u64 = 0;
+        for dx in 0..fit.dw {
+            let x = fit.ox as u64 + dx as u64;
+            if x >= dw as u64 {
+                break;
+            }
+            let sx = ((acc_x >> 16) as u32).min(src.w - 1) as u64;
+            acc_x += step_x;
+            let si = ((sy * src.w as u64 + sx) * 4) as usize;
             if si + 4 > src.px.len() {
                 continue;
             }
-            let (r, g, b, a) = (src.px[si], src.px[si + 1], src.px[si + 2], src.px[si + 3]);
-            for dy in 0..scale {
-                for dx in 0..scale {
-                    let x = fit.ox as u64 + sx * scale + dx;
-                    let y = fit.oy as u64 + sy * scale + dy;
-                    if x < dw64 && y < dh64 {
-                        let di = ((y * dw64 + x) * 4) as usize;
-                        if di + 4 <= dst.len() {
-                            dst[di] = r;
-                            dst[di + 1] = g;
-                            dst[di + 2] = b;
-                            dst[di + 3] = a;
-                        }
-                    }
-                }
+            let di = ((y * dw as u64 + x) * 4) as usize;
+            if di + 4 <= dst.len() {
+                dst[di..di + 4].copy_from_slice(&src.px[si..si + 4]);
             }
         }
     }
@@ -872,7 +875,6 @@ mod tests {
         assert_eq!(
             fit_canvas(224, 248),
             Fit {
-                scale: 1,
                 dw: 224,
                 dh: 248,
                 ox: 0,
@@ -882,33 +884,41 @@ mod tests {
         assert_eq!(
             fit_canvas(448, 496),
             Fit {
-                scale: 2,
                 dw: 448,
                 dh: 496,
                 ox: 0,
                 oy: 0
             }
         );
+        // Fractional scale fills the limiting dimension (600 px tall here)
+        // instead of dropping to the next whole-pixel scale.
         assert_eq!(
             fit_canvas(800, 600),
             Fit {
-                scale: 2,
-                dw: 448,
-                dh: 496,
-                ox: 176,
-                oy: 52
+                dw: 542,
+                dh: 600,
+                ox: 129,
+                oy: 0
             }
         );
-        // Smaller than the board: scale stays 1, board clips centered.
-        let clip = fit_canvas(100, 100);
-        assert_eq!(clip.scale, 1);
-        assert_eq!((clip.dw, clip.dh), (224, 248));
-        assert_eq!((clip.ox, clip.oy), (0, 0));
+        // Smaller than the board: the whole board shrinks to fit.
+        let small = fit_canvas(100, 100);
+        assert_eq!((small.dw, small.dh), (90, 100));
+        assert_eq!((small.ox, small.oy), (5, 0));
+        // A 1x1 canvas still gets a 1x1 drawn board.
+        assert_eq!(
+            fit_canvas(1, 1),
+            Fit {
+                dw: 1,
+                dh: 1,
+                ox: 0,
+                oy: 0
+            }
+        );
         // Zero canvas: no panic, no divide by zero.
         assert_eq!(
             fit_canvas(0, 0),
             Fit {
-                scale: 1,
                 dw: 0,
                 dh: 0,
                 ox: 0,
@@ -918,7 +928,6 @@ mod tests {
         assert_eq!(
             fit_canvas(0, 600),
             Fit {
-                scale: 1,
                 dw: 0,
                 dh: 0,
                 ox: 0,
@@ -928,13 +937,24 @@ mod tests {
         assert_eq!(
             fit_canvas(800, 0),
             Fit {
-                scale: 1,
                 dw: 0,
                 dh: 0,
                 ox: 0,
                 oy: 0
             }
         );
+        // The drawn board never exceeds the canvas and keeps its aspect
+        // (within rounding) at phone-like backing sizes.
+        for (w, h) in [(716, 792), (358, 396), (1920, 1080), (333, 777)] {
+            let fit = fit_canvas(w, h);
+            assert!(fit.dw >= 1 && fit.dw <= w, "{w}x{h}: {fit:?}");
+            assert!(fit.dh >= 1 && fit.dh <= h, "{w}x{h}: {fit:?}");
+            assert_eq!(fit.ox, (w - fit.dw) / 2, "{w}x{h}: {fit:?}");
+            assert_eq!(fit.oy, (h - fit.dh) / 2, "{w}x{h}: {fit:?}");
+            let aspect_err =
+                (fit.dw as f32 / BOARD_W as f32 - fit.dh as f32 / BOARD_H as f32).abs();
+            assert!(aspect_err < 0.02, "{w}x{h}: aspect err {aspect_err}");
+        }
     }
 
     #[test]
@@ -944,7 +964,6 @@ mod tests {
         src.set(0, 1, Rgb(0, 200, 0));
         src.set(1, 1, Rgb(0, 0, 200));
         let fit = Fit {
-            scale: 1,
             dw: 2,
             dh: 2,
             ox: 0,
@@ -959,7 +978,6 @@ mod tests {
     fn blit_letterbox_keeps_bg_border() {
         let src = Frame::blank(2, 2, Rgb(200, 0, 0));
         let fit = Fit {
-            scale: 1,
             dw: 2,
             dh: 2,
             ox: 2,
@@ -981,9 +999,9 @@ mod tests {
     #[test]
     fn blit_clip_case_paints_visible_region() {
         let src = Frame::blank(2, 2, Rgb(200, 0, 0));
-        // Scaled board (4x4) clipped onto a 2x2 canvas: must not panic.
+        // Oversized fit rectangle (4x4) clipped onto a 2x2 canvas: must not
+        // panic, and every later row still paints its clipped part.
         let fit = Fit {
-            scale: 2,
             dw: 4,
             dh: 4,
             ox: 0,
@@ -994,6 +1012,54 @@ mod tests {
         assert_eq!(dst.len(), 2 * 2 * 4);
         // Visible region carries source pixels.
         assert_eq!(&dst[0..4], &[200, 0, 0, 255]);
+        assert_eq!(&dst[8..12], &[200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn blit_fractional_upscale_fills_the_fit() {
+        // 2x2 source with four distinct pixels, drawn into a 3x3 fit
+        // (1.5x): nearest neighbor maps dest columns 0,1,2 to source
+        // columns 0,0,1 (and rows likewise), filling the whole rectangle.
+        let mut src = Frame::blank(2, 2, Rgb(10, 0, 0));
+        src.set(1, 0, Rgb(20, 0, 0));
+        src.set(0, 1, Rgb(30, 0, 0));
+        src.set(1, 1, Rgb(40, 0, 0));
+        let fit = Fit {
+            dw: 3,
+            dh: 3,
+            ox: 0,
+            oy: 0,
+        };
+        let mut dst = vec![0u8; 3 * 3 * 4];
+        blit_scaled(&mut dst, 3, 3, &src, &fit, Rgb(0, 0, 0));
+        let at = |x: usize, y: usize| dst[(y * 3 + x) * 4];
+        let row0: Vec<u8> = (0..3).map(|x| at(x, 0)).collect();
+        let row2: Vec<u8> = (0..3).map(|x| at(x, 2)).collect();
+        assert_eq!(row0, vec![10, 10, 20]);
+        assert_eq!(row2, vec![30, 30, 40]);
+    }
+
+    #[test]
+    fn blit_fractional_downscale_shows_whole_source() {
+        // 4x4 source drawn into 2x2: dest pixels sample source pixels
+        // (0,0), (2,0), (0,2), (2,2), so all four corners of the source
+        // region appear instead of a clipped top-left quadrant.
+        let mut src = Frame::blank(4, 4, Rgb(0, 0, 0));
+        src.set(0, 0, Rgb(1, 0, 0));
+        src.set(2, 0, Rgb(2, 0, 0));
+        src.set(0, 2, Rgb(3, 0, 0));
+        src.set(2, 2, Rgb(4, 0, 0));
+        src.set(3, 3, Rgb(9, 0, 0));
+        let fit = Fit {
+            dw: 2,
+            dh: 2,
+            ox: 0,
+            oy: 0,
+        };
+        let mut dst = vec![0u8; 2 * 2 * 4];
+        blit_scaled(&mut dst, 2, 2, &src, &fit, Rgb(0, 0, 0));
+        let reds: Vec<u8> = dst.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(reds, vec![1, 2, 3, 4]);
     }
 
     #[test]
