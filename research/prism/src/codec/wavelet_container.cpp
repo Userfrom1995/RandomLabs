@@ -459,22 +459,14 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         }
 
         size_t plane_start = payload.size();
-        // X6c hyperprior: pick a per-plane probability-calibration code that
-        // minimises the actual rANS payload for this plane's residual subbands,
-        // then encode with it. The code is stored in the header and re-applied at
-        // decode (symmetric), so the round trip stays byte-exact. No full model is
+        // X6c hyperprior scale search removed: the per-plane code search cost
+        // 8 trial rANS encodes per plane but measured neutral on Kodak-24
+        // (X6c 3.21784 vs X6b 3.21751 per-sample in the negative ledger).
+        // Code 0 (factor 1.0) is therefore always used; the code is still
+        // stored per subband in the header and re-applied at decode
+        // (symmetric), so the round trip stays byte-exact. No full model is
         // transmitted (invariant I29): only a scalar multiplier per subband.
         uint8_t best_code = 0;
-        {
-            size_t best_bytes = std::numeric_limits<size_t>::max();
-            std::vector<float> trial(R.size(), 1.0f);
-            for (uint8_t code = 0; code < kX6cScaleN; ++code) {
-                std::fill(trial.begin(), trial.end(), kX6cScaleTab[code]);
-                auto rt = coder.encode(R, 0, nullptr, &trial);
-                size_t nb = 0; for (auto& st : rt.streams) nb += st.size();
-                if (nb < best_bytes) { best_bytes = nb; best_code = code; }
-            }
-        }
         std::vector<float> best_scale(R.size(), kX6cScaleTab[best_code]);
         auto res = coder.encode(R, 0, nullptr, &best_scale);
         for (size_t oi = 0; oi < R.size(); ++oi) {

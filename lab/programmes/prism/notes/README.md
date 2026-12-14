@@ -40,20 +40,28 @@ The best summaries are `research-complete-negative-ledger.md` and
   round-trip test in `test_x0_wavelet.cpp`. Also fixed pre-existing missing
   `<algorithm>` includes in test_acoder/test_analyze/test_blend (check.sh
   did not compile on this toolchain without them).
+- 2026-12-14 (residual wavelet mux): `frame_wavelet_encode_residual` no
+  longer runs the 8-way X6c scale search (always code 0, factor 1.0; the
+  ledger measured that search neutral, X6c 3.21784 vs X6b 3.21751), and
+  the effort>=3 mux now trial-encodes the residual frame instead of the
+  direct frame (still never-expand vs flat). Standalone sample (kodim01/
+  03/07/23, `bench-subband` net bytes): residual beat direct by
+  0.70-1.13% per image, -0.90% total. Full harness bench: 3.2068 bpp vs
+  3.23223 accepted direct mux (-0.79%), check.sh 264/264 + fuzz 300 PASS.
+  Encode sampled 20.4-24.0 s/image on the session runner (limit 30 s);
+  do not trial both direct and residual until encode is faster.
 
 ## Open ideas worth a session
 
-1. Residual wavelet frame (`frame_wavelet_encode_residual`) in the mux
-   instead of / in addition to the direct frame: historically ~1% better
-   than direct, but its 8-way X6c scale search makes encode ~48 s/image.
-   Dropping the scale search (always code 0) should cost little size and
-   bring it near direct-frame time; measure both size and time.
-2. JPEG XL style self-correcting weighted predictor (four sub-predictors,
+1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
    error-weighted blend) as one MA-tree property and as a predictor choice.
    Note S1/D1 measured W/NLMS variants worse under ZFF; needs a concrete
    structural delta before retrying.
-3. Logistic mixing of two or three context models per bit (PAQ-style), with
+2. Logistic mixing of two or three context models per bit (PAQ-style), with
    a small learning rate; measure the decode-time cost.
+3. Speed up the wavelet bitplane encode/decode (wavelet decode measured
+   ~13 s/image vs ~0.15 s flat on one sample). Faster encode would allow
+   trialing a second wavelet candidate per image inside the 30 s budget.
 
 Resolved: joint colour x predictor exhaustive search measured ~0.00% gain
 over production choices on kodim01/kodim03 (probe, full-res trial bytes);

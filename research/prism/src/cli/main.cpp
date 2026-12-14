@@ -4581,22 +4581,27 @@ int main(int argc, char* argv[]) {
                 opts.use_r1_adaptive=use_r1_adaptive; opts.r1_num_clusters=num_clusters;
                 opts.use_r2_hybrid=use_r2_hybrid; opts.r2_t_esc=r2_t_esc;
                 bytes = encode(r, opts);
-                // Effort>=3 frame mux (BD8 RGB only): trial-encode the direct
+                // Effort>=3 frame mux (BD8 RGB only): trial-encode the residual
                 // wavelet frame (LeGall 5/3, X_DEFAULT_LEVELS, YCoCg-R +
-                // bitplane rANS; WAVELET_FLAG container, decoded by the `dec`
-                // dispatch above) next to the flat predictive stream and emit
-                // the smaller bytes. Never-expand by construction: a tie or a
-                // wavelet loss keeps the flat stream byte-for-byte, and any
-                // wavelet-path exception falls back to flat. The size/BD/
-                // channel gate matches the domain the wavelet frame's unit
-                // tests pin (5 lifting levels need >=32 px per side).
+                // learned coefficient predictor residual through the bitplane
+                // rANS; WAVELET_FLAG container, decoded by the `dec` dispatch
+                // above) next to the flat predictive stream and emit the
+                // smaller bytes. The residual frame replaces the earlier direct
+                // frame: on a 4-image Kodak sample it was 0.70-1.13% smaller
+                // per image, and its X6c scale search (measured neutral) is
+                // dropped inside frame_wavelet_encode_residual so encode time
+                // stays near the direct frame. Never-expand by construction:
+                // a tie or a wavelet loss keeps the flat stream byte-for-byte,
+                // and any wavelet-path exception falls back to flat. The
+                // size/BD/channel gate matches the domain the wavelet frame's
+                // unit tests pin (5 lifting levels need >=32 px per side).
                 bool mux_wavelet = false;
                 if (effort >= 3 && !use_r3 && !use_r1_adaptive && !use_r2_hybrid
                     && r.bd == BitDepth::BD8 && r.num_channels() == 3
                     && r.w >= 32 && r.h >= 32) {
                     try {
                         size_t net = 0;
-                        auto wbytes = frame_wavelet_encode(r, WaveletFilter::LeGall53,
+                        auto wbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53,
                                                            X_DEFAULT_LEVELS, net);
                         if (wbytes.size() < bytes.size()) {
                             bytes = std::move(wbytes);
