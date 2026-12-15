@@ -51,6 +51,24 @@ The best summaries are `research-complete-negative-ledger.md` and
   Encode sampled 20.4-24.0 s/image on the session runner (limit 30 s);
   do not trial both direct and residual until encode is faster.
 
+- 2026-12-15 (per-subband direct rule in residual frame): first probed the
+  X5a luma-magnitude reference for residual chroma planes (direct frame has
+  it, residual did not): quad sample measured +0.06% WORSE on every image
+  (plane 0 unchanged, so symmetry was clean); reverted. That isolates the
+  coefficient predictor, not luma, as the cause of the historical oracle's
+  chroma coarse-band gap. Implemented instead a fixed rule in
+  `frame_wavelet_encode_residual` (flag `MIX_DIRECT_FLAG` 0x1000, v2 header):
+  chroma HL/LH subbands at the coarsest level are coded directly (r = c),
+  everything else keeps r = c - c_hat; decode mirrors via the shared
+  `mix_direct_coded()` helper, and pre-change residual streams (flag clear)
+  still decode pixel-exact (verified on a baseline-binary stream).
+  Historical oracle fixed-rule net was +28310 B/24 img; quad measured
+  kodim01 -1685 B, kodim05 -2350 B, kodim13 -2777 B, kodim19 +838 B.
+  Full harness bench: 3.19938 bpp vs 3.2068 accepted (-0.23%), check.sh
+  264/264 + fuzz 300 PASS, encode ~15-17 s/image on the session runner.
+  Six images regress slightly vs pure residual (oracle predicted the same
+  set); a per-image pure-vs-mixed trial would recover those but needs a
+  second wavelet encode inside the 30 s budget.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -62,6 +80,12 @@ The best summaries are `research-complete-negative-ledger.md` and
 3. Speed up the wavelet bitplane encode/decode (wavelet decode measured
    ~13 s/image vs ~0.15 s flat on one sample). Faster encode would allow
    trialing a second wavelet candidate per image inside the 30 s budget.
+   Concrete first candidate: trial pure-residual vs mixed-direct frames per
+   image (fixed rule loses on 6/24 images by 422-1209 B in the oracle;
+   recovering those is worth roughly 4507 B/24 img ~ 0.003 bpp).
+4. Extend the direct rule to chroma LH at level 1 (oracle net +1855 B/24 img,
+   wins 24/24 and 23/24 on the two chroma planes): small, measure before
+   adopting. Ruled out: X5a luma reference for residual chroma (+0.06% quad).
 
 Resolved: joint colour x predictor exhaustive search measured ~0.00% gain
 over production choices on kodim01/kodim03 (probe, full-res trial bytes);

@@ -31,3 +31,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt and reproduced the harness numbers: kodim01 residual-mux 506343 B / 3.43386 bpp (bench.json 3.2068 mean, n=24, recomputed 3.206795) and kodim03 flat kept 405274 B / 2.74844 bpp, both pixel-exact round trips, deterministic re-encode (identical sha256), and CRC rejection of a fli
 - Commit: 041ce34c7
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49245787306
+
+## e0004 · 2026-12-15 09:20 UTC · accepted
+
+**Code chroma coarse HL/LH direct in residual wavelet frame**
+
+- Hypothesis: The coefficient predictor hurts chroma HL/LH subbands at the coarsest wavelet level: in the historical per-subband oracle direct beat residual there in 24/24 (HL) and 18/24 (LH) images, a fixed-rule net of +28310 B over Kodak-24, while the luma plane at the same level was a near tie. Coding those four subbands per image directly (r=c) inside the residual frame should cut bpp by about 0.008 at effo
+- Change: frame_wavelet_encode_residual now codes chroma-plane HL/LH subbands at level==levels directly (no coefficient predictor) and sets MIX_DIRECT_FLAG (0x1000, v2 header); frame_wavelet_decode mirrors the rule through the shared mix_direct_coded() helper, and older residual streams without the flag decode unchanged. README mux paragraph updated to the current behaviour.
+- Next: Speed up the bitplane encode, then trial pure-residual vs mixed-direct frames per image (fixed rule loses 422-1209 B on 6/24 images; oracle value about 0.003 bpp), and measure extending the direct rule to chroma LH level 1 (oracle net +1855 B over 24 images).
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.19938 (best before: 3.2068)
+- Critic: Independently rebuilt new and baseline (parent caa65fa38) binaries and reproduced the harness numbers exactly: kodim01 intermediate 504658 B / 3.42243 bpp vs baseline residual 506343 B, kodim19 484059 B (the honestly reported regression case), kodim03 flat kept 405274 B / 2.74844 bpp, all matching b
+- Commit: bcceaf056
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49499816778

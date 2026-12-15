@@ -46,6 +46,26 @@ static inline uint8_t pred_scale_to_code(float s) {
     return best;
 }
 
+// MIX_DIRECT_FLAG rule (shared by frame_wavelet_encode_residual and the
+// frame_wavelet_decode post-pass so the two can never drift apart): in a
+// mixed residual frame, chroma-plane HL/LH subbands at the coarsest
+// decomposition level are coded DIRECTLY (r = c) instead of through the
+// coefficient predictor (r = c - c_hat); every other subband keeps the
+// predictor residual. Basis: in the 2026-09-03 per-subband oracle
+// (2026-09-03-subband-oracle-full24.csv, separate direct/residual encodes),
+// direct beat residual on both chroma coarse HL/LH cells in 24/24 (HL) and
+// 18/24 (LH) images, a fixed-rule net of +28310 B over Kodak-24, while the
+// luma plane at the same level was a near tie. A probe adding the X5a luma
+// reference to the residual chroma planes measured slightly worse (+0.06%),
+// which rules out luma conditioning as the cause and points at the
+// predictor hurting those bands. The rule is a pure function of
+// (plane, orient, level, levels), all carried in the header, so it costs
+// zero transmitted bytes beyond MIX_DIRECT_FLAG itself.
+inline bool mix_direct_coded(int pi, Subband::Orient orient, int level, int levels) {
+    return pi > 0 && levels > 0 && level == levels &&
+           (orient == Subband::Orient::HL || orient == Subband::Orient::LH);
+}
+
 uint8_t filter_to_id(WaveletFilter f) {
     switch (f) {
         case WaveletFilter::Haar: return X_FILTER_ID_HAAR;
@@ -450,10 +470,13 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         }
         for (int si : order) {
             const Subband& s = subs[si];
+            // MIX_DIRECT_FLAG rule: chroma coarse HL/LH bands are coded
+            // directly (r = c, no predictor); all other bands keep r = c - c_hat.
+            bool direct = mix_direct_coded((int)pi, s.orient, s.level, levels);
             for (int y = 0; y < s.h; ++y)
                 for (int x = 0; x < s.w; ++x) {
                     int32_t c = s.coeffs[(size_t)y * s.w + x];
-                    int32_t c_hat = pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
+                    int32_t c_hat = direct ? 0 : pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
                     R[si].coeffs[(size_t)y * s.w + x] = c - c_hat;
                 }
         }
@@ -487,7 +510,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;
     hdr.maxbits = global_maxbits;
-    hdr.residual_mode = 1; // RESIDUAL_FLAG set
+    hdr.residual_mode = (uint16_t)(1u | MIX_DIRECT_FLAG); // residual + per-subband direct rule
     hdr.total_symbols = 0;
     hdr.subbands_per_plane = subbands_per_plane;
     hdr.num_planes = (uint8_t)t.planes.size();
@@ -1606,8 +1629,16 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                 std::vector<std::vector<int32_t>> recon(plane_subs.size());
                 for (size_t si = 0; si < plane_subs.size(); ++si)
                     recon[si].assign(plane_subs[si].coeffs.size(), 0);
+                bool mix_direct = (hdr.residual_mode & MIX_DIRECT_FLAG) != 0;
                 for (int si : order) {
                     const Subband& s = plane_subs[si];
+                    // MIX_DIRECT_FLAG rule (mirrors the encoder): direct-coded
+                    // subbands already hold c, so no predictor is added. Their
+                    // recon entries still publish true c for later subbands.
+                    if (mix_direct && mix_direct_coded((int)pi, s.orient, s.level, levels)) {
+                        recon[si] = plane_subs[si].coeffs;
+                        continue;
+                    }
                     for (int y = 0; y < s.h; ++y)
                         for (int x = 0; x < s.w; ++x) {
                             int32_t c_hat = pred.predict(recon, plane_subs, parent, sib1, sib2, si, x, y);
