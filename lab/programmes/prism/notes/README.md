@@ -69,6 +69,22 @@ The best summaries are `research-complete-negative-ledger.md` and
   Six images regress slightly vs pure residual (oracle predicted the same
   set); a per-image pure-vs-mixed trial would recover those but needs a
   second wavelet encode inside the 30 s budget.
+- 2026-12-16 (extended direct rule v2): `frame_wavelet_encode_residual` now
+  sets `MIX_DIRECT2_FLAG` (0x2000) and codes two more cells directly
+  (`mix_direct_coded_v2`): chroma LH at level 1 (coarsest detail band;
+  oracle wins 24/24 plane 1, 23/24 plane 2, net +1855 B) and the luma LL
+  band at level 0 (wins 24/24, net +785 B). Weak oracle cells (13-19/24
+  wins, +38..+193 B each: luma HL/LH level 1 and 4, chroma HL/HH level 1)
+  deliberately excluded. Quad in-frame probe (kodim01/05/13/19, effort 3):
+  LH1 saved 72/36/50/110 B, luma LL a further 31/54/61/33 B (oracle quad
+  sums 250 B and 171 B, so nets transfer with negligible interaction).
+  Streams with only the v1 flag still decode pixel-exact (verified on
+  v1-encoded quad streams with the new binary). Full harness bench:
+  3.19867 bpp vs 3.19938 accepted (-0.00071, about -2510 B total),
+  check.sh 264/264 + fuzz 300 PASS, encode unchanged at 21-24 s/image on
+  the session runner (limit 30 s). Per-image/per-plane pure-vs-mixed
+  trial still not attempted: at 21-24 s baseline it would risk the 30 s
+  budget, so speed up bitplane encode first.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -83,9 +99,11 @@ The best summaries are `research-complete-negative-ledger.md` and
    Concrete first candidate: trial pure-residual vs mixed-direct frames per
    image (fixed rule loses on 6/24 images by 422-1209 B in the oracle;
    recovering those is worth roughly 4507 B/24 img ~ 0.003 bpp).
-4. Extend the direct rule to chroma LH at level 1 (oracle net +1855 B/24 img,
-   wins 24/24 and 23/24 on the two chroma planes): small, measure before
-   adopting. Ruled out: X5a luma reference for residual chroma (+0.06% quad).
+4. Remaining weak direct-rule cells (oracle nets +38..+193 B each, 13-19/24
+   wins: luma HL/LH at levels 1 and 4, chroma HL/HH at level 1; +490 B total
+   over Kodak-24). Excluded from the v2 rule as near-noise; only revisit
+   with in-frame full-24 evidence. Ruled out: X5a luma reference for
+   residual chroma (+0.06% quad).
 
 Resolved: joint colour x predictor exhaustive search measured ~0.00% gain
 over production choices on kodim01/kodim03 (probe, full-res trial bytes);

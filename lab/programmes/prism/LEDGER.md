@@ -43,3 +43,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and baseline (parent caa65fa38) binaries and reproduced the harness numbers exactly: kodim01 intermediate 504658 B / 3.42243 bpp vs baseline residual 506343 B, kodim19 484059 B (the honestly reported regression case), kodim03 flat kept 405274 B / 2.74844 bpp, all matching b
 - Commit: bcceaf056
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49499816778
+
+## e0005 · 2026-12-16 06:02 UTC · accepted
+
+**Extend direct coding to luma LL and chroma LH level 1**
+
+- Hypothesis: Coding the luma LL band and the chroma LH level-1 band directly (no coefficient predictor) inside the residual wavelet frame will cut Kodak-24 bpp, because the full-24 oracle shows direct beating residual there in 24/24, 24/24 and 23/24 images (nets +785 B and +1855 B), while the predictor helps the remaining bands.
+- Change: Add MIX_DIRECT2_FLAG (0x2000) and mix_direct_coded_v2 in the residual wavelet frame: v1 chroma HL/LH at level==levels, plus luma LL at level 0 and chroma LH at level 1 coded direct (r=c); decode mirrors by flag, and v1-flag streams still decode with the v1 rule.
+- Next: Speed up the wavelet bitplane encode, then trial pure-residual vs mixed per chroma plane to recover the fixed-rule regressions (oracle worth about 4507 B over Kodak-24); weak positive oracle cells (+490 B total) are not worth a session alone.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.19867 (best before: 3.19938)
+- Critic: Independently rebuilt new and parent (4fdd4d72a) binaries and reproduced the harness numbers exactly: kodim01 new 504555 B / 3.42173 bpp vs parent v1 504658 B, kodim19 483916 B / 3.28177 bpp, kodim03 flat kept 405274 B / 2.74844 bpp, bench.json mean recomputed from per-image values as 3.198674 (clai
+- Commit: 3ebd86fac
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49723156862

@@ -30,12 +30,15 @@ constexpr uint16_t SPATIAL_P2_FLAG = 0x400; // bit 10: Route 10 D2 R10-3 - P2 ML
 constexpr uint16_t SPATIAL_P4_FLAG = 0x800; // bit 11: P4 attention-gated spatial predictor on raw RGB
 constexpr uint16_t SPATIAL_TYPE_MASK = 0xF00; // bits 8-11: spatial predictor type mask
 constexpr uint16_t MIX_DIRECT_FLAG = 0x1000; // bit 12: residual frame with per-subband direct coding (see mix_direct_coded)
+constexpr uint16_t MIX_DIRECT2_FLAG = 0x2000; // bit 13: extended per-subband direct rule (see mix_direct_coded_v2)
 // Assert uniqueness so a reused bit fails to compile.
 static_assert((R7A_FLAG & (1u|2u|4u|8u|16u|64u)) == 0, "R7A_FLAG collides");
 static_assert((R7B_FLAG & (1u|2u|4u|8u|16u|32u)) == 0, "R7B_FLAG collides");
 static_assert((SPATIAL_P1_FLAG & (1u|2u|4u|8u|16u|32u|64u|128u)) == 0, "SPATIAL_P1_FLAG collides");
 static_assert(R7A_FLAG <= 128 && R7B_FLAG <= 128, "residual_mode low byte overflow");
 static_assert((MIX_DIRECT_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT_FLAG collides with spatial type mask");
+static_assert((MIX_DIRECT2_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT2_FLAG collides with spatial type mask");
+static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG collides with MIX_DIRECT_FLAG");
 
 struct WaveletHeader {
     uint8_t filter_id = X_FILTER_ID_53; // 0 Haar, 1 Le Gall 5/3, 2 Reversible 9/7
