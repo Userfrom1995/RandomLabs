@@ -815,15 +815,60 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   }
 
   // Touch swipe on the canvas (up-right flick) must not error or leave play.
+  // Steering must already have fired on touchmove, before touchend: read the
+  // harness swipe log while the finger is still down.
   const box = await evalJs(ws, `(() => { const r = document.getElementById('game-canvas').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const swipeLog = async () => evalJs(ws, `window.__mcSwipeLog.map((e) => [e[0], e[1]])`);
+  // Touch dispatches land asynchronously, so poll for the expected count
+  // instead of reading the log in the same tick as the dispatch.
+  const waitSwipes = async (n) => {
+    const deadline = Date.now() + 3000;
+    let log = await swipeLog();
+    while (log.length < n && Date.now() < deadline) {
+      await sleep(50);
+      log = await swipeLog();
+    }
+    return log;
+  };
+  await evalJs(ws, `window.__mcSwipeLog.length = 0`);
   await send(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box[0], y: box[1], id: 1 }] });
   for (let i = 1; i <= 5; i++) {
     await send(ws, 'Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box[0] + i * 20, y: box[1] - i * 20, id: 1 }] });
   }
+  const firedBeforeEnd = await waitSwipes(1);
+  console.log('swipes fired before touchend (diagonal flick):', JSON.stringify(firedBeforeEnd));
+  assert(firedBeforeEnd.length >= 1, 'swipe steering fires on touchmove, before touchend, got: ' + JSON.stringify(firedBeforeEnd));
+  assert(firedBeforeEnd.every((e) => e[0] > 0 && e[1] < 0),
+    'mid-drag swipes keep the flick direction (right/up), got: ' + JSON.stringify(firedBeforeEnd));
   await send(ws, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await sleep(800);
   const stillPlaying = await evalJs(ws, `document.getElementById('panel-title').hidden && document.getElementById('panel-pause').hidden && document.getElementById('panel-over').hidden`);
   assert(stillPlaying === true, 'touch swipe handled, game continues');
+
+  // One held L-drag steers twice without lifting: right segment, then a
+  // downward segment measured from the re-anchored point (not cumulative
+  // from the touchstart, which would read as a rightward tie), and the
+  // touchend adds no third swipe for the same drag.
+  await evalJs(ws, `window.__mcSwipeLog.length = 0`);
+  const box2 = await evalJs(ws, `(() => { const r = document.getElementById('game-canvas').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  await send(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box2[0], y: box2[1], id: 1 }] });
+  await send(ws, 'Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box2[0] + 60, y: box2[1], id: 1 }] });
+  await waitSwipes(1);
+  await send(ws, 'Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box2[0] + 60, y: box2[1] + 60, id: 1 }] });
+  const heldDrag = await waitSwipes(2);
+  console.log('swipes fired before touchend (held L-drag):', JSON.stringify(heldDrag));
+  assert(heldDrag.length >= 2, 'held drag steers on both segments before touchend, got: ' + JSON.stringify(heldDrag));
+  const rightSeg = heldDrag[heldDrag.length - 2] || [0, 0];
+  const downSeg = heldDrag[heldDrag.length - 1] || [0, 0];
+  assert(rightSeg[0] >= 24 && Math.abs(rightSeg[0]) >= Math.abs(rightSeg[1]),
+    'first held-drag segment steers right, got: ' + JSON.stringify(rightSeg));
+  assert(downSeg[1] >= 24 && Math.abs(downSeg[1]) > Math.abs(downSeg[0]),
+    'second held-drag segment re-anchors and steers down, got: ' + JSON.stringify(downSeg));
+  await send(ws, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+  const afterHeldEnd = await swipeLog();
+  assert(afterHeldEnd.length === heldDrag.length,
+    'touchend does not re-fire a drag that already steered, got: ' + JSON.stringify(afterHeldEnd));
 
   // Mobile viewport: board must be visible without scrolling.
   await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

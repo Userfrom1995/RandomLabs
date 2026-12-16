@@ -29,6 +29,12 @@
  *   suppressed.
  * - Tap (short touch without move on the canvas) equals Enter: it clicks the
  *   visible panel's [data-primary] button, and does nothing while playing.
+ * - Swipe steering fires on touchmove as soon as a drag crosses the 24px
+ *   deadzone (the same deadzone Rust applies in swipe_dir), and each fired
+ *   segment re-anchors the drag, so one held finger can steer through
+ *   several turns without lifting. A drag that fired mid-move never reads
+ *   as a tap on touchend; only the leftover segment past the last anchor
+ *   can still fire there.
  * - Canvas sizing: the Rust frame is exactly w*h*4 RGBA with the board
  *   fractionally scaled to fill the canvas (letterboxed only when the
  *   canvas aspect differs from the 224x248 board), so the browser never
@@ -1396,24 +1402,64 @@
   }
 
   // ---------- touch ----------
+  var SWIPE_DEADZONE_PX = 24; // must match Rust SWIPE_DEADZONE_PX (swipe_dir).
+  // Test/E2E seam: every mc_swipe delta this harness forwards, capped so a
+  // long session cannot grow it without bound. The browser harness reads
+  // it to prove steering fires before touchend and re-anchors per segment.
+  window.__mcSwipeLog = [];
   var touchStart = null;
+  function fireSwipe(dx, dy) {
+    if (!exp) return;
+    try { exp.mc_swipe(dx, dy); } catch (err) { /* ignore */ } // Rust applies the deadzone.
+    window.__mcSwipeLog.push([dx, dy]);
+    if (window.__mcSwipeLog.length > 64) window.__mcSwipeLog.shift();
+  }
+  function touchById(list, id) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
+  }
   function onTouchStart(e) {
     unlockAudio();
     if (e.touches.length !== 1) { touchStart = null; return; }
     var t = e.touches[0];
-    touchStart = { x: t.clientX, y: t.clientY, t: performance.now() };
+    touchStart = { x: t.clientX, y: t.clientY, t: performance.now(), id: t.identifier, swiped: false };
+  }
+  function onTouchMove(e) {
+    if (!touchStart) return;
+    var t = touchById(e.touches, touchStart.id) || (e.touches.length === 1 ? e.touches[0] : null);
+    if (!t) { touchStart = null; return; }
+    var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_DEADZONE_PX) return;
+    fireSwipe(dx, dy);
+    // Re-anchor: the next segment of this same held drag is measured from
+    // here, so continuing to drag steers again (through a corner) instead
+    // of needing a lift and a fresh swipe.
+    touchStart.x = t.clientX;
+    touchStart.y = t.clientY;
+    touchStart.swiped = true;
   }
   function onTouchEnd(e) {
     if (!touchStart) return;
     var s = touchStart;
     touchStart = null;
-    var t = e.changedTouches[0];
+    var t = touchById(e.changedTouches, s.id) || e.changedTouches[0];
+    if (!t) return;
     var dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (s.swiped) {
+      // Steering already fired mid-drag, so this is never a tap. Only a
+      // leftover segment that itself crossed the deadzone still counts.
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_DEADZONE_PX) fireSwipe(dx, dy);
+      return;
+    }
     var dist = Math.sqrt(dx * dx + dy * dy);
     var dt = performance.now() - s.t;
     if (dist < 10 && dt < 300) { clickPrimary(); return; } // tap equals Enter.
-    if (!exp) return;
-    try { exp.mc_swipe(dx, dy); } catch (err) { /* ignore */ } // Rust applies the deadzone.
+    fireSwipe(dx, dy);
+  }
+  function onTouchCancel() {
+    touchStart = null; // a cancelled drag is neither a tap nor a swipe.
   }
 
   function padBind(btn, id) {
@@ -1472,7 +1518,9 @@
       document.addEventListener(ev, function () { unlockAudio(); }, { passive: true });
     });
     canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
     canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
     document.addEventListener('visibilitychange', function () {
       if (document.hidden && isPlaying() && exp) {
         try { exp.mc_press(2); } catch (e) { /* ignore */ }

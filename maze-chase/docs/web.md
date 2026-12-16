@@ -48,7 +48,11 @@ open, P/Esc always Back out and M always toggles mute, whatever those keys
 are bound to in play. Leaving Settings cancels an armed key capture.
 
 Touch: swipe on the board to steer (24 px deadzone, dominant axis
-wins, so taps never turn Rill); an on-screen direction pad appears on
+wins, so taps never turn Rill). Steering fires as soon as a drag crosses
+the deadzone while the finger is still down, and each fired segment
+re-anchors the drag, so one held drag can turn through a corner without
+lifting; a final segment that itself crosses the deadzone still counts
+when the finger lifts. An on-screen direction pad appears on
 coarse pointers (or via "Toggle touch pad"); tapping a panel's primary
 button activates it. There is no gamepad API on the web layer by design:
 keyboard plus touch is the full control scheme (see the matrix).
@@ -134,8 +138,9 @@ the HUD previews that state until you press Start.
 - Headless-chromium E2E over CDP against the served page: boot with
   zero console errors, title visible with no focus scroll, canvas
   paints varied pixels, real button click starts play, real ArrowUp
-  keypresses score, P pauses and Resume returns, touch swipe keeps the
-  game alive, mobile viewport (390 by 844) shows the board near the
+  keypresses score, P pauses and Resume returns, touch steering fires
+  mid-drag before touchend and re-anchors through a held L-drag, mobile
+  viewport (390 by 844) shows the board near the
   top, and the unlock chip is fully on-screen and hit-testable at
   390x844 and 320x480. A boot-gate E2E serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
