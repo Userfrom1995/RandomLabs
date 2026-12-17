@@ -35,7 +35,10 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   top, the 480x320 pause Resume bound/hit test, scores panel restoring a
   persisted row across reload plus in-page clear, the three labeled mixer
   rows, the unlock chip's full first-viewport geometry at 390x844 and
-  320x480, the summed-output limiter at 100/100, gameplay screenshots to
+  320x480, the short-landscape (568x320, 480x320, 844x390) board and
+  HUD score fully inside the viewport with swipe steering firing and
+  the forced touch pad still showing, the summed-output limiter at
+  100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind
   capture lifecycle around Settings form controls at the shipped page and

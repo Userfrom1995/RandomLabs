@@ -54,7 +54,10 @@ re-anchors the drag, so one held drag can turn through a corner without
 lifting; a final segment that itself crosses the deadzone still counts
 when the finger lifts. An on-screen direction pad appears on
 coarse pointers (or via "Toggle touch pad"); tapping a panel's primary
-button activates it. There is no gamepad API on the web layer by design:
+button activates it. In short landscape (viewport height at most
+420 px and wider than tall) the pad stays hidden below the board and
+swipe on the board is the steering control, unless the pad is toggled
+on explicitly. There is no gamepad API on the web layer by design:
 keyboard plus touch is the full control scheme (see the matrix).
 
 ## Screens
@@ -114,7 +117,13 @@ block (when shown) is reserved, and on stacked narrow layouts by the
 HUD block too while the board would stay at least 340 px tall. On
 viewports too short for that budget the page scrolls instead of
 shrinking the board below readability, and very small canvases
-shrink the whole board rather than clipping it. HUD text (score,
+shrink the whole board rather than clipping it. Short landscape
+(height at most 420 px, wider than tall) is the exception: the
+header compresses to one row and the stage lays the board beside
+the HUD, with the board height capped to the viewport below the
+header (no pad or HUD reserve, no minimum-height floor), so the
+whole maze and the score stay on screen at the cost of a smaller
+board. HUD text (score,
 best, wicks, level, mode, pickups with a completion bar, tune,
 fright/relish badges) is DOM, updated at 4 Hz; frame diagnostics
 stay hidden until enabled in Settings.
@@ -141,8 +150,11 @@ the HUD previews that state until you press Start.
   keypresses score, P pauses and Resume returns, touch steering fires
   mid-drag before touchend and re-anchors through a held L-drag, mobile
   viewport (390 by 844) shows the board near the
-  top, and the unlock chip is fully on-screen and hit-testable at
-  390x844 and 320x480. A boot-gate E2E serves hand-built stale modules
+  top, the unlock chip fully on-screen and hit-testable at
+  390x844 and 320x480, and the short-landscape (568x320, 480x320,
+  844x390) board and HUD score fully inside the viewport with swipe
+  steering and the forced touch pad both working. A boot-gate E2E
+  serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,
   reduced-motion/high-contrast settings, theme, difficulty) lands on the

@@ -23,3 +23,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (onTouchMove fires mc_swipe past the 24px deadzone and re-anchors, touchend fires only a leftover deadzone segment for an already-steered drag and never taps it, touchcancel clears state, capped __mcSwipeLog seam; E2E and docs updated, no Rust touched). Independently 
 - Commit: 592d1cd60
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49895312623
+
+## e0003 · 2026-12-17 17:33 UTC · accepted
+
+**Show whole board and HUD in short landscape viewports**
+
+- Hypothesis: In short landscape the bottom of the portrait maze is off-screen (only 28% of board height visible at 568x320 in a headless probe), so a landscape cap plus row layout will trade tile size for a fully visible maze and score without scrolling. Compressing the header to one row and placing the HUD beside the board should recover most of the lost height.
+- Change: Web layer only: short-landscape CSS in index.html (max-height 420px and landscape: one-row header, board beside HUD, pad hidden behind swipe but still shown when forced), sizeCanvas cap to viewport-minus-header with no pad/HUD reserve or 240px floor in web/maze-chase.js, new browser-e2e landscape surface section, docs/web.md plus regenerated web.html, e2e README, notes. No Rust changed, wasm byte-
+- Next: Compact score strip above the board on short stacked portrait layouts (375x667, 320x568), where the HUD still sits below the fold while the board stays large.
+- Critic: Accepted: web-layer-only change (short-landscape CSS in index.html, sizeCanvas cap skipping pad/HUD reserves and the 240px floor in web/maze-chase.js, new browser-e2e landscape section, docs and notes updated; no Rust touched, wasm sha256 e7f43405...c9cb at 212,732 bytes matches the harness rebuild 
+- Commit: dcf762892
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50110979158

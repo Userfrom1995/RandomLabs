@@ -966,6 +966,55 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     assert((await evalJs(ws, `document.getElementById('panel-pause').hidden`)) === true,
       `pause Resume returns to play at ${vw}x${vh}`);
   }
+
+  // Short landscape play surface: the whole board and the HUD score must
+  // sit inside the viewport beside each other (compressed one-row
+  // header, board height capped below it), with the direction pad
+  // hidden but swipe steering still firing on the board. Forcing the
+  // pad on still shows it (the toggle is a real control, not a stub).
+  for (const [vw, vh] of [[568, 320], [480, 320], [844, 390]]) {
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 700 });
+    await sleep(400);
+    await evalJs(ws, `window.scrollTo(0, 0)`);
+    await sleep(150);
+    const surf = await evalJs(ws, `(() => {
+      const c = document.getElementById('game-canvas').getBoundingClientRect();
+      const h = document.getElementById('hud').getBoundingClientRect();
+      const s = document.getElementById('hud-score').getBoundingClientRect();
+      const hdr = document.querySelector('header').getBoundingClientRect();
+      const hit = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
+      return [c.top, c.bottom, c.left, c.right, h.top, h.bottom, s.top, s.bottom,
+        innerWidth, innerHeight, hdr.height,
+        (hit === document.getElementById('hud-score')) ? 1 : 0,
+        getComputedStyle(document.getElementById('dpad')).display,
+        document.getElementById('panel-pause').hidden ? 1 : 0,
+        document.getElementById('panel-title').hidden ? 1 : 0].map((v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v);
+    })()`);
+    console.log(`short landscape surface ${vw}x${vh}:`, JSON.stringify(surf));
+    assert(surf[13] === 1 && surf[14] === 1, `game is playing at ${vw}x${vh}`);
+    assert(surf[0] >= 0 && surf[1] <= surf[9] && surf[2] >= 0 && surf[3] <= surf[8],
+      `whole board is inside ${vw}x${vh} without scrolling (board ${surf[0]}..${surf[1]} of ${surf[9]})`);
+    assert(surf[4] >= 0 && surf[5] <= surf[9] && surf[6] >= 0 && surf[7] <= surf[9] && surf[11] === 1,
+      `HUD score is inside ${vw}x${vh} and hit-testable (score ${surf[6]}..${surf[7]} of ${surf[9]})`);
+    assert(surf[10] <= 72, `header compresses to one row at ${vw}x${vh} (${surf[10]}px)`);
+    assert(surf[12] === 'none', `direction pad stays hidden in short landscape at ${vw}x${vh} (swipe steers)`);
+    await evalJs(ws, `window.__mcSwipeLog.length = 0`);
+    const lbox = await evalJs(ws, `(() => { const r = document.getElementById('game-canvas').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await send(ws, 'Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: lbox[0], y: lbox[1], id: 1 }] });
+    await send(ws, 'Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: lbox[0] + 60, y: lbox[1], id: 1 }] });
+    const lswipes = await waitSwipes(1);
+    await send(ws, 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(200);
+    assert(lswipes.length >= 1 && lswipes[0][0] > 0 && Math.abs(lswipes[0][0]) >= Math.abs(lswipes[0][1]),
+      `swipe steering fires on the board in short landscape at ${vw}x${vh}, got: ` + JSON.stringify(lswipes));
+    const padShown = await evalJs(ws, `(() => {
+      document.body.classList.add('pad-force');
+      const d = getComputedStyle(document.getElementById('dpad')).display;
+      document.body.classList.remove('pad-force');
+      return d;
+    })()`);
+    assert(padShown === 'grid', `forcing the touch pad still shows it at ${vw}x${vh}, got: ${padShown}`);
+  }
   await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(300);
 

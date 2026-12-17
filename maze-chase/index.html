@@ -222,6 +222,29 @@
        match that specificity or the four-column HUD never applies. */
     aside#hud dl { grid-template-columns: repeat(4, auto); }
   }
+  /* Short landscape phones (for example 568x320, 480x320, 844x390): the
+     board is portrait, so a stacked page puts most of the maze below the
+     fold. Lay the stage out as a row instead: the header compresses to
+     one row, the board sits beside the HUD (sizeCanvas caps its height
+     to the space below the header), and the direction pad stays hidden
+     because swipe steering on the board works at this size. Explicitly
+     toggling the pad (body.pad-force above, higher specificity) still
+     shows it below the board. */
+  @media (max-height: 420px) and (orientation: landscape) {
+    header { flex-wrap: nowrap; gap: 8px; padding: 6px 12px; }
+    header h1 { font-size: 1rem; white-space: nowrap; }
+    header h1 .sub { display: none; }
+    header button { min-height: 36px; padding: 4px 10px; margin: 0; }
+    .site-menu > summary { min-height: 36px; padding: 4px 10px; }
+    main { padding: 8px 12px; }
+    .stage { flex-direction: row; }
+    aside#hud { flex: 0 0 240px; width: auto; padding: 10px 14px; }
+    aside#hud dl { grid-template-columns: auto 1fr; }
+    #dpad { display: none; }
+  }
+  @media (max-height: 420px) and (orientation: landscape) and (max-width: 560px) {
+    aside#hud { flex-basis: 176px; padding: 10px 12px; }
+  }
 </style>
 </head>
 <body>

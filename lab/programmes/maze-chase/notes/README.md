@@ -68,13 +68,44 @@ test now polls for the expected count. Full check green (645 tests,
 verify 19/19, wasm byte-identical: no Rust changed) and all five
 browser E2E suites green.
 
+## Done (2026-12-17 session): short landscape shows the whole board
+
+Probe before (headless Chrome, CDP device metrics DPR2, playing):
+568x320 canvas 523x579 CSS px with only 28% of its height in the
+viewport (header 142 px tall, HUD at y819..957); 480x320 canvas
+442x489 (35%); 844x390 canvas 541x599 (49%). The bottom of the maze
+was off-screen in landscape. Fix, web layer only:
+
+- `index.html` CSS at `(max-height: 420px) and (orientation:
+  landscape)`: header compresses to one row (nowrap, subtitle
+  hidden, 36 px controls), main padding shrinks, `.stage` becomes a
+  row (board beside HUD, HUD back to the two-column list, 176 px
+  basis at widths up to 560), and `#dpad` hides (swipe steers; the
+  higher-specificity `body.pad-force` rule still shows it when the
+  pad is toggled on).
+- `web/maze-chase.js` `sizeCanvas`: short landscape skips the pad,
+  pad-toggle and HUD reserves and the 240 px floor, capping board
+  height to the viewport below the compressed header (96 px guard
+  for degenerate heights), and reads available width from the
+  flex-sized wrap beside the HUD.
+
+Measured after (same probe): 568x320 and 480x320 canvas 229x254
+(y58..312 of 320), HUD and its score (y68..92) fully in the viewport,
+header 50 px; 844x390 canvas 293x324 (y58..382 of 390), HUD beside
+it. Portrait and desktop probe numbers unchanged (390x844 canvas
+358x396, 375x667 343x380, 320x568 267x296, 1440x900 630x698). New
+`browser-e2e.js` section asserts board, HUD score (hit-tested),
+header height, hidden pad, a fired swipe and a forced pad at all
+three landscape sizes. Full check green (645 tests, verify 19/19,
+wasm byte-identical at 212,732 bytes: no Rust changed) and all five
+browser E2E suites green (site-e2e 680 assertions, including the
+opened Site menu at 480x320 and 568x320 under the compressed
+header). Tradeoff accepted: tiles are smaller in short landscape,
+but the maze is fully visible instead of mostly off-screen.
+
 ## Next steps
 
 1. Short stacked viewports (375x667, 320x568) now put the HUD below the
    fold to keep the board large; consider a compact score strip above
    the board on narrow layouts, or accept and document.
-2. Short landscape viewports (568x320) keep the scroll fallback: the
-   board top is visible but the page scrolls. A landscape-specific cap
-   (board height = viewport minus header) would trade size for a fully
-   visible maze.
-3. Add levels with distinct layouts once the core loop feels right.
+2. Add levels with distinct layouts once the core loop feels right.

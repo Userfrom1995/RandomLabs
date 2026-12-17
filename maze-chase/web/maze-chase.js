@@ -42,7 +42,9 @@
  *   aspect, capped so board plus touch pad fit the viewport under the
  *   sticky header (and the stacked HUD too, while the board stays tall
  *   enough to read); on viewports too short for that budget the page
- *   scrolls instead of shrinking the board below readability.
+ *   scrolls instead of shrinking the board below readability. Short
+ *   landscape is the exception: board beside HUD under a compressed
+ *   one-row header, board height capped to the viewport below it.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -329,12 +331,19 @@
   // below that, board readability wins and the HUD sits below the fold
   // (the page scrolls). When the budget would force the board under
   // 240px tall, the cap lifts and the page scrolls instead.
+  // Short landscape (height at most 420px, wider than tall) is the
+  // exception: the page CSS lays the stage out as a row (board beside
+  // the HUD, one-row header, pad hidden behind swipe), so the cap is
+  // the viewport height below that header with no pad or HUD reserve
+  // and no 240px floor. A partly off-screen maze cannot be played at
+  // all, so a smaller fully visible board wins there.
   var BOARD_ASPECT_W = 224, BOARD_ASPECT_H = 248;
   var HUD_RESERVE_PX = 150;
   var HUD_CAP_MIN_H_PX = 340;
   var MIN_CAPPED_H_PX = 240;
   function sizeCanvas() {
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var shortLandscape = window.innerHeight <= 420 && window.innerWidth > window.innerHeight;
     // Available width: in the stacked (column) layout the wrap shrink-wraps
     // its canvas (align-items: flex-start), so reading the wrap would feed
     // back a height-capped size forever and the board could never grow
@@ -342,7 +351,7 @@
     // main content width there. In the row layout the wrap is flex-sized
     // beside the HUD, independent of the canvas inside it.
     var avail;
-    if (window.innerWidth <= 760 && canvasWrap && canvasWrap.parentElement) {
+    if (window.innerWidth <= 760 && !shortLandscape && canvasWrap && canvasWrap.parentElement) {
       avail = canvasWrap.parentElement.clientWidth;
     } else {
       avail = (canvasWrap && canvasWrap.clientWidth) || window.innerWidth;
@@ -350,23 +359,37 @@
     var cssW = Math.min(avail, window.innerWidth * 0.92);
     var cssH = Math.round(cssW * BOARD_ASPECT_H / BOARD_ASPECT_W);
     var headerEl = document.querySelector('header');
-    var reserved = (headerEl ? headerEl.offsetHeight : 0) + 16; // main top padding
-    var dpadEl = $('dpad');
-    if (dpadEl && dpadEl.offsetHeight) reserved += dpadEl.offsetHeight + 12; // + margin-top
-    var padBtn = $('btn-pad');
-    if (padBtn && padBtn.parentElement) {
-      // The toggle paragraph: button height plus its block margins.
-      reserved += padBtn.parentElement.getBoundingClientRect().height + 32;
+    var reserved;
+    if (shortLandscape) {
+      // Compressed one-row header (page CSS) plus the 8px main top
+      // padding and breathing room. The pad and its toggle sit below
+      // the board and are not reserved: swipe steers on the board.
+      reserved = (headerEl ? headerEl.offsetHeight : 0) + 8 + 8;
+    } else {
+      reserved = (headerEl ? headerEl.offsetHeight : 0) + 16; // main top padding
+      var dpadEl = $('dpad');
+      if (dpadEl && dpadEl.offsetHeight) reserved += dpadEl.offsetHeight + 12; // + margin-top
+      var padBtn = $('btn-pad');
+      if (padBtn && padBtn.parentElement) {
+        // The toggle paragraph: button height plus its block margins.
+        reserved += padBtn.parentElement.getBoundingClientRect().height + 32;
+      }
+      reserved += 24; // bottom breathing room
     }
-    reserved += 24; // bottom breathing room
     var maxCssH = window.innerHeight - reserved;
-    if (window.innerWidth <= 760) {
+    if (!shortLandscape && window.innerWidth <= 760) {
       // Stacked layout: tighten to also fit the HUD block, but only while
       // the capped board stays tall enough to read easily.
       var withHud = maxCssH - HUD_RESERVE_PX - 16; // HUD block + stage gap
       if (cssH > withHud && withHud >= HUD_CAP_MIN_H_PX) maxCssH = withHud;
     }
-    if (maxCssH >= MIN_CAPPED_H_PX && cssH > maxCssH) {
+    if (shortLandscape) {
+      if (maxCssH < 96) maxCssH = 96;
+      if (cssH > maxCssH) {
+        cssH = maxCssH;
+        cssW = Math.round(cssH * BOARD_ASPECT_W / BOARD_ASPECT_H);
+      }
+    } else if (maxCssH >= MIN_CAPPED_H_PX && cssH > maxCssH) {
       cssH = maxCssH;
       cssW = Math.round(cssH * BOARD_ASPECT_W / BOARD_ASPECT_H);
     }
