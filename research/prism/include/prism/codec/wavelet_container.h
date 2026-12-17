@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/codec/wavelet.h"
+#include "prism/codec/color.h"
 #include "prism/codec/container.h"
 #include "prism/types.h"
 #include <vector>
@@ -41,6 +42,12 @@ static_assert((MIX_DIRECT2_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT2_FLAG col
 static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG collides with MIX_DIRECT_FLAG");
 
 struct WaveletHeader {
+    // Colour transform applied before the wavelet lift (ColorTransform id).
+    // Serialized in the envelope ct byte (written 1=YCoCgR for BD8 by all
+    // pre-existing writers, 0=None for BD16), so signalling costs zero bytes.
+    // frame_wavelet_decode inverts it generically via invert_color; streams
+    // written before this field existed carry 1 and decode unchanged.
+    uint8_t color_id = 1;
     uint8_t filter_id = X_FILTER_ID_53; // 0 Haar, 1 Le Gall 5/3, 2 Reversible 9/7
     uint8_t levels = X_DEFAULT_LEVELS;
     uint8_t maxbits = 0;
@@ -141,7 +148,8 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 // invariant I29); the round trip stays byte-exact.
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster,
                                                     WaveletFilter filter, int levels,
-                                                    size_t& net_out);
+                                                    size_t& net_out,
+                                                    ColorTransform color = ColorTransform::YCoCgR);
 
 // FRAME-WAVELET-ROUTE5 (issue #130): the autoregressive learned rANS frontend.
 // Codes the predictor residual r = c - c_hat through the Route5Coder (hybrid-uint

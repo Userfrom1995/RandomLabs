@@ -98,6 +98,34 @@ TEST(X6Predictor, ResidualRoundtrip) {
     }
 }
 
+// Colour-selected residual frame (effort>=3 mux candidate): a non-default
+// reversible colour transform (ROT_GBR) round-trips pixel-exact through the
+// generic invert_color decode, and the choice is signalled in the envelope
+// ct byte (hdr.color_id) at zero transmitted cost. The default YCoCgR path
+// is covered by ResidualRoundtrip above.
+TEST(X6Predictor, ResidualRoundtripRotGbr) {
+    std::mt19937 rng(4242);
+    for (int levels = 1; levels <= 5; ++levels) {
+        Raster r = make_raster(48, 48, 3, 8, rng);
+        size_t net = 0;
+        auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, levels, net,
+                                                   ColorTransform::ROT_GBR);
+        EXPECT_EQ(bytes.size(), net);
+        WaveletFrame frame = wavelet_container_decode(bytes);
+        EXPECT_EQ((int)frame.hdr.color_id, (int)ColorTransform::ROT_GBR);
+        Raster dec = frame_wavelet_decode(bytes);
+        EXPECT_EQ(dec, r) << "levels " << levels;
+    }
+    // BD16 ignores the colour argument (biased transforms overflow u16) and
+    // still round-trips.
+    Raster r16 = make_raster(40, 40, 3, 16, rng);
+    size_t net = 0;
+    auto bytes = frame_wavelet_encode_residual(r16, WaveletFilter::LeGall53, 4, net,
+                                               ColorTransform::ROT_GBR);
+    Raster dec = frame_wavelet_decode(bytes);
+    EXPECT_EQ(dec, r16);
+}
+
 TEST(X6Predictor, ResidualRoundtripBd16) {
     std::mt19937 rng(13);
     Raster r = make_raster(40, 40, 3, 16, rng);

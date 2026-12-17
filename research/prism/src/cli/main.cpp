@@ -4607,8 +4607,27 @@ int main(int argc, char* argv[]) {
                             bytes = std::move(wbytes);
                             mux_wavelet = true;
                         }
+                        // Second colour candidate: ROT_GBR (butterfly on
+                        // (G,B,R)) beside the historical YCoCgR. The flat
+                        // path already trials the D4c rotation family
+                        // per image; the wavelet frame hardcoded YCoCgR.
+                        // Quad probe (kodim01/05/13/19, bench-subband
+                        // --color): ROT_GBR won 3/4 images vs YCoCgR
+                        // (-89/-808/-3172 B, +301 B on kodim19), so a
+                        // per-image trial of the two is never-expand
+                        // against the current wavelet stream by
+                        // construction. The choice rides the envelope ct
+                        // byte at zero transmitted cost.
+                        auto gbytes = frame_wavelet_encode_residual(
+                            r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS, net,
+                            ColorTransform::ROT_GBR);
+                        if (gbytes.size() < bytes.size()) {
+                            bytes = std::move(gbytes);
+                            mux_wavelet = true;
+                        }
                     } catch (...) {
-                        // Fall back to the flat stream already encoded.
+                        // Keep the best stream encoded so far (flat, or the
+                        // first wavelet candidate if it already won).
                     }
                 }
                 std::cout << "encoded " << r.w << "x" << r.h << " ch=" << (int)r.num_channels()
@@ -6040,6 +6059,7 @@ int main(int argc, char* argv[]) {
             float blend_override = -1.0f;
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
+            int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
             // N-way mux oracle paths (issue #130, 2026-09-03): 0 = P0 residual
             // (default), 1 = P2 direct (via --direct), 2 = R6B (--r6b),
             // 3 = R6C (--r6c [--kb N]), 4 = R7 MED (--r7),
@@ -6054,6 +6074,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--kodak" && i + 1 < argc) kodak = argv[++i];
                 else if (a == "--out" && i + 1 < argc) outcsv = argv[++i];
                 else if (a == "--blend" && i + 1 < argc) blend_override = std::stof(argv[++i]);
+                else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--direct") direct = true;
                 else if (a == "--r9-tree") r9tree = true;
                 else if (a == "--r6b") muxpath = 2;
@@ -6111,7 +6132,8 @@ int main(int argc, char* argv[]) {
                 else if (muxpath == 4) bytes = frame_wavelet_encode_r7(r, filter, levels, net, false, false);
                 else if (muxpath == 5) bytes = frame_wavelet_encode_route5(r, filter, levels, net);
                 else if (direct) bytes = frame_wavelet_encode(r, filter, levels, net);
-                else bytes = frame_wavelet_encode_residual(r, filter, levels, net);
+                else bytes = frame_wavelet_encode_residual(r, filter, levels, net,
+                                                            (ColorTransform)color_id);
                 if (net != bytes.size()) {
                     std::cerr << "bench-subband: SELF-CHECK FAIL on " << img.filename().string()
                               << ": net_out=" << net << " != bytes.size()=" << bytes.size() << "\n";

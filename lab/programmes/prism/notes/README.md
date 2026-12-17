@@ -85,6 +85,28 @@ The best summaries are `research-complete-negative-ledger.md` and
   the session runner (limit 30 s). Per-image/per-plane pure-vs-mixed
   trial still not attempted: at 21-24 s baseline it would risk the 30 s
   budget, so speed up bitplane encode first.
+- 2026-12-17 (per-image colour trial in wavelet mux): the residual wavelet
+  frame hardcodes YCoCgR while the flat path already trials the D4c rotation
+  family per image. Plumbed a colour choice through the residual frame at
+  zero transmitted cost: the choice rides the envelope ct byte
+  (`WaveletHeader.color_id`, default 1 = YCoCgR, so all pre-existing streams
+  decode unchanged; verified byte-identical default stream and pixel-exact
+  decode of a pre-change stream), `frame_wavelet_decode` now inverts via the
+  generic `invert_color` (formula-identical for YCoCgR), and the effort>=3
+  mux trial-encodes ROT_GBR (9) beside YCoCgR, emitting the smallest of
+  {flat, YCoCgR wavelet, ROT_GBR wavelet} (never-expand per image).
+  Quad probe (`bench-subband --color`, kodim01/05/13/19): ROT_GBR won 3/4
+  (-89/-808/-3172 B, +301 B on kodim19 where YCoCgR is kept); other
+  rotations: ROT_RBG sum -2813 B, ROT_LOCO -134 B, ROT_GRB/ROT_BRG worse;
+  SubtractGreen and None far worse. Ruled out on quad: levels 4 (+0.14%)
+  and 6 (+1.22%), Reversible97 filter (+8.2%), blend 0.25/0.5/1.0
+  (+0.06/+0.75/+3.6%), pseudo 16 (+0.19%) and 256 (+0.02%, mixed).
+  Full harness bench: 3.19026 bpp vs 3.19867 accepted (-0.26%); kodim03 now
+  muxes to wavelet (403218 B vs flat-kept 405274 B before). Encode kodim01
+  17.0 s (was 11.9 s single-candidate; limit 30 s). check.sh 265/265
+  (new `ResidualRoundtripRotGbr` test) + fuzz 300 PASS. A byte-identical
+  bitplane speedup (skip the R6D raw snapshot when the R9 EMA is off) was
+  measured at ~0% (MLP forward dominates; hash-identical, reverted).
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -93,12 +115,18 @@ The best summaries are `research-complete-negative-ledger.md` and
    structural delta before retrying.
 2. Logistic mixing of two or three context models per bit (PAQ-style), with
    a small learning rate; measure the decode-time cost.
-3. Speed up the wavelet bitplane encode/decode (wavelet decode measured
-   ~13 s/image vs ~0.15 s flat on one sample). Faster encode would allow
-   trialing a second wavelet candidate per image inside the 30 s budget.
-   Concrete first candidate: trial pure-residual vs mixed-direct frames per
-   image (fixed rule loses on 6/24 images by 422-1209 B in the oracle;
-   recovering those is worth roughly 4507 B/24 img ~ 0.003 bpp).
+3. Speed up the wavelet bitplane encode/decode. Skipping the R6D raw
+   snapshot when the R9 EMA is off measured ~0% (kodim01 enc 17.03 s vs
+   16.96 s, byte-identical, reverted): the learned-context MLP forward
+   (~3000 flops + exp per symbol) dominates. A byte-identical MLP speedup
+   (or a cheap colour pre-selection proxy) would fund more per-image
+   trials inside the 30 s budget. Remaining trials, in expected-value
+   order: (a) a third colour candidate beside {YCoCgR, ROT_GBR} - quad
+   oracle over all six YCoCg-family rotations beat the {1,9} oracle by
+   only a further 533 B/4 img, so this needs full-24 evidence first;
+   (b) pure-residual vs mixed-direct frames per image (fixed rule loses
+   on 6/24 images by 422-1209 B in the oracle; recovering those is worth
+   roughly 4507 B/24 img ~ 0.003 bpp).
 4. Remaining weak direct-rule cells (oracle nets +38..+193 B each, 13-19/24
    wins: luma HL/LH at levels 1 and 4, chroma HL/HH at level 1; +490 B total
    over Kodak-24). Excluded from the v2 rule as near-noise; only revisit

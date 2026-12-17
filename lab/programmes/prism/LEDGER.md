@@ -55,3 +55,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and parent (4fdd4d72a) binaries and reproduced the harness numbers exactly: kodim01 new 504555 B / 3.42173 bpp vs parent v1 504658 B, kodim19 483916 B / 3.28177 bpp, kodim03 flat kept 405274 B / 2.74844 bpp, bench.json mean recomputed from per-image values as 3.198674 (clai
 - Commit: 3ebd86fac
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/49723156862
+
+## e0006 · 2026-12-17 10:45 UTC · accepted
+
+**Trial ROT_GBR colour beside YCoCgR in wavelet mux**
+
+- Hypothesis: Trial-encoding the residual wavelet frame under the ROT_GBR reversible colour transform beside the hardcoded YCoCgR at effort>=3 and emitting the smallest stream will cut Kodak-24 bpp, because the flat path already measures per-image rotation wins over YCoCgR (D4c, -1.65% spatial) while the wavelet mux never trials any other colour; per-image choice is never-expand by construction.
+- Change: Plumbed a colour choice through frame_wavelet_encode_residual (new defaulted ColorTransform parameter, BD8 RGB only) signalled at zero cost in the existing envelope ct byte (WaveletHeader.color_id, default YCoCgR so pre-existing streams decode unchanged); frame_wavelet_decode now inverts via generic invert_color (formula-identical for YCoCgR). The effort>=3 mux in enc now also trial-encodes ROT_GB
+- Next: Fund a third per-image trial candidate (ROT_RBG as colour, or pure-residual vs mixed-direct frames, oracle ~0.003 bpp) by speeding up the bitplane learned-context MLP forward, which profiled as the dominant encode cost: skipping the R6D raw snapshot when R9 is off was byte-identical but saved ~0%, so the MLP evaluation itself (or a cheap pre-selection proxy) is the target.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.19026 (best before: 3.19867)
+- Critic: Independently rebuilt new and parent (96ce7c085) binaries and reproduced the harness numbers exactly: kodim01 new 504466 B / 3.42113 bpp (envelope ct byte 9 = ROT_GBR) vs parent 504555 B sha256 46e87e29a8fe, kodim05 526377 B, kodim13 574915 B, kodim03 now wavelet-mux 403218 B (ct 9) vs parent flat-k
+- Commit: cf07db941
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50025436517

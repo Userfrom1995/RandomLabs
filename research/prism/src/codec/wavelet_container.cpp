@@ -126,7 +126,7 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
     // NOTE: we keep color_transform_id = the transform applied to the data
     // domain (YCoCgR for BD8, None for BD16 because YCoCgR overflows u16), and
     // stash the wavelet filter id in the wavelet header below.
-    out.back() = (uint8_t)((raster.bd == BitDepth::BD8) ? ColorTransform::YCoCgR
+    out.back() = (uint8_t)((raster.bd == BitDepth::BD8) ? (ColorTransform)hdr.color_id
                                                         : ColorTransform::None);
     out.push_back(WAVELET_FLAG);             // flags
     out.push_back(0);                        // effort
@@ -242,11 +242,12 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     uint32_t h = read_u32_le_bytes(bytes.data() + pos); pos += 4;
     uint8_t bd = bytes[pos++];
     uint8_t nc = bytes[pos++];
-    uint8_t ct = bytes[pos++]; (void)ct;
+    uint8_t ct = bytes[pos++];
     uint8_t flags = bytes[pos++];
     if (!(flags & WAVELET_FLAG)) throw std::runtime_error("wavelet container: flag not set");
     pos += 1; // effort
     WaveletHeader hdr;
+    hdr.color_id = ct;
     hdr.filter_id = bytes[pos++];
     hdr.levels = bytes[pos++];
     hdr.maxbits = bytes[pos++];
@@ -450,13 +451,19 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 }
 
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, WaveletFilter filter,
-                                                   int levels, size_t& net_out) {
+                                                   int levels, size_t& net_out,
+                                                   ColorTransform color) {
     // FRAME-WAVELET-RESIDUAL (X6a / L1): code r = c - c_hat (the residual of a
     // baked learned coefficient predictor) through the existing byte-exact
     // bitplane coder, instead of c. The predictor reads only already-reconstructed
     // coefficients, so no state is transmitted (I29) and the round trip is exact.
-    ColorTransform ct = (raster.bd == BitDepth::BD8) ? ColorTransform::YCoCgR
-                                                      : ColorTransform::None;
+    // Colour: BD8 RGB applies the caller's reversible transform (default
+    // YCoCgR, the historical choice); anything else keeps None because the
+    // biased-plane transforms overflow u16 storage at BD16. The choice is
+    // signalled in the envelope ct byte (WaveletHeader.color_id).
+    ColorTransform ct = (raster.bd == BitDepth::BD8 && raster.num_channels() == 3)
+                            ? color
+                            : ColorTransform::None;
     Raster t = apply_color(raster, ct);
     WaveletLift lift;
     WaveletParams p{filter, levels};
@@ -531,6 +538,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     }
 
     WaveletHeader hdr;
+    hdr.color_id = (uint8_t)ct;
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;
     hdr.maxbits = global_maxbits;
@@ -1718,29 +1726,18 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                 t.planes[pi][i] = (uint16_t)((int32_t)plane[i] & 0xFFFF);
         }
     }
-    // Inverse YCoCg-R only when it was actually applied on the encode side (the
-    // stored color_transform byte). For BD16 the encode path skips the color
-    // transform (None) because YCoCg-R overflows u16, so there is nothing to
-    // invert here. The cast is (int) (not int16_t) so BD8 biased components in
-    // 257..767 are widened unsigned rather than sign-extended.
+    // Inverse colour transform signalled in the envelope ct byte
+    // (WaveletHeader.color_id): YCoCgR for every pre-existing BD8 stream, the
+    // caller's chosen transform for residual frames that selected one. The
+    // generic invert_color reads the same biased u16 planes the manual
+    // YCoCg-R loop did (identical formulas for id 1), so older streams decode
+    // pixel-exact. For BD16 the encode path skips the colour transform
+    // (None) because the biased transforms overflow u16, so nothing inverts.
     // Route 10 D2: SPATIAL_RGB_FLAG handles inverse YCoCg-R on signed residuals
     // in the post-loop block below, so skip the standard unsigned inversion.
     if (!(hdr.residual_mode & SPATIAL_RGB_FLAG) && t.bd == BitDepth::BD8 && t.num_channels() >= 3) {
-        int mask = (t.bd == BitDepth::BD8) ? 0xFF : 0xFFFF;
-        int bias = (t.bd == BitDepth::BD8) ? 512 : 32768;
-        size_t n = t.num_pixels();
-        for (size_t i = 0; i < n; ++i) {
-            int Y  = (int)t.planes[0][i];
-            int Cg = (int)t.planes[1][i] - bias;
-            int Co = (int)t.planes[2][i] - bias;
-            int tt = Y - (Cg >> 1);
-            int G  = Cg + tt;
-            int B  = tt - (Co >> 1);
-            int R  = B + Co;
-            t.planes[0][i] = (uint16_t)(R & mask);
-            t.planes[1][i] = (uint16_t)(G & mask);
-            t.planes[2][i] = (uint16_t)(B & mask);
-        }
+        if (hdr.color_id > 11) throw std::runtime_error("wavelet container: bad color_id");
+        t = invert_color(t, (ColorTransform)hdr.color_id);
     }
     // Route 10 D2 post-loop: invert YCoCg-R on signed residuals, then spatial
     // reconstruction on raw RGB. This happens after ALL planes are decoded because
