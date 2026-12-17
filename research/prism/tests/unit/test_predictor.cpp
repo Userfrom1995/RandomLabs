@@ -126,6 +126,35 @@ TEST(X6Predictor, ResidualRoundtripRotGbr) {
     EXPECT_EQ(dec, r16);
 }
 
+// Finest-level chroma LH per-plane proxy exception: forced-residual mode
+// (lh5_mode=2) must signal MIX_LH5_PROXY_FLAG with both chroma plane bits
+// set and still round-trip pixel-exact; forced-direct (lh5_mode=1) must
+// reproduce the legacy v2 stream shape (flag clear).
+TEST(X6Predictor, ResidualRoundtripLh5Proxy) {
+    std::mt19937 rng(777);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    size_t net = 0;
+    auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                               ColorTransform::YCoCgR, 2);
+    EXPECT_EQ(bytes.size(), net);
+    WaveletFrame frame = wavelet_container_decode(bytes);
+    EXPECT_NE(frame.hdr.residual_mode & MIX_LH5_PROXY_FLAG, 0u);
+    EXPECT_EQ(frame.hdr.mix_lh5_mask & 0x6u, 0x6u); // planes 1 and 2
+    Raster dec = frame_wavelet_decode(bytes);
+    EXPECT_EQ(dec, r);
+    // Proxy mode (the production default) round-trips regardless of choice.
+    auto pbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net);
+    Raster pdec = frame_wavelet_decode(pbytes);
+    EXPECT_EQ(pdec, r);
+    // Forced direct: legacy stream, flag clear, pixel-exact.
+    auto dbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                ColorTransform::YCoCgR, 1);
+    WaveletFrame dframe = wavelet_container_decode(dbytes);
+    EXPECT_EQ(dframe.hdr.residual_mode & MIX_LH5_PROXY_FLAG, 0u);
+    Raster ddec = frame_wavelet_decode(dbytes);
+    EXPECT_EQ(ddec, r);
+}
+
 TEST(X6Predictor, ResidualRoundtripBd16) {
     std::mt19937 rng(13);
     Raster r = make_raster(40, 40, 3, 16, rng);

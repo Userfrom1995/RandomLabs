@@ -67,3 +67,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and parent (96ce7c085) binaries and reproduced the harness numbers exactly: kodim01 new 504466 B / 3.42113 bpp (envelope ct byte 9 = ROT_GBR) vs parent 504555 B sha256 46e87e29a8fe, kodim05 526377 B, kodim13 574915 B, kodim03 now wavelet-mux 403218 B (ct 9) vs parent flat-k
 - Commit: cf07db941
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50025436517
+
+## e0007 · 2026-12-17 23:52 UTC · accepted
+
+**Choose finest chroma LH coding per plane by entropy proxy**
+
+- Hypothesis: The finest-level chroma LH subbands are the one v2-direct cell where the full-24 oracle was not unanimous (direct won 18/24, oracle gap 6505 B); choosing direct vs predictor-residual per plane by a cheap order-0 marginal-entropy comparison, with no extra bitplane encode, will recover most of that gap in-frame at negligible encode-time cost.
+- Change: In frame_wavelet_encode_residual, for each chroma plane's finest-level LH cell, form the predictor residual and code residual instead of direct when its marginal entropy is lower; signal per-plane choices in a new mix_lh5_mask byte under MIX_LH5_PROXY_FLAG (0x4000), mirrored in decode via lh5_candidate(). Streams where no plane flips are byte-identical to before. Added bench-subband --lh5-mode pro
+- Next: Probe the weak level-4 direct cells with exact forced-choice in-frame encodes before any production change (oracle ceiling only about 1536 B and coding-order interaction is larger there); the bigger lever remains a byte-identical bitplane-encode speedup, since baseline encode on this runner is already 27-28 s/image.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.18838 (best before: 3.19026)
+- Critic: Independently rebuilt new and parent (a3f5f0911) binaries and reproduced the harness numbers exactly: kodim04 new 465149 B / 3.15449 bpp vs parent 466415 B (-1266 B, residual_mode 0x7001, mix_lh5_mask 0x6, ct 9), kodim19 new 482790 B / 3.27413 bpp vs parent 483916 B (-1126 B, mask 0x6, ct 1), and ko
+- Commit: ba0018fa3
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50176777251

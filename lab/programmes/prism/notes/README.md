@@ -107,6 +107,34 @@ The best summaries are `research-complete-negative-ledger.md` and
   (new `ResidualRoundtripRotGbr` test) + fuzz 300 PASS. A byte-identical
   bitplane speedup (skip the R6D raw snapshot when the R9 EMA is off) was
   measured at ~0% (MLP forward dominates; hash-identical, reverted).
+- 2026-12-17 (finest chroma LH proxy choice): recomputed the standalone
+  full-24 oracle CSV against the v2 fixed rule: per-cell oracle gain
+  10770 B, per-plane 3973 B, per-image 3776 B over Kodak-24, of which the
+  two finest-level (level == levels) chroma LH cells contribute 6505 B
+  (direct won only 18/24 standalone there; the other direct cells are
+  23-24/24). Those cells are also late in bitplane coding order (only HH
+  at the same level follows), so a per-plane flip has minimal downstream
+  interaction. Implemented `MIX_LH5_PROXY_FLAG` (0x4000) plus a
+  `mix_lh5_mask` byte in the wavelet header: for each chroma plane the
+  encoder forms the predictor residual of that cell and codes residual
+  iff its order-0 marginal entropy is below the direct cell's, else keeps
+  direct (mask bit clear; flag clear and stream byte-identical when no
+  plane flips). Decode mirrors via the shared `lh5_candidate()` helper;
+  pre-existing streams (flag clear) decode unchanged. Probe modes
+  (bench-subband `--lh5-mode 0/1/2` = proxy/forced-direct/forced-residual):
+  on the quad (kodim01/05/13/19 x YCoCgR/ROT_GBR) the proxy matched the
+  exact forced-choice winner 8/8 (direct on 01/05/13, residual on 19:
+  -1126 B / -1220 B). Full-24 parallel encodes with baseline and new
+  binaries: baseline reproduced the accepted 3.19026 exactly, new
+  3.18838 (-0.00188); exactly 6 images changed, all gains and all with
+  mask 0x6 (kodim04 -1266, kodim09 -979, kodim10 -918, kodim17 -694,
+  kodim18 -1649, kodim19 -1126 B; total -6632 B); unchanged 18 images are
+  byte-identical (sha256 spot-checked). Encode time sequential on this
+  runner: kodim01 27.28 s vs 27.27 s baseline (proxy is two sorts of
+  98k-int arrays per chroma plane; baseline itself is near the 30 s
+  budget here, unchanged). check.sh 266/266 (new
+  `ResidualRoundtripLh5Proxy`) + fuzz 300 PASS; a baseline-encoded
+  kodim04 stream decodes pixel-exact with the new binary.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -123,10 +151,12 @@ The best summaries are `research-complete-negative-ledger.md` and
    trials inside the 30 s budget. Remaining trials, in expected-value
    order: (a) a third colour candidate beside {YCoCgR, ROT_GBR} - quad
    oracle over all six YCoCg-family rotations beat the {1,9} oracle by
-   only a further 533 B/4 img, so this needs full-24 evidence first;
-   (b) pure-residual vs mixed-direct frames per image (fixed rule loses
-   on 6/24 images by 422-1209 B in the oracle; recovering those is worth
-   roughly 4507 B/24 img ~ 0.003 bpp).
+   only a further 533 B/4 img, so this needs full-24 evidence first.
+   The proxy-choice technique (marginal entropy, no re-encode) now
+   covers the finest chroma LH cells; extending it to the weak
+   level-4/luma cells is possible in principle but those sit earlier in
+   coding order, so downstream context interaction is larger and needs
+   in-frame forced-choice probes first.
 4. Remaining weak direct-rule cells (oracle nets +38..+193 B each, 13-19/24
    wins: luma HL/LH at levels 1 and 4, chroma HL/HH at level 1; +490 B total
    over Kodak-24). Excluded from the v2 rule as near-noise; only revisit

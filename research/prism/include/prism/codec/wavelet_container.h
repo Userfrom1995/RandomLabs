@@ -32,6 +32,7 @@ constexpr uint16_t SPATIAL_P4_FLAG = 0x800; // bit 11: P4 attention-gated spatia
 constexpr uint16_t SPATIAL_TYPE_MASK = 0xF00; // bits 8-11: spatial predictor type mask
 constexpr uint16_t MIX_DIRECT_FLAG = 0x1000; // bit 12: residual frame with per-subband direct coding (see mix_direct_coded)
 constexpr uint16_t MIX_DIRECT2_FLAG = 0x2000; // bit 13: extended per-subband direct rule (see mix_direct_coded_v2)
+constexpr uint16_t MIX_LH5_PROXY_FLAG = 0x4000; // bit 14: per-plane finest-level chroma LH cell coded as residual per mix_lh5_mask
 // Assert uniqueness so a reused bit fails to compile.
 static_assert((R7A_FLAG & (1u|2u|4u|8u|16u|64u)) == 0, "R7A_FLAG collides");
 static_assert((R7B_FLAG & (1u|2u|4u|8u|16u|32u)) == 0, "R7B_FLAG collides");
@@ -40,6 +41,7 @@ static_assert(R7A_FLAG <= 128 && R7B_FLAG <= 128, "residual_mode low byte overfl
 static_assert((MIX_DIRECT_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT_FLAG collides with spatial type mask");
 static_assert((MIX_DIRECT2_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT2_FLAG collides with spatial type mask");
 static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG collides with MIX_DIRECT_FLAG");
+static_assert(MIX_LH5_PROXY_FLAG == 0x4000 && (MIX_LH5_PROXY_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_LH5_PROXY_FLAG collides");
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
@@ -119,6 +121,13 @@ struct WaveletHeader {
     // residual_mode & R7B_FLAG. Overhead = nsub * 2 bits (<= 0.001 bpp). When empty
     // (R7B not set), decode uses the single header filter_id for every level.
     std::vector<uint8_t> sub_filter;
+    // MIX_LH5_PROXY_FLAG: per-plane exception to the v2 direct rule for the
+    // finest-level (level == levels) chroma LH cell. Bit pi set means plane
+    // pi's cell is coded through the coefficient predictor (r = c - c_hat)
+    // instead of directly (r = c); clear means the v2 rule stands. One byte
+    // on the wire, present iff the flag is set; streams without the flag
+    // (all pre-existing residual frames) decode exactly as before.
+    uint8_t mix_lh5_mask = 0;
 };
 
 struct WaveletFrame {
@@ -149,7 +158,8 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster,
                                                     WaveletFilter filter, int levels,
                                                     size_t& net_out,
-                                                    ColorTransform color = ColorTransform::YCoCgR);
+                                                    ColorTransform color = ColorTransform::YCoCgR,
+                                                    int lh5_mode = 0);
 
 // FRAME-WAVELET-ROUTE5 (issue #130): the autoregressive learned rANS frontend.
 // Codes the predictor residual r = c - c_hat through the Route5Coder (hybrid-uint
