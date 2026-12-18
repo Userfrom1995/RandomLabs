@@ -1018,6 +1018,61 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(300);
 
+  // Stacked narrow play surface: the full HUD sits below the board and
+  // falls below the fold on short phones (its score was clipped at
+  // 320x568 and fully off-screen at 320x480), so the compact score
+  // strip above the board must be fully inside the viewport there,
+  // carry the same score/wicks/level values as the full HUD, sit
+  // directly above the board, and leave the board wholly visible
+  // wherever the size budget allows (320x480 already used the scroll
+  // fallback before the strip existed, so only its floor is checked).
+  // Desktop and short landscape keep the strip hidden: there the full
+  // HUD is beside the board or already fits below it.
+  for (const [vw, vh, boardFits] of [[390, 844, 1], [375, 667, 1], [320, 568, 1], [320, 480, 0]]) {
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: true });
+    await sleep(400);
+    await evalJs(ws, `window.scrollTo(0, 0)`);
+    await sleep(150);
+    const mini = await evalJs(ws, `(() => {
+      const m = document.getElementById('mini-hud').getBoundingClientRect();
+      const c = document.getElementById('game-canvas').getBoundingClientRect();
+      const s = document.getElementById('mini-score').getBoundingClientRect();
+      const hit = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
+      const t = (id) => document.getElementById(id).textContent;
+      return [getComputedStyle(document.getElementById('mini-hud')).display,
+        m.top, m.bottom, m.left, m.right, c.top, c.bottom,
+        innerWidth, innerHeight, c.height,
+        t('mini-score'), t('hud-score'), t('mini-wicks'), t('hud-wicks'),
+        t('mini-level'), t('hud-level'), hit ? hit.id : ''];
+    })()`);
+    console.log(`stacked mini strip ${vw}x${vh}:`, JSON.stringify(mini));
+    assert(mini[0] === 'flex', `score strip shows on the stacked layout at ${vw}x${vh}, got: ${mini[0]}`);
+    assert(mini[1] >= 0 && mini[2] <= mini[8] && mini[3] >= 0 && mini[4] <= mini[7],
+      `score strip is fully inside ${vw}x${vh} without scrolling (strip ${mini[1]}..${mini[2]} of ${mini[8]})`);
+    assert(mini[10] === mini[11] && mini[12] === mini[13] && mini[14] === mini[15],
+      `score strip mirrors the full HUD values at ${vw}x${vh} (score ${mini[10]}/${mini[11]}, wicks ${mini[12]}/${mini[13]}, level ${mini[14]}/${mini[15]})`);
+    assert(mini[16] === 'mini-score', `score strip score is hit-testable at ${vw}x${vh}, got: ${mini[16]}`);
+    assert(mini[2] <= mini[5] + 1, `score strip sits directly above the board at ${vw}x${vh} (strip bottom ${mini[2]}, board top ${mini[5]})`);
+    if (boardFits) {
+      assert(mini[6] <= mini[8],
+        `whole board stays inside ${vw}x${vh} below the strip (board ${mini[5]}..${mini[6]} of ${mini[8]})`);
+    }
+    assert(mini[9] >= 240, `board does not shrink below the readability floor at ${vw}x${vh} (height ${mini[9]})`);
+  }
+  for (const [vw, vh] of [[1440, 900], [568, 320]]) {
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 700 });
+    await sleep(400);
+    const hidden = await evalJs(ws, `(() => {
+      const s = document.getElementById('hud-score').getBoundingClientRect();
+      return [getComputedStyle(document.getElementById('mini-hud')).display,
+        s.top >= 0 && s.bottom <= innerHeight ? 1 : 0];
+    })()`);
+    assert(hidden[0] === 'none' && hidden[1] === 1,
+      `score strip stays hidden and the full HUD score is visible at ${vw}x${vh} (display ${hidden[0]})`);
+  }
+  await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(300);
+
   // Scores panel: seed one persisted row, reload so the boot import path
   // (mc_scores_push) restores it, open Scores, assert the row renders via
   // the mc_score_get_* getters (the short-name bug rendered empty tables).

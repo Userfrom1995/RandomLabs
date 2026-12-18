@@ -123,7 +123,16 @@ header compresses to one row and the stage lays the board beside
 the HUD, with the board height capped to the viewport below the
 header (no pad or HUD reserve, no minimum-height floor), so the
 whole maze and the score stay on screen at the cost of a smaller
-board. HUD text (score,
+board. On stacked narrow layouts (width at most 760 px, except short
+landscape) a compact score strip above the board shows the score,
+wicks, and level, because the full HUD below the board can fall
+below the fold on short phones; canvas sizing reserves the strip
+height in the same cap, so the board stays wholly visible where the
+budget allows and never below the 240 px floor (on the shortest
+viewports the page scrolls past the board bottom as before, but the
+strip and score stay at the top). The strip is visual only
+(`aria-hidden`): the full HUD carries the same values for assistive
+technology. HUD text (score,
 best, wicks, level, mode, pickups with a completion bar, tune,
 fright/relish badges) is DOM, updated at 4 Hz; frame diagnostics
 stay hidden until enabled in Settings.
@@ -153,7 +162,11 @@ the HUD previews that state until you press Start.
   top, the unlock chip fully on-screen and hit-testable at
   390x844 and 320x480, and the short-landscape (568x320, 480x320,
   844x390) board and HUD score fully inside the viewport with swipe
-  steering and the forced touch pad both working. A boot-gate E2E
+  steering and the forced touch pad both working, and the stacked-phone
+  score strip (390x844, 375x667, 320x568, 320x480) fully inside the
+  viewport, mirroring the full HUD score, wicks, and level above a
+  wholly visible board and hidden again on desktop and short
+  landscape. A boot-gate E2E
   serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,

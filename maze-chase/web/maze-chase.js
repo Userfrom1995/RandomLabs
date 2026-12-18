@@ -44,7 +44,10 @@
  *   enough to read); on viewports too short for that budget the page
  *   scrolls instead of shrinking the board below readability. Short
  *   landscape is the exception: board beside HUD under a compressed
- *   one-row header, board height capped to the viewport below it.
+ *   one-row header, board height capped to the viewport below it. On
+ *   stacked narrow layouts a compact score strip (score/wicks/level)
+ *   sits above the board because the full HUD below the board can fall
+ *   below the fold; its height is reserved in the same cap.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -336,7 +339,12 @@
   // the HUD, one-row header, pad hidden behind swipe), so the cap is
   // the viewport height below that header with no pad or HUD reserve
   // and no 240px floor. A partly off-screen maze cannot be played at
-  // all, so a smaller fully visible board wins there.
+  // all, so a smaller fully visible board wins there. On stacked
+  // narrow layouts the compact #mini-hud strip above the board (score,
+  // wicks, level) is reserved like the pad block, so the cap keeps the
+  // whole board visible below it instead of pushing the maze down;
+  // its height is constant (one line, no appearing badges), so the
+  // reserve cannot resize the board mid-play.
   var BOARD_ASPECT_W = 224, BOARD_ASPECT_H = 248;
   var HUD_RESERVE_PX = 150;
   var HUD_CAP_MIN_H_PX = 340;
@@ -367,6 +375,8 @@
       reserved = (headerEl ? headerEl.offsetHeight : 0) + 8 + 8;
     } else {
       reserved = (headerEl ? headerEl.offsetHeight : 0) + 16; // main top padding
+      var miniHudEl = $('mini-hud');
+      if (miniHudEl && miniHudEl.offsetHeight) reserved += miniHudEl.offsetHeight + 8; // + margin-bottom
       var dpadEl = $('dpad');
       if (dpadEl && dpadEl.offsetHeight) reserved += dpadEl.offsetHeight + 12; // + margin-top
       var padBtn = $('btn-pad');
@@ -478,10 +488,16 @@
   function updateHud() {
     if (!exp) return;
     try {
-      txt('hud-score', String(exp.mc_score() >>> 0));
+      var scoreText = String(exp.mc_score() >>> 0);
+      var wicksText = String(exp.mc_lives() >>> 0);
+      var levelText = String(exp.mc_level() >>> 0);
+      txt('hud-score', scoreText);
+      txt('mini-score', scoreText);
       txt('hud-best', String(exp.mc_best() >>> 0));
-      txt('hud-wicks', String(exp.mc_lives() >>> 0));
-      txt('hud-level', String(exp.mc_level() >>> 0));
+      txt('hud-wicks', wicksText);
+      txt('mini-wicks', wicksText);
+      txt('hud-level', levelText);
+      txt('mini-level', levelText);
       var m = exp.mc_mode() >>> 0;
       txt('hud-mode', MODE_NAMES[m] || ('Mode ' + m));
       var left = exp.mc_dots_left() >>> 0;

@@ -34,3 +34,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (short-landscape CSS in index.html, sizeCanvas cap skipping pad/HUD reserves and the 240px floor in web/maze-chase.js, new browser-e2e landscape section, docs and notes updated; no Rust touched, wasm sha256 e7f43405...c9cb at 212,732 bytes matches the harness rebuild 
 - Commit: dcf762892
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50110979158
+
+## e0004 · 2026-12-18 17:02 UTC · accepted
+
+**Show score strip above board on stacked phones**
+
+- Hypothesis: On short stacked phones the full HUD falls below the fold, so score and wicks are invisible during play. A compact one-line score strip above the board, reserved in the existing canvas size cap, will keep score, wicks, and level visible with the whole board visible and no gameplay or Rust change.
+- Change: Web layer only: added an aria-hidden #mini-hud strip (Score/Wicks/Level) above the canvas in maze-chase/index.html, shown at width at most 760px and hidden on desktop and in short landscape; sizeCanvas in web/maze-chase.js reserves its measured height in the cap, and updateHud mirrors the three values on the same tick as the full HUD. New browser-e2e section asserts visibility, hit-testing, value 
+- Next: Surface fright state in the strip with a fixed-height slot so short stacked phones show the fright countdown above the board, then add levels with distinct layouts.
+- Critic: Accepted: web-layer-only change (aria-hidden #mini-hud strip in index.html shown at width at most 760px and hidden on desktop and short landscape, sizeCanvas reserve of its measured height plus margin in maze-chase/web/maze-chase.js, updateHud mirroring score/wicks/level on the same tick, new browse
+- Commit: 8d0289122
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50341821272

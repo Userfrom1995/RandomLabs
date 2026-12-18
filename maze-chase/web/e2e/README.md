@@ -37,7 +37,10 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   rows, the unlock chip's full first-viewport geometry at 390x844 and
   320x480, the short-landscape (568x320, 480x320, 844x390) board and
   HUD score fully inside the viewport with swipe steering firing and
-  the forced touch pad still showing, the summed-output limiter at
+  the forced touch pad still showing, the stacked-phone score strip
+  (390x844, 375x667, 320x568, 320x480) fully inside the viewport
+  mirroring the full HUD values above a wholly visible board, hidden
+  on desktop and short landscape, the summed-output limiter at
   100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind

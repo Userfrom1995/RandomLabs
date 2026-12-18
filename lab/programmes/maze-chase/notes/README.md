@@ -103,9 +103,54 @@ opened Site menu at 480x320 and 568x320 under the compressed
 header). Tradeoff accepted: tiles are smaller in short landscape,
 but the maze is fully visible instead of mostly off-screen.
 
+## Done (2026-12-18 session): score strip above the board on stacked phones
+
+Probe before (headless Chrome CDP, playing, scroll 0, same method as
+prior sessions): 375x667 HUD y597..735, bottom clipped by the 667
+viewport; 320x568 full HUD score only 14 of 24 px visible (HUD
+y542..680); 320x480 HUD score y577..601 fully below the fold. Fix,
+web layer only:
+
+- `index.html`: `#mini-hud` strip (Score, Wicks, Level, tabular
+  values) above the canvas in `#canvas-wrap`; flex at width at most
+  760 px, hidden again in the short-landscape block and on desktop.
+  `aria-hidden`: the full HUD carries the same values accessibly.
+- `web/maze-chase.js`: `sizeCanvas` reserves the measured strip
+  height plus its 8 px margin in the non-landscape cap (constant
+  one-line height, so the reserve cannot resize the board mid-play);
+  `updateHud` mirrors score/wicks/level into the strip on the same
+  tick as the full HUD.
+
+Measured after (same probe): strip is 32 px and fully visible at
+390x844 (y135..167; canvas 357x395 at y175..570, essentially the
+358x396 before; full HUD still fits at y652..790), at 375x667
+(canvas unchanged 343x380 at y175..555), at 320x568 (strip y164..196;
+canvas 231x256, down from 267x296, at y204..460 so the whole board
+stays visible below the strip), and at 320x480 (strip y164..196;
+canvas unchanged 288x319 through the 240 px floor fallback, board
+bottom scrolls as before). Desktop 1440x900 and short landscape
+568x320 and 844x390: strip hidden, canvas and HUD measurements
+unchanged. Worst-case digits at 320 px wide (Score 123456, Level
+12): the strip widens to 259 px with scrollWidth equal to
+clientWidth, nothing clipped. A coarse-pointer probe (touch
+emulation plus pointer:coarse media, dpad grid shown) shows the
+strip at 390x844 (canvas 333x369 y175..544, dpad y556..736), 375x667
+(canvas 343x380 y175..555), and 320x568 (canvas 288x319 y204..523)
+while the full HUD sits at y797..967, below the fold in all three.
+Tradeoff accepted: at 320x568 with a fine pointer the board is
+about 13 percent smaller linearly to keep the whole maze below the
+strip. New `browser-e2e.js` section asserts the strip at 390x844,
+375x667, 320x568, and 320x480 (inside the viewport, hit-testable,
+mirroring HUD score/wicks/level, directly above a wholly visible
+board where the budget allows, board never under 240 px tall) and
+hidden at 1440x900 and 568x320. Full check green (645 tests listed,
+verify 19/19, wasm byte-identical at 212,732 bytes: no Rust
+changed) and all five browser E2E suites green.
+
 ## Next steps
 
-1. Short stacked viewports (375x667, 320x568) now put the HUD below the
-   fold to keep the board large; consider a compact score strip above
-   the board on narrow layouts, or accept and document.
+1. Fright and relish badges plus the pickups bar still live only in
+   the full HUD below the fold on short stacked phones. Consider a
+   fright state in the strip with a fixed-height slot once a compact
+   form fits 320 px beside Score/Wicks/Level.
 2. Add levels with distinct layouts once the core loop feels right.
