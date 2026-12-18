@@ -6061,6 +6061,7 @@ int main(int argc, char* argv[]) {
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
             int lh5_mode = 0; // --lh5-mode <0 proxy|1 force-direct|2 force-residual>: finest chroma LH cell
+            int mix_mode = 0; // --mix-mode <0 legacy|1 all|2 HH|3 late|4 legacy-residual|5 legacy-direct>: per-cell proxy
             // N-way mux oracle paths (issue #130, 2026-09-03): 0 = P0 residual
             // (default), 1 = P2 direct (via --direct), 2 = R6B (--r6b),
             // 3 = R6C (--r6c [--kb N]), 4 = R7 MED (--r7),
@@ -6077,6 +6078,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend" && i + 1 < argc) blend_override = std::stof(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
+                else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
                 else if (a == "--direct") direct = true;
                 else if (a == "--r9-tree") r9tree = true;
                 else if (a == "--r6b") muxpath = 2;
@@ -6135,7 +6137,7 @@ int main(int argc, char* argv[]) {
                 else if (muxpath == 5) bytes = frame_wavelet_encode_route5(r, filter, levels, net);
                 else if (direct) bytes = frame_wavelet_encode(r, filter, levels, net);
                 else bytes = frame_wavelet_encode_residual(r, filter, levels, net,
-                                                            (ColorTransform)color_id, lh5_mode);
+                                                            (ColorTransform)color_id, lh5_mode, mix_mode);
                 if (net != bytes.size()) {
                     std::cerr << "bench-subband: SELF-CHECK FAIL on " << img.filename().string()
                               << ": net_out=" << net << " != bytes.size()=" << bytes.size() << "\n";

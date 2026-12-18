@@ -79,3 +79,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and parent (a3f5f0911) binaries and reproduced the harness numbers exactly: kodim04 new 465149 B / 3.15449 bpp vs parent 466415 B (-1266 B, residual_mode 0x7001, mix_lh5_mask 0x6, ct 9), kodim19 new 482790 B / 3.27413 bpp vs parent 483916 B (-1126 B, mask 0x6, ct 1), and ko
 - Commit: ba0018fa3
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50176777251
+
+## e0008 · 2026-12-18 10:23 UTC · accepted
+
+**Proxy-choice coding for legacy-residual detail cells**
+
+- Hypothesis: Extending the marginal-entropy direct-vs-residual proxy (proven on finest chroma LH) to legacy-residual detail cells will cut bpp, because the standalone oracle leaves about 4265 B of per-cell gap over Kodak-24 in those cells and the proxy needs no extra bitplane encode.
+- Change: Added MIX_PROXY_ALL_FLAG (0x8000) with a per-(plane,subband) direct/residual mask (ceil(nsub/8) bytes) to the residual wavelet frame; encoder picks per cell by order-0 marginal entropy for legacy-residual detail cells (mix_mode 6, new production default; modes 0-5 kept as bench-subband probes), decoder mirrors via the mask, legacy streams decode unchanged.
+- Next: Use the same marginal-entropy proxy to pre-select the top two colour rotations out of six for full wavelet encodes (full-24 evidence first), or a byte-identical bitplane MLP speedup to fund a third full colour trial inside the 30 s budget.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.18744 (best before: 3.18838)
+- Critic: Independently rebuilt new (HEAD c50eab8f8) and parent (349132fb3, via git archive) binaries and reproduced the claimed deltas exactly at --effort 3: kodim18 542472 B vs 543358 B (-886), kodim05 525976 B vs 526377 B (-401), kodim01 504474 B vs 504466 B (+8, mask overhead), kodim20 403866 B byte-ident
+- Commit: c50eab8f8
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50268119955

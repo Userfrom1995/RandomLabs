@@ -155,6 +155,40 @@ TEST(X6Predictor, ResidualRoundtripLh5Proxy) {
     EXPECT_EQ(ddec, r);
 }
 
+// Per-cell proxy mask (mix_mode): proxy-all and late-level modes must signal
+// MIX_PROXY_ALL_FLAG with a ceil(nsub/8)-byte mask and round-trip
+// pixel-exact; explicit legacy mode (mix_mode=0) must keep the flag clear
+// so pre-existing streams decode exactly as before. The production default
+// (mix_mode=6) also round-trips through the same mask path.
+TEST(X6Predictor, ResidualRoundtripProxyAll) {
+    std::mt19937 rng(31415);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    size_t net = 0;
+    for (int mix_mode : {1, 3}) {
+        auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                   ColorTransform::YCoCgR, 0, mix_mode);
+        EXPECT_EQ(bytes.size(), net);
+        WaveletFrame frame = wavelet_container_decode(bytes);
+        EXPECT_NE(frame.hdr.residual_mode & MIX_PROXY_ALL_FLAG, 0u);
+        size_t nsub = frame.hdr.orient.size();
+        EXPECT_EQ(frame.hdr.mix_all_mask.size(), (nsub + 7) / 8);
+        Raster dec = frame_wavelet_decode(bytes);
+        EXPECT_EQ(dec, r) << "mix_mode " << mix_mode;
+    }
+    auto lbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                ColorTransform::YCoCgR, 0, 0);
+    WaveletFrame lframe = wavelet_container_decode(lbytes);
+    EXPECT_EQ(lframe.hdr.residual_mode & MIX_PROXY_ALL_FLAG, 0u);
+    Raster ldec = frame_wavelet_decode(lbytes);
+    EXPECT_EQ(ldec, r);
+    // Production default (mix_mode=6): flag set, still pixel-exact.
+    auto pbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net);
+    WaveletFrame pframe = wavelet_container_decode(pbytes);
+    EXPECT_NE(pframe.hdr.residual_mode & MIX_PROXY_ALL_FLAG, 0u);
+    Raster pdec = frame_wavelet_decode(pbytes);
+    EXPECT_EQ(pdec, r);
+}
+
 TEST(X6Predictor, ResidualRoundtripBd16) {
     std::mt19937 rng(13);
     Raster r = make_raster(40, 40, 3, 16, rng);

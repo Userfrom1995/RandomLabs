@@ -103,6 +103,40 @@ inline bool lh5_candidate(int pi, Subband::Orient orient, int level, int levels)
            orient == Subband::Orient::LH;
 }
 
+// Per-cell marginal-entropy proxy candidates for MIX_PROXY_ALL_FLAG, selected
+// by the mix_mode parameter of frame_wavelet_encode_residual (default 6):
+//   0 = legacy v2 rule + LH5 proxy only (probe baseline)
+//   1 = every cell chooses direct vs residual by marginal entropy
+//   2 = HH cells only (legacy codes every HH cell as residual; the standalone
+//       oracle preferred direct there by large nets that need an in-frame check)
+//   3 = detail cells at the two finest levels (level >= levels-1), which are
+//       late in bitplane coding order so downstream interaction is smallest
+//   4 = legacy-residual cells only (proxy may flip residual -> direct)
+//   5 = legacy-direct cells only (proxy may flip direct -> residual; this
+//       generalises the LH5 exception to every v2-direct cell)
+//   6 = legacy-residual detail cells only (mode 4 minus the LL band, which
+//       is coded first and whose flips measured as losses on the quad).
+//       Production default: on the quad (kodim01/05/13/19, both mux colours)
+//       mode 6 beat legacy by 863/633 B summed and the two-colour mux by
+//       829 B/4 images, with per-cell in-frame gains concentrated in luma
+//       HL/LH at levels 4-5 and small gains spread over levels 1-3; modes
+//       1/5 (flipping legacy-direct cells or LL bands) regressed kodim01.
+// Cells not selected keep their legacy choice; the chosen residual/direct
+// outcome for every cell is signalled in mix_all_mask under the flag.
+inline bool mix_proxy_cell(int mix_mode, Subband::Orient orient, int level,
+                           int levels, bool legacy_direct) {
+    switch (mix_mode) {
+        case 1: return true;
+        case 2: return orient == Subband::Orient::HH;
+        case 3: return orient != Subband::Orient::LL && levels >= 2 &&
+                       level >= levels - 1;
+        case 4: return !legacy_direct;
+        case 5: return legacy_direct;
+        case 6: return !legacy_direct && orient != Subband::Orient::LL;
+        default: return false;
+    }
+}
+
 // Total marginal-entropy bits (order-0, signed values) of a coefficient
 // array: -sum_v count(v) * log2(count(v)/n). Sorting a copy is O(n log n)
 // on at most two subbands per plane, negligible next to a bitplane encode.
@@ -261,6 +295,13 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
     if (hdr.residual_mode & MIX_LH5_PROXY_FLAG) {
         out.push_back(hdr.mix_lh5_mask);
     }
+    // MIX_PROXY_ALL_FLAG: ceil(nsub/8) mask bytes (bit gi set = global
+    // subband gi coded as predictor residual). Zero-padded if hdr short.
+    if (hdr.residual_mode & MIX_PROXY_ALL_FLAG) {
+        size_t nbytes = ((size_t)nsub + 7) / 8;
+        for (size_t i = 0; i < nbytes; ++i)
+            out.push_back(i < hdr.mix_all_mask.size() ? hdr.mix_all_mask[i] : (uint8_t)0);
+    }
     // Payload.
     out.insert(out.end(), payload.begin(), payload.end());
     // CRC32 over everything above.
@@ -385,6 +426,12 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (hdr.residual_mode & MIX_LH5_PROXY_FLAG) {
         hdr.mix_lh5_mask = bytes[pos++];
     }
+    // MIX_PROXY_ALL_FLAG mask bytes (only when the flag is set): ceil(nsub/8).
+    if (hdr.residual_mode & MIX_PROXY_ALL_FLAG) {
+        size_t nbytes = ((size_t)nsub + 7) / 8;
+        hdr.mix_all_mask.assign(nbytes, 0);
+        for (size_t i = 0; i < nbytes; ++i) hdr.mix_all_mask[i] = bytes[pos++];
+    }
     // Payload until the trailing crc32 (4 bytes).
     if (bytes.size() < pos + 4) throw std::runtime_error("wavelet container: truncated payload");
     size_t payload_len = bytes.size() - pos - 4;
@@ -495,7 +542,8 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, WaveletFilter filter,
                                                    int levels, size_t& net_out,
-                                                   ColorTransform color, int lh5_mode) {
+                                                   ColorTransform color, int lh5_mode,
+                                                   int mix_mode) {
     // FRAME-WAVELET-RESIDUAL (X6a / L1): code r = c - c_hat (the residual of a
     // baked learned coefficient predictor) through the existing byte-exact
     // bitplane coder, instead of c. The predictor reads only already-reconstructed
@@ -522,11 +570,24 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         std::vector<uint16_t> all_w, all_h;
         std::vector<uint8_t> all_scale_code; // X6c hyperprior per-subband code
     uint8_t mix_lh5_mask = 0; // MIX_LH5_PROXY_FLAG accumulator (bit pi per plane)
+    std::vector<uint8_t> mix_all_mask; // MIX_PROXY_ALL_FLAG bits (sized on plane 0)
 
     for (size_t pi = 0; pi < t.planes.size(); ++pi) {
         std::vector<int32_t> plane(t.planes[pi].begin(), t.planes[pi].end());
         auto subs = lift.forward(plane, t.w, t.h, p);
-        if (pi == 0) subbands_per_plane = (uint16_t)subs.size();
+        if (pi == 0) {
+            subbands_per_plane = (uint16_t)subs.size();
+            size_t ncell = t.planes.size() * subs.size();
+            mix_all_mask.assign((ncell + 7) / 8, 0);
+        }
+        // Record one cell's outcome in mix_all_mask (bit set = residual).
+        auto record_cell = [&](size_t si_, bool is_residual) {
+            if (mix_mode != 0 && is_residual) {
+                size_t gi = pi * (size_t)subbands_per_plane + (size_t)si_;
+                if (gi / 8 < mix_all_mask.size())
+                    mix_all_mask[gi / 8] |= (uint8_t)(1u << (gi % 8));
+            }
+        };
 
         std::vector<int> order, parent, sib1, sib2;
         CoefficientPredictor::build_topology(subs, order, parent, sib1, sib2);
@@ -548,6 +609,23 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
             // LH at level 1 and the luma LL band are coded directly (r = c,
             // no predictor); all other bands keep r = c - c_hat.
             bool direct = mix_direct_coded_v2((int)pi, s.orient, s.level, levels);
+            // Marginal-entropy proxy cells (mix_mode 1..6, see
+            // mix_proxy_cell): form both candidates and code the one with
+            // lower order-0 marginal entropy, no extra bitplane encode.
+            if (mix_proxy_cell(mix_mode, s.orient, s.level, levels, direct)) {
+                std::vector<int32_t> res(s.coeffs.size());
+                for (int y = 0; y < s.h; ++y)
+                    for (int x = 0; x < s.w; ++x) {
+                        size_t idx = (size_t)y * s.w + x;
+                        res[idx] = s.coeffs[idx] -
+                                   pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
+                    }
+                bool choose_residual = marginal_entropy_bits(res) <
+                                       marginal_entropy_bits(s.coeffs);
+                record_cell((size_t)si, choose_residual);
+                R[si].coeffs = choose_residual ? std::move(res) : s.coeffs;
+                continue;
+            }
             // Per-plane exception for the finest-level chroma LH cell (see
             // lh5_candidate): lh5_mode 0 = marginal-entropy proxy choice,
             // 1 = legacy forced direct, 2 = forced residual (probe).
@@ -563,6 +641,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
                 bool choose_residual = (lh5_mode == 2) ||
                                        (marginal_entropy_bits(res) <
                                         marginal_entropy_bits(s.coeffs));
+                record_cell((size_t)si, choose_residual);
                 if (choose_residual) {
                     R[si].coeffs = std::move(res);
                     mix_lh5_mask |= (uint8_t)(1u << pi);
@@ -571,6 +650,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
                 R[si].coeffs = s.coeffs;
                 continue;
             }
+            record_cell((size_t)si, !direct);
             for (int y = 0; y < s.h; ++y)
                 for (int x = 0; x < s.w; ++x) {
                     int32_t c = s.coeffs[(size_t)y * s.w + x];
@@ -612,6 +692,10 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     hdr.residual_mode = (uint16_t)(1u | MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG); // residual + v2 per-subband direct rule
     if (mix_lh5_mask != 0) hdr.residual_mode |= MIX_LH5_PROXY_FLAG;
     hdr.mix_lh5_mask = mix_lh5_mask;
+    if (mix_mode != 0) {
+        hdr.residual_mode |= MIX_PROXY_ALL_FLAG;
+        hdr.mix_all_mask = std::move(mix_all_mask);
+    }
     hdr.total_symbols = 0;
     hdr.subbands_per_plane = subbands_per_plane;
     hdr.num_planes = (uint8_t)t.planes.size();
@@ -1733,6 +1817,7 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                 bool mix_direct2 = (hdr.residual_mode & MIX_DIRECT2_FLAG) != 0;
                 bool mix_direct = mix_direct2 || (hdr.residual_mode & MIX_DIRECT_FLAG) != 0;
                 bool lh5_proxy = (hdr.residual_mode & MIX_LH5_PROXY_FLAG) != 0;
+                bool proxy_all = (hdr.residual_mode & MIX_PROXY_ALL_FLAG) != 0;
                 for (int si : order) {
                     const Subband& s = plane_subs[si];
                     // Mix-direct rule (mirrors the encoder; v2 when
@@ -1746,6 +1831,14 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                     bool direct_cell = mix_direct && (mix_direct2
                                             ? mix_direct_coded_v2((int)pi, s.orient, s.level, levels)
                                             : mix_direct_coded((int)pi, s.orient, s.level, levels));
+                    if (proxy_all) {
+                        // Per-cell mask overrides the fixed rules: bit set
+                        // means the cell was coded as a predictor residual.
+                        size_t gi = (size_t)pi * (size_t)spp + (size_t)si;
+                        bool is_res = gi / 8 < hdr.mix_all_mask.size() &&
+                                      ((hdr.mix_all_mask[gi / 8] >> (gi % 8)) & 1u) != 0;
+                        direct_cell = !is_res;
+                    }
                     if (direct_cell && lh5_proxy &&
                         lh5_candidate((int)pi, s.orient, s.level, levels) &&
                         (hdr.mix_lh5_mask & (uint8_t)(1u << pi)) != 0) {

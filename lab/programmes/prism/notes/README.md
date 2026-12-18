@@ -135,6 +135,33 @@ The best summaries are `research-complete-negative-ledger.md` and
   budget here, unchanged). check.sh 266/266 (new
   `ResidualRoundtripLh5Proxy`) + fuzz 300 PASS; a baseline-encoded
   kodim04 stream decodes pixel-exact with the new binary.
+- 2026-12-18 (per-cell proxy for legacy-residual detail cells): generalised
+  the LH5 marginal-entropy choice to other cells behind `MIX_PROXY_ALL_FLAG`
+  (0x8000) plus a ceil(nsub/8)-byte `mix_all_mask` (one bit per
+  (plane, subband) in forward order, set = predictor residual; flag clear
+  keeps legacy/LH5 decode, verified on a legacy kodim04 stream). Probe
+  parameter `mix_mode` (bench-subband `--mix-mode`): 1 all cells, 2 HH only,
+  3 two finest levels, 4 legacy-residual only, 5 legacy-direct only,
+  6 legacy-residual detail cells (mode 4 minus LL). In-frame quad
+  (kodim01/05/13/19 x YCoCgR/ROT_GBR, per-subband CSVs): mode 6 mux -829 B/4
+  img (per-colour -863/-633 B; kodim01 +8 B), mode 3 -614 B, mode 1 -488 B,
+  mode 4 -599 B, mode 2 -152 B, mode 5 +136 B. Per-cell deltas for mode 6
+  concentrate in luma HL/LH levels 4-5 (-546/-361 B over 8 encodes) with
+  small gains at levels 1-3; flipping LL bands (modes 1/4) or legacy-direct
+  cells (modes 1/5) regressed kodim01 and are excluded; HH-only proxy
+  (mode 2) flipped almost nothing despite large standalone-oracle HH nets,
+  so those nets do not transfer in-frame. Mode 6 is now the production
+  default in `frame_wavelet_encode_residual` (LH5 legacy path still applies
+  to the legacy-direct LH5 cells). Full-24 parallel encodes (4 workers,
+  bench.py-style rounding; baseline binary reproduced 3.18838 exactly):
+  new 3.18744 (-0.00094, -3353 B total); 21 images gain (kodim18 -886,
+  kodim05 -401, kodim03 -301, kodim14 -278, kodim13 -252 B largest), kodim01
+  +8 B and kodim08 +2 B regress, kodim20 unchanged (flat stream wins there,
+  byte-identical sha256). Sequential kodim01 encode 17.3 s vs 17.0 s legacy
+  (proxy cells already evaluated the predictor; added cost is the marginal
+  sorts). check.sh 267/267 (new `ResidualRoundtripProxyAll`) + fuzz 300
+  PASS; deterministic re-encode (identical sha256), CRC rejects a corrupted
+  stream. `bench.sh` run locally afterwards measured exactly 3.18744.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -153,15 +180,17 @@ The best summaries are `research-complete-negative-ledger.md` and
    oracle over all six YCoCg-family rotations beat the {1,9} oracle by
    only a further 533 B/4 img, so this needs full-24 evidence first.
    The proxy-choice technique (marginal entropy, no re-encode) now
-   covers the finest chroma LH cells; extending it to the weak
-   level-4/luma cells is possible in principle but those sit earlier in
-   coding order, so downstream context interaction is larger and needs
-   in-frame forced-choice probes first.
-4. Remaining weak direct-rule cells (oracle nets +38..+193 B each, 13-19/24
-   wins: luma HL/LH at levels 1 and 4, chroma HL/HH at level 1; +490 B total
-   over Kodak-24). Excluded from the v2 rule as near-noise; only revisit
-   with in-frame full-24 evidence. Ruled out: X5a luma reference for
-   residual chroma (+0.06% quad).
+   covers the LH5 cell and, since 2026-12-18, every legacy-residual detail
+   cell (mix_mode 6). Measured dead ends on the quad in that session:
+   flipping legacy-direct cells by proxy (mode 5, +136 B mux), flipping LL
+   bands (part of modes 1/4 losses), HH-only proxy (mode 2, -152 B mux,
+   almost no flips despite large standalone HH oracle nets).
+4. Remaining direct/residual cells after mix_mode 6: the measured full-24
+   gain was -3353 B against a standalone-oracle remaining gap of about
+   4265 B, so little standalone headroom is left in this dimension. Weak
+   cells not flipped by the proxy on a given image are per-image choices,
+   not fixed-rule candidates. Ruled out: X5a luma reference for residual
+   chroma (+0.06% quad).
 
 Resolved: joint colour x predictor exhaustive search measured ~0.00% gain
 over production choices on kodim01/kodim03 (probe, full-res trial bytes);
