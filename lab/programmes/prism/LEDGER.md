@@ -91,3 +91,13 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new (HEAD c50eab8f8) and parent (349132fb3, via git archive) binaries and reproduced the claimed deltas exactly at --effort 3: kodim18 542472 B vs 543358 B (-886), kodim05 525976 B vs 526377 B (-401), kodim01 504474 B vs 504466 B (+8, mask overhead), kodim20 403866 B byte-ident
 - Commit: c50eab8f8
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50268119955
+
+## e0009 · 2026-12-18 23:40 UTC · rejected-check
+
+**Add adaptive bias to LearnedModel context**
+
+- Hypothesis: Adding a per-context adaptive bias term to the LearnedModel will capture systematic under/over-estimation from the MLP prior, improving context modeling without breaking round-trip properties
+- Change: Added float bias_ field to LearnedModel struct; predict() and predict_with() shift blended probability by bias_; update() adapts bias online with error-weighted learning clipped to [-1, 1]
+- Next: evaluate bias term with different learning rates or alternative feature spaces for larger gains
+- Attempt kept on branch `lab/attempts/prism/20261218-2249`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50404846510
