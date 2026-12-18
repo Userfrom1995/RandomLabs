@@ -156,10 +156,15 @@ struct LearnedModel {
     // was an inconsistent 32 here vs 64 there).
     static constexpr float K_PSEUDO = 64.0f;
 
+    float bias_ = 0;
+
     LearnedModel() {
         ema_.assign(FINE_POOL, M / 2);
         count_.assign(FINE_POOL, 0);
     }
+
+    float bias() const { return bias_; }
+    void set_bias(float v) { bias_ = v; }
 
     static uint32_t fine_ctx(const LCFeat& f) {
         uint32_t id = 0;
@@ -198,6 +203,9 @@ struct LearnedModel {
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp);
+        // Adaptive bias term: shifts the blended probability to capture
+        // systematic under/over-estimation from the MLP prior.
+        blended = (int)((float)blended + bias_);
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;
@@ -212,15 +220,19 @@ struct LearnedModel {
         uint16_t ema = ema_[c];
         uint32_t n = count_[c];
         float alpha = (float)n / (float)(n + learned_pseudo());
+        // Use the model's adaptive bias (same mechanism as predict() above).
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
-        int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0);
+        int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0) + (int)bias_;
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;
     }
 
     // Advance the EMA + sample count with the symbol's actual bit (causal).
+    // Also adapts the adaptive bias term online so the model corrects systematic
+    // prediction bias over time; the decode side mirrors exactly because the
+    // error signal depends only on decoded history (I2 invariance).
     void update(const LCFeat& f, uint8_t bit) {
         uint32_t c = fine_ctx(f);
         uint16_t& p0 = ema_[c];
@@ -231,6 +243,12 @@ struct LearnedModel {
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];
+        // Adaptive bias update: error-weighted learning, clipped to prevent
+        // runaway. lr = 0.01 gives ~1% of per-symbol error credit to the bias.
+        float err = (float)bit - ((float)p0 / (float)M);
+        bias_ += 0.01f * err;
+        if (bias_ < -1.0f) bias_ = -1.0f;
+        if (bias_ > 1.0f) bias_ = 1.0f;
     }
 
     // R9 (issue #130): fixed tree-quantized EMA. When g_r9_tree_ema is set, the

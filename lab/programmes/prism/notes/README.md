@@ -198,4 +198,23 @@ per-plane predictor also tied the global pick there. Do not re-run without
 new evidence. Per-image colour search already exists (legacy set + D4c
 rotations in analyze()).
 
+## 2026-12-18 (adaptive bias) · experiment e0009
+
+- Hypothesis: Adding a per-context adaptive bias term to the LearnedModel will
+  capture systematic under/over-estimation from the MLP prior, improving context
+  modeling without breaking round-trip properties.
+- Change: Added float bias_ field to LearnedModel struct; predict() and
+  predict_with() shift blended probability by bias_; update() adapts bias online
+  with error-weighted learning clipped to [-1, 1].
+- Expected: modest bpp improvement on Kodak-24 at effort 3, preserving all
+  round-trip and CRC invariants.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.18739 (best before:
+  3.18744, e0008). Delta: -0.00005 bpp (~10 bytes total). 18/24 images improved,
+  6 unchanged, kodim20 slightly worse.
+- Invariants: all images round-trip pixel-exactly, CRC rejection preserved,
+  deterministic re-encode identical, check.sh 263/267 PASS (4 pre-existing
+  failures unchanged).
+- Next: evaluate bias term with different learning rates or alternative feature
+  spaces for larger gains.
+
 Update this list as sessions resolve ideas.
