@@ -113,3 +113,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new, parent (25173672b) and a cache-only parent variant in /tmp and reproduced the claims at --effort 3: kodim01 new 503932 B/3.41751 bpp vs parent 504474 B (-542, ROT_GRB), kodim20 374757 B vs parent flat-stream 403866 B (-29109, ROT_LOCO), kodim07 421242 B vs 421537 B (-295),
 - Commit: 841cdcb61
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50469600344
+
+## e0011 · 2026-12-19 22:55 UTC · accepted
+
+**Trial EMA shift 6 at winning wavelet colour**
+
+- Hypothesis: Slower LearnedModel EMA adaptation (shift 6, step 1/64 instead of the historical 1/32) will cut Kodak-24 bpp, because fine contexts see few symbols each so the shift-5 EMA overreacts to single samples; trialling it per image at the winning mux colour with a 1-byte signalled code makes the change never-expand.
+- Change: Made the LearnedModel EMA shift a runtime global (default legacy 5, byte-identical when unset) and added bench-subband --pseudo/--ema-shift probes. Signalled the shift in the wavelet header under new LEARNED_EMA_FLAG (residual_mode bit 7) plus one learned_ema_shift_code byte, with RAII install/restore guards in frame_wavelet_encode_residual and frame_wavelet_decode so legacy streams decode unchang
+- Next: Trial EMA shift 6 at every mux colour instead of only the winning colour, and consider fractional EMA rates or retraining the MLP prior in the shift-6 regime; the remaining oracle over fixed shift 6 was only about -2.2 KB at YCoCgR, so logit-space (logistic) mixing of the MLP prior with the EMA is the larger unexplored lever.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.1625 (best before: 3.17029)
+- Critic: Independently rebuilt new and parent (fec65df4b) binaries in /tmp and reproduced the harness numbers exactly at --effort 3: kodim01 new 502608 B / 3.40853 bpp (residual_mode 0xb081, LEARNED_EMA_FLAG set) vs parent 503932 B (-1324 B), kodim03 402105 B / 2.72695 bpp (flag set), kodim13 572886 B / 3.88
+- Commit: a84270804
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50546214011

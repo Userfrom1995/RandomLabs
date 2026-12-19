@@ -13,6 +13,7 @@
 #include "prism/codec/wavelet_container.h"
 #include "prism/codec/color.h"
 #include "prism/codec/predictor.h"
+#include "prism/codec/learned_ctx.h"
 #include <random>
 #include <vector>
 
@@ -210,6 +211,33 @@ TEST(X6Predictor, ResidualRoundtripProxyAll) {
     EXPECT_NE(pframe.hdr.residual_mode & MIX_PROXY_ALL_FLAG, 0u);
     Raster pdec = frame_wavelet_decode(pbytes);
     EXPECT_EQ(pdec, r);
+}
+
+// LEARNED_EMA_FLAG: an explicit EMA-shift trial stream (shift 6) signals
+// the shift in one header byte, round-trips pixel-exact, and neither the
+// encode nor the decode leaks the trial shift into the process-global
+// LearnedModel setting; the legacy code-0 stream keeps the flag clear.
+TEST(X6Predictor, ResidualRoundtripLearnedEma) {
+    std::mt19937 rng(60606);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    const int legacy_shift = learned_ema_shift();
+    size_t net = 0;
+    auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                               ColorTransform::YCoCgR, 0, 6, (uint8_t)6);
+    EXPECT_EQ(bytes.size(), net);
+    EXPECT_EQ(learned_ema_shift(), legacy_shift);
+    WaveletFrame frame = wavelet_container_decode(bytes);
+    EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
+    EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, 6);
+    Raster dec = frame_wavelet_decode(bytes);
+    EXPECT_EQ(dec, r);
+    EXPECT_EQ(learned_ema_shift(), legacy_shift);
+    // Legacy code-0 stream: flag clear, still pixel-exact.
+    auto lbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net);
+    WaveletFrame lframe = wavelet_container_decode(lbytes);
+    EXPECT_EQ(lframe.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
+    Raster ldec = frame_wavelet_decode(lbytes);
+    EXPECT_EQ(ldec, r);
 }
 
 TEST(X6Predictor, ResidualRoundtripBd16) {

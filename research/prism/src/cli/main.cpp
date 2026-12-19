@@ -4621,6 +4621,7 @@ int main(int argc, char* argv[]) {
                         ColorTransform::YCoCgR, ColorTransform::ROT_GBR,
                         ColorTransform::ROT_GRB, ColorTransform::ROT_RBG,
                         ColorTransform::ROT_BRG, ColorTransform::ROT_LOCO};
+                    ColorTransform best_wavelet_ct = ColorTransform::YCoCgR;
                     for (ColorTransform ct : kMuxColors) {
                         try {
                             size_t net = 0;
@@ -4630,6 +4631,32 @@ int main(int argc, char* argv[]) {
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 mux_wavelet = true;
+                                best_wavelet_ct = ct;
+                            }
+                        } catch (...) {
+                            // Keep the best stream encoded so far.
+                        }
+                    }
+                    // EMA-shift trial at the winning colour: the LearnedModel
+                    // EMA adaptation shift was never swept before; on Kodak-24
+                    // at YCoCgR shift 6 (slower adaptation, 1/64) beat the
+                    // historical shift 5 on all 24 images (-28969 B total,
+                    // bench-subband --ema-shift 6) and transferred to the
+                    // production winning colours on a 6-image sample (same
+                    // winning colour under both shifts). Trial-encode shift 6
+                    // at the colour that just won and keep it only if the
+                    // total stream (including the 1 signalling header byte
+                    // under LEARNED_EMA_FLAG) is smaller: never-expand vs the
+                    // pre-trial stream by construction, at a cost of one
+                    // extra residual encode inside the 30 s budget.
+                    if (mux_wavelet) {
+                        try {
+                            size_t net = 0;
+                            auto wbytes = frame_wavelet_encode_residual(
+                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                net, best_wavelet_ct, 0, 6, (uint8_t)6);
+                            if (wbytes.size() < bytes.size()) {
+                                bytes = std::move(wbytes);
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
@@ -6063,6 +6090,8 @@ int main(int argc, char* argv[]) {
             std::string kodak;
             std::string outcsv;
             float blend_override = -1.0f;
+            float pseudo_override = -1.0f; // --pseudo <K>: LearnedModel MLP-prior pseudocount
+            int ema_shift_override = -1;   // --ema-shift <n>: LearnedModel EMA adaptation shift
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6082,6 +6111,8 @@ int main(int argc, char* argv[]) {
                 else if (a == "--kodak" && i + 1 < argc) kodak = argv[++i];
                 else if (a == "--out" && i + 1 < argc) outcsv = argv[++i];
                 else if (a == "--blend" && i + 1 < argc) blend_override = std::stof(argv[++i]);
+                else if (a == "--pseudo" && i + 1 < argc) pseudo_override = std::stof(argv[++i]);
+                else if (a == "--ema-shift" && i + 1 < argc) ema_shift_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6102,6 +6133,8 @@ int main(int argc, char* argv[]) {
                 return 2;
             }
             if (blend_override >= 0.0f) learned_set_blend(blend_override);
+            if (pseudo_override >= 0.0f) learned_set_pseudo(pseudo_override);
+            if (ema_shift_override >= 0) learned_set_ema_shift(ema_shift_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

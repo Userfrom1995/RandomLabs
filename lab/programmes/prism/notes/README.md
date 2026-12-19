@@ -185,6 +185,31 @@ The best summaries are `research-complete-negative-ledger.md` and
   binary. Ruled out on the quad this session (all worse on all 4 images
   vs production residual): direct frame, R6B, R6C, R7, Route5 frames,
   Haar and Reversible97 filters, levels 4 and 6, blend 0.3/0.6, R9-tree EMA.
+- 2026-12-19 (EMA-shift 6 trial at winning colour): swept the never-swept
+  LearnedModel knobs (bench-subband gained --pseudo/--ema-shift; the EMA
+  shift became a runtime global defaulting to legacy 5, byte-identical
+  when unset). Full-24 at YCoCgR/mix6 vs base 11347502 B: EMA shift 6
+  won -28969 B (all 24 images), blend 0.1 won -12789 B, pseudo 128 won
+  -2430 B; levels 4/6, Haar, colour 3 (YCoCgR_SubGreen) and colour 6
+  (Lift53) were all worse. Combinations do not stack: blend 0.1 at EMA 6
+  regressed +6670 B vs EMA 6 alone, and pseudo 128 (better by 1705 B at
+  YCoCgR) regressed +642 B on a 6-image production-winner-colour sample,
+  so both were dropped. Shipped form: LEARNED_EMA_FLAG (residual_mode
+  bit 7, the former R7_FREE_BIT) plus one learned_ema_shift_code byte;
+  frame_wavelet_encode_residual takes ema_shift_code (0 = legacy stream,
+  flag clear) under an RAII guard that installs/restores the global
+  shift, and frame_wavelet_decode mirrors it, so pre-change streams
+  decode pixel-exact (verified: parent-binary kodim01 stream, 503932 B,
+  decodes exact with the new binary). The effort>=3 mux keeps the
+  six-colour loop at legacy shift 5, then trials shift 6 only at the
+  winning colour, keeping it only if smaller including the flag byte
+  (never-expand). Full-24 vs parent binary (fec65df4b): 23/24 improve
+  (-667 to -2096 B each), kodim20 unchanged and byte-identical (the
+  shift-6 trial regressed +110 B there in probe and is correctly
+  rejected); total -27549 B. Harness bench: 3.1625 vs 3.17029 accepted
+  (bench.sh 384.2 s total; sampled encode 13-15 s/image). check.sh
+  269/269 (new ResidualRoundtripLearnedEma) + fuzz 300 PASS;
+  deterministic re-encode (identical sha256), CRC rejects corruption.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -197,11 +222,14 @@ The best summaries are `research-complete-negative-ledger.md` and
    byte-identical MLP memoisation (2026-12-19): sequential effort-3 encode
    is 13-15 s/image with six colour candidates (each extra warm-cache
    candidate costs roughly 1-1.5 s). Remaining trial dimensions against
-   the current production stream, in expected-value order: (a) sweep
-   LearnedModel pseudocount K and EMA adaptation rate - blend 0.3/0.6 and
-   R9-tree measured worse on the quad, but K/EMA_SHIFT were never swept;
-   note any default change there must be signalled in the stream, or
-   pre-change streams stop decoding; (b) per-image legacy mix_mode 0
+   the current production stream, in expected-value order: (a) LearnedModel
+   K/EMA/blend are now swept (2026-12-19 entry): EMA shift 6 shipped as a
+   winning-colour trial; blend>0 and pseudo 128 do not stack with it.
+   Left in this family: trialling EMA 6 at every mux colour rather than
+   only the winning colour (YCoCgR oracle over fixed shift 6 was only
+   about -2.2 KB over Kodak-24, so expected gain is small), and fractional
+   (non-power-of-two) EMA rates, which need a new update rule plus
+   signalling; (b) per-image legacy mix_mode 0
    trial beside mode 6 (quad/full-24 regressions under mode 6 were only
    kodim01 +8 B and kodim08 +2 B, so expected gain is tiny).
    The proxy-choice technique (marginal entropy, no re-encode) now

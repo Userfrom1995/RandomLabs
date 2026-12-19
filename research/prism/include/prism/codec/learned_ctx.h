@@ -115,6 +115,12 @@ void learned_set_blend(float v);
 float learned_pseudo();
 void learned_set_pseudo(float v);
 
+// Runtime override of the per-context EMA adaptation shift in LearnedModel
+// (update step is 1/(1<<shift) of the remaining distance). Default matches
+// LearnedModel::EMA_SHIFT (5); overridable for probing without rebuild.
+int learned_ema_shift();
+void learned_set_ema_shift(int v);
+
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
 // magnitude buckets so it is far more discriminative than the legacy I28 coarse
@@ -224,10 +230,11 @@ struct LearnedModel {
     void update(const LCFeat& f, uint8_t bit) {
         uint32_t c = fine_ctx(f);
         uint16_t& p0 = ema_[c];
+        const int sh = learned_ema_shift();
         if (bit == 0)
-            p0 += (uint16_t)((M - p0) >> EMA_SHIFT);
+            p0 += (uint16_t)((M - p0) >> sh);
         else
-            p0 -= (uint16_t)(p0 >> EMA_SHIFT);
+            p0 -= (uint16_t)(p0 >> sh);
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];

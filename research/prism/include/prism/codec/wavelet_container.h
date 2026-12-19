@@ -34,6 +34,7 @@ constexpr uint16_t MIX_DIRECT_FLAG = 0x1000; // bit 12: residual frame with per-
 constexpr uint16_t MIX_DIRECT2_FLAG = 0x2000; // bit 13: extended per-subband direct rule (see mix_direct_coded_v2)
 constexpr uint16_t MIX_LH5_PROXY_FLAG = 0x4000; // bit 14: per-plane finest-level chroma LH cell coded as residual per mix_lh5_mask
 constexpr uint16_t MIX_PROXY_ALL_FLAG = 0x8000; // bit 15: per-cell direct/residual choice per mix_all_mask (see frame_wavelet_encode_residual mix_mode)
+constexpr uint16_t LEARNED_EMA_FLAG = R7_FREE_BIT; // bit 7: LearnedModel EMA adaptation shift signalled in learned_ema_shift_code (see below)
 // Assert uniqueness so a reused bit fails to compile.
 static_assert((R7A_FLAG & (1u|2u|4u|8u|16u|64u)) == 0, "R7A_FLAG collides");
 static_assert((R7B_FLAG & (1u|2u|4u|8u|16u|32u)) == 0, "R7B_FLAG collides");
@@ -44,6 +45,7 @@ static_assert((MIX_DIRECT2_FLAG & SPATIAL_TYPE_MASK) == 0, "MIX_DIRECT2_FLAG col
 static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG collides with MIX_DIRECT_FLAG");
 static_assert(MIX_LH5_PROXY_FLAG == 0x4000 && (MIX_LH5_PROXY_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_LH5_PROXY_FLAG collides");
 static_assert(MIX_PROXY_ALL_FLAG == 0x8000 && (MIX_PROXY_ALL_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | MIX_LH5_PROXY_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_PROXY_ALL_FLAG collides");
+static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FLAG|R6C_FLAG|R6D_FLAG|R7A_FLAG|R7B_FLAG)) == 0, "LEARNED_EMA_FLAG collides");
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
@@ -138,6 +140,13 @@ struct WaveletHeader {
     // v1/v2 fixed rules and the LH5 exception above. Streams without the
     // flag (all pre-existing residual frames) decode exactly as before.
     std::vector<uint8_t> mix_all_mask;
+    // LEARNED_EMA_FLAG: LearnedModel EMA adaptation shift for this frame's
+    // bitplane coding (1 byte on the wire, present iff the flag is set).
+    // 0/unused in legacy streams means the historical default shift 5, so
+    // pre-existing streams decode exactly as before. Production effort>=3
+    // streams trial shift 6 at the winning colour (measured -0.0082 bpp at
+    // YCoCgR over Kodak-24) and signal it here at a cost of one header byte.
+    uint8_t learned_ema_shift_code = 0;
 };
 
 struct WaveletFrame {
@@ -169,7 +178,8 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster,
                                                     WaveletFilter filter, int levels,
                                                     size_t& net_out,
                                                     ColorTransform color = ColorTransform::YCoCgR,
-                                                    int lh5_mode = 0, int mix_mode = 6);
+                                                    int lh5_mode = 0, int mix_mode = 6,
+                                                    uint8_t ema_shift_code = 0);
 
 // FRAME-WAVELET-ROUTE5 (issue #130): the autoregressive learned rANS frontend.
 // Codes the predictor residual r = c - c_hat through the Route5Coder (hybrid-uint

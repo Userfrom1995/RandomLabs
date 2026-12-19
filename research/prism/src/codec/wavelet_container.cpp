@@ -46,6 +46,29 @@ static inline uint8_t pred_scale_to_code(float s) {
     return best;
 }
 
+// RAII LearnedModel EMA-shift override (LEARNED_EMA_FLAG): installs the
+// signalled shift for one encode/decode and restores the caller's setting
+// on scope exit (including exceptions), so trial encodes and single-frame
+// decodes never leak state into other paths sharing the process globals.
+// code == 0 means legacy (leave the caller's setting untouched, which is
+// the historical default shift 5 in production). The shift is clamped to
+// [0, 15] so a corrupt-but-CRC-valid header cannot invoke UB shifts.
+struct LearnedEmaGuard {
+    int prev_;
+    bool active_;
+    explicit LearnedEmaGuard(uint8_t code)
+        : prev_(learned_ema_shift()), active_(code != 0) {
+        if (active_) {
+            int sh = (int)code;
+            if (sh > 15) sh = 15;
+            learned_set_ema_shift(sh);
+        }
+    }
+    ~LearnedEmaGuard() { if (active_) learned_set_ema_shift(prev_); }
+    LearnedEmaGuard(const LearnedEmaGuard&) = delete;
+    LearnedEmaGuard& operator=(const LearnedEmaGuard&) = delete;
+};
+
 // MIX_DIRECT_FLAG rule, v1 (shared by frame_wavelet_encode_residual and the
 // frame_wavelet_decode post-pass so the two can never drift apart): in a
 // mixed residual frame, chroma-plane HL/LH subbands at level == levels are
@@ -302,6 +325,10 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
         for (size_t i = 0; i < nbytes; ++i)
             out.push_back(i < hdr.mix_all_mask.size() ? hdr.mix_all_mask[i] : (uint8_t)0);
     }
+    // LEARNED_EMA_FLAG: one LearnedModel EMA-shift byte.
+    if (hdr.residual_mode & LEARNED_EMA_FLAG) {
+        out.push_back(hdr.learned_ema_shift_code);
+    }
     // Payload.
     out.insert(out.end(), payload.begin(), payload.end());
     // CRC32 over everything above.
@@ -432,6 +459,10 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
         hdr.mix_all_mask.assign(nbytes, 0);
         for (size_t i = 0; i < nbytes; ++i) hdr.mix_all_mask[i] = bytes[pos++];
     }
+    // LEARNED_EMA_FLAG mask byte (only when the flag is set).
+    if (hdr.residual_mode & LEARNED_EMA_FLAG) {
+        hdr.learned_ema_shift_code = bytes[pos++];
+    }
     // Payload until the trailing crc32 (4 bytes).
     if (bytes.size() < pos + 4) throw std::runtime_error("wavelet container: truncated payload");
     size_t payload_len = bytes.size() - pos - 4;
@@ -543,7 +574,11 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, WaveletFilter filter,
                                                    int levels, size_t& net_out,
                                                    ColorTransform color, int lh5_mode,
-                                                   int mix_mode) {
+                                                   int mix_mode, uint8_t ema_shift_code) {
+    // LEARNED_EMA_FLAG trial: when ema_shift_code != 0 the bitplane coding
+    // below runs with that LearnedModel EMA shift and the choice is
+    // signalled in the header (+1 byte); code 0 is the legacy stream.
+    LearnedEmaGuard ema_guard(ema_shift_code);
     // FRAME-WAVELET-RESIDUAL (X6a / L1): code r = c - c_hat (the residual of a
     // baked learned coefficient predictor) through the existing byte-exact
     // bitplane coder, instead of c. The predictor reads only already-reconstructed
@@ -695,6 +730,10 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     if (mix_mode != 0) {
         hdr.residual_mode |= MIX_PROXY_ALL_FLAG;
         hdr.mix_all_mask = std::move(mix_all_mask);
+    }
+    if (ema_shift_code != 0) {
+        hdr.residual_mode |= LEARNED_EMA_FLAG;
+        hdr.learned_ema_shift_code = ema_shift_code;
     }
     hdr.total_symbols = 0;
     hdr.subbands_per_plane = subbands_per_plane;
@@ -1650,6 +1689,12 @@ std::vector<uint8_t> frame_wavelet_encode_p4(const Raster& raster,
 Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
     WaveletFrame frame = wavelet_container_decode(bytes);
     const WaveletHeader& hdr = frame.hdr;
+    // LEARNED_EMA_FLAG: install the signalled EMA shift for this decode and
+    // restore the caller's setting on exit. Flag-clear (all pre-existing)
+    // streams leave the setting untouched and decode exactly as before.
+    LearnedEmaGuard ema_guard((hdr.residual_mode & LEARNED_EMA_FLAG)
+                                  ? hdr.learned_ema_shift_code
+                                  : (uint8_t)0);
     WaveletFilter filter = id_to_filter(hdr.filter_id);
     int levels = hdr.levels;
     uint16_t spp = hdr.subbands_per_plane;
