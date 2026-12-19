@@ -45,9 +45,10 @@
  *   scrolls instead of shrinking the board below readability. Short
  *   landscape is the exception: board beside HUD under a compressed
  *   one-row header, board height capped to the viewport below it. On
- *   stacked narrow layouts a compact score strip (score/wicks/level)
- *   sits above the board because the full HUD below the board can fall
- *   below the fold; its height is reserved in the same cap.
+ *   stacked narrow layouts a compact score strip (score/wicks/level
+ *   plus a fixed fright groove) sits above the board because the full
+ *   HUD below the board can fall below the fold; its height is
+ *   reserved in the same cap.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -343,8 +344,10 @@
   // narrow layouts the compact #mini-hud strip above the board (score,
   // wicks, level) is reserved like the pad block, so the cap keeps the
   // whole board visible below it instead of pushing the maze down;
-  // its height is constant (one line, no appearing badges), so the
-  // reserve cannot resize the board mid-play.
+  // its height is constant (the score line plus the always-laid-out
+  // fright groove track; only the groove fill and the strip tint
+  // change when a turn runs), so the reserve cannot resize the board
+  // mid-play.
   var BOARD_ASPECT_W = 224, BOARD_ASPECT_H = 248;
   var HUD_RESERVE_PX = 150;
   var HUD_CAP_MIN_H_PX = 340;
@@ -529,6 +532,20 @@
           segEl.children[si].className = si < segs ? 'on' : '';
         }
         segEl.setAttribute('aria-valuenow', String(segs));
+      }
+      // Compact strip mirror for stacked phones, where the full HUD
+      // (this badge and meter) can sit below the fold: the strip tints
+      // to the badge colours for the whole turn, and its fixed groove
+      // holds a full fill early and drains with the same segment
+      // countdown in the tail. The groove track is always laid out,
+      // so neither change resizes the strip or the board.
+      var miniHudEl = $('mini-hud');
+      if (miniHudEl) miniHudEl.classList.toggle('fright', !!fr);
+      var miniFill = $('mini-fright-fill');
+      if (miniFill) {
+        miniFill.style.width = fr
+          ? (segs > 0 ? (segs * 100 / FRIGHT_SEGMENTS) : 100) + '%'
+          : '0%';
       }
       var rel = $('hud-relish');
       if (rel) {

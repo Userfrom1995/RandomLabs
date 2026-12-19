@@ -147,10 +147,70 @@ hidden at 1440x900 and 568x320. Full check green (645 tests listed,
 verify 19/19, wasm byte-identical at 212,732 bytes: no Rust
 changed) and all five browser E2E suites green.
 
+## Done (2026-12-19 session): fright groove in the score strip
+
+Probe before (headless Chrome CDP, same method as prior sessions):
+the strip showed only Score/Wicks/Level (32.4 px tall); the fright
+badge and segment meter live in the full HUD, which sits at
+y542..680 at 320x568 and y818+ under coarse pointer, below the fold
+on short stacked phones, so a sunseed turn and its ending were
+invisible there without scrolling. Fix, web layer only:
+
+- `index.html`: `#mini-fright-bar` groove (5 px track, 5 px above it)
+  always laid out under the strip score line; while a turn runs the
+  strip tints to the fright badge colours (accent background, dark
+  text) and the dark fill sits full, then drains in the final 1.5 s
+  tail.
+- `web/maze-chase.js`: `updateHud` mirrors the existing fright state
+  into the strip on the same 4 Hz tick as the full HUD (full fill
+  while `mc_fright_segments` is 0 outside the tail, then
+  segments/30). No Rust change: the wasm stays byte-identical
+  (212,732 bytes, sha256 e7f43405...c9cb).
+- First attempt measured +22 px strip height: the flex `gap: 12px`
+  also applies between wrapped rows. `row-gap: 0` on the strip fixed
+  it to the intended +10 px (5 px track + 5 px margin).
+
+Measured after (headless Chrome CDP; fine pointer unless noted):
+strip 42.4 px at every stacked size (390x844 y134.8..177.2, canvas
+348x385 at y185.2..570.2, was 357x395; 375x667 canvas 338x374, was
+343x380; 320x568 canvas 222x246 at y214..460, was 231x256, still
+above the 240 px floor and wholly visible; 320x480 canvas unchanged
+288x319 through the floor fallback). Coarse pointer: strip in view
+at 390x844 (canvas 324x359, dpad y556..736, full HUD top y818 below
+the fold), 375x667 (canvas 343x380 unchanged), and 320x568 (canvas
+288x319 unchanged fallback), full HUD below the fold in all three.
+Deterministic fright route at 390x844 (`browser-e2e.js`, fake clock):
+baseline strip 42.39 px and canvas 385 px before the turn; early
+window strip tinted with fill 100 percent and identical strip and
+canvas heights; tail sample at 23 segments shows fill 83.3 percent
+(the previous 4 Hz tick at 25/30). Worst-case digits injected at
+320x568 (Score 123456, Level 12): strip right edge 287.5 px,
+scrollWidth equal to clientWidth (271), height unchanged at
+42.39 px, and canvas height unchanged at 246 px after the HUD tick
+restored the real values. New assertions in `browser-e2e.js` (idle
+groove empty, early tint/full/no-resize, tail drain, groove laid out
+and strip height constant at all four stacked sizes, worst-case fit)
+and in `docs/web.md` / `web/e2e/README.md`. Full check green (645
+tests, verify 19/19, wasm byte-identical) and all five browser E2E
+suites green (site-e2e 680 assertions).
+
+Ruled out by measurement: a same-line `FRIGHT!` text badge. At the
+strip font it measures 55.8 px, and worst-case strip content already
+uses 259 px of the 288 px available at 320 px wide, leaving 29 px,
+less than badge plus gap (68 px), so it would clip at Score 123456 /
+Level 12. A second text row (+20 px) would also push the 320x568
+size cap to 236 px, below the 240 px floor, flipping that size to
+the uncapped scroll fallback. The groove reuses the segment
+countdown the full HUD already publishes, so no new engine data was
+needed. Tradeoff accepted: the strip is 10 px taller, costing about
+4 percent linear board size at 320x568 and about 3 percent at
+390x844 (cap-bound sizes), unchanged at 320x480 and where the
+width-driven size already fit.
+
 ## Next steps
 
-1. Fright and relish badges plus the pickups bar still live only in
-   the full HUD below the fold on short stacked phones. Consider a
-   fright state in the strip with a fixed-height slot once a compact
-   form fits 320 px beside Score/Wicks/Level.
+1. The relish badge and the pickups bar still live only in the full
+   HUD below the fold on short stacked phones. Consider a compact
+   relish value in the strip once a form fits 320 px beside
+   Score/Wicks/Level and the fright groove.
 2. Add levels with distinct layouts once the core loop feels right.

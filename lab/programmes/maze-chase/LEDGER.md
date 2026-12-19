@@ -45,3 +45,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (aria-hidden #mini-hud strip in index.html shown at width at most 760px and hidden on desktop and short landscape, sizeCanvas reserve of its measured height plus margin in maze-chase/web/maze-chase.js, updateHud mirroring score/wicks/level on the same tick, new browse
 - Commit: 8d0289122
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50341821272
+
+## e0005 · 2026-12-19 16:10 UTC · accepted
+
+**Show fright turn in the phone score strip**
+
+- Hypothesis: On short stacked phones the fright badge and countdown sit in the full HUD below the fold, so a player who grabs a sunseed cannot tell the hunt is turned or ending without scrolling. A fixed-height fright groove in the score strip above the board (tinted strip and full fill early, draining in the tail) will make the turn visible on phones with no board resize when the turn starts and no clipping a
+- Change: Web layer only: added an always-laid-out 5px fright groove under the mini-hud score line in maze-chase/index.html; updateHud in maze-chase/web/maze-chase.js mirrors the existing fright state on the same 4Hz tick (badge-colour tint for the whole turn, fill 100% early, segments/30 drain in the tail). Extended browser-e2e.js fright and stacked-strip sections, updated docs/web.md (html regenerated) an
+- Next: Bring the relish value (and possibly the pickups bar) into the strip for stacked phones, in a compact form that still fits worst-case digits at 320px beside Score/Wicks/Level and the fright groove.
+- Critic: Accepted: web-layer-only change (always-laid-out 5px fright groove plus tint in maze-chase/index.html, updateHud mirroring existing fright segments in maze-chase/web/maze-chase.js, strengthened browser-e2e assertions, docs regenerated; no Rust touched). Independently verified locally: browser-e2e.js
+- Commit: 7acf78c15
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50507675275

@@ -130,7 +130,13 @@ below the fold on short phones; canvas sizing reserves the strip
 height in the same cap, so the board stays wholly visible where the
 budget allows and never below the 240 px floor (on the shortest
 viewports the page scrolls past the board bottom as before, but the
-strip and score stay at the top). The strip is visual only
+strip and score stay at the top). Under the score line the strip
+carries a fixed fright groove (always laid out, so the board never
+resizes when a turn starts): while a sunseed turn runs the strip
+tints to the fright badge colours, the groove fill sits full, and it
+drains across the final 1.5 s tail with the same countdown as the
+full HUD segment meter, so the turn and its ending stay visible on
+short phones without scrolling. The strip is visual only
 (`aria-hidden`): the full HUD carries the same values for assistive
 technology. HUD text (score,
 best, wicks, level, mode, pickups with a completion bar, tune,
@@ -166,7 +172,10 @@ the HUD previews that state until you press Start.
   score strip (390x844, 375x667, 320x568, 320x480) fully inside the
   viewport, mirroring the full HUD score, wicks, and level above a
   wholly visible board and hidden again on desktop and short
-  landscape. A boot-gate E2E
+  landscape, and the strip fright groove (tint plus full fill in the
+  early turn window, draining fill in the tail, strip and board sizes
+  unchanged when the turn starts, worst-case digits fitting at
+  320 px). A boot-gate E2E
   serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,

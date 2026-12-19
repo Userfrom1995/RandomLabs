@@ -255,8 +255,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   const canvasBox = await evalJs(ws, `(() => { const c = document.getElementById('game-canvas'); const r = c.getBoundingClientRect(); return [r.width, r.height, c.width, c.height]; })()`);
   console.log('canvas css x backing:', JSON.stringify(canvasBox));
   assert(canvasBox[0] >= 280 && canvasBox[1] >= 100, 'canvas has real CSS size');
-  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden`);
-  assert(badgesHidden === true, 'fright/relish badges hidden while idle');
+  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && document.getElementById('mini-fright-fill').style.width === '0%'`);
+  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty');
 
   // First-view craft: the title card and its primary CTA are fully inside
   // the 1440x900 viewport, centered, and hit-testable at their real
@@ -723,6 +723,19 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   const hasExports = await evalJs(ws, `!!window.__mazeExports`);
   assert(hasExports === true, 'page wasm exports captured for the fright HUD drive');
   if (hasExports) {
+    // Run the route on a stacked phone viewport so the compact score
+    // strip above the board is the visible fright surface (the full
+    // HUD sits below the fold there). Baseline strip and board heights
+    // are captured before the turn starts: the groove is always laid
+    // out, so neither may move when the turn begins.
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(400);
+    const frightBase = await evalJs(ws, `(() => {
+      const c = document.getElementById('game-canvas').getBoundingClientRect();
+      const m = document.getElementById('mini-hud').getBoundingClientRect();
+      return [c.height, m.height, m.top, m.bottom, innerHeight];
+    })()`);
+    console.log('fright baseline (canvasH, stripH, stripTop, stripBottom, vh):', JSON.stringify(frightBase));
     await evalJs(ws, `(() => {
       const realNow = performance.now.bind(performance);
       let fake = realNow();
@@ -768,6 +781,9 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     }
     const sampleFright = `(() => {
       const e = window.__mazeExports;
+      const mini = document.getElementById('mini-hud');
+      const mr = mini.getBoundingClientRect();
+      const cr = document.getElementById('game-canvas').getBoundingClientRect();
       return {
         active: e.mc_fright_active() >>> 0,
         flash: e.mc_fright_flash() >>> 0,
@@ -775,6 +791,13 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         hidden: document.getElementById('fright-meter').hidden,
         segsVisible: document.getElementById('fright-segs').getClientRects().length > 0,
         text: document.getElementById('hud-fright').textContent,
+        miniFright: mini.classList.contains('fright') ? 1 : 0,
+        miniFill: parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
+        miniH: mr.height,
+        miniTop: mr.top,
+        miniBottom: mr.bottom,
+        innerH: innerHeight,
+        canvasH: cr.height,
       };
     })()`;
     // The HUD repaints at 4 Hz; wait for that tick within a frame budget
@@ -783,7 +806,7 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     let early = null;
     for (;;) {
       early = await evalJs(ws, sampleFright);
-      if (early.active === 1 && early.hidden === false) break;
+      if (early.active === 1 && early.hidden === false && early.miniFright === 1 && early.miniFill === 100) break;
       if ((await frameNo()) - earlyStart >= 60) break;
       await sleep(25);
     }
@@ -793,6 +816,12 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     assert(early.hidden === false, 'fright badge is visible for the whole active window, not only its final tail');
     assert(early.segsVisible === false, 'the 30-segment meter stays out of the early fright window');
     assert(/FRIGHT/.test(early.text), 'active fright badge names the fright, got: ' + early.text);
+    assert(early.miniFright === 1 && early.miniFill === 100,
+      `score strip tints and its fright fill is full in the early window (class ${early.miniFright}, fill ${early.miniFill})`);
+    assert(early.miniTop >= 0 && early.miniBottom <= early.innerH,
+      `score strip stays inside the phone viewport during fright (${early.miniTop}..${early.miniBottom} of ${early.innerH})`);
+    assert(Math.abs(early.canvasH - frightBase[0]) < 1 && Math.abs(early.miniH - frightBase[1]) < 1,
+      `fright starting does not resize the strip or the board (strip ${frightBase[1]} -> ${early.miniH}, canvas ${frightBase[0]} -> ${early.canvasH})`);
     // 3.7 s of sim time, then wait for the 4 Hz HUD to publish the tail;
     // the 1.5 s tail leaves slack for one repaint.
     await waitFrames(231);
@@ -800,7 +829,7 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     let late = null;
     for (;;) {
       late = await evalJs(ws, sampleFright);
-      if (late.active === 1 && late.segs >= 1 && late.segsVisible) break;
+      if (late.active === 1 && late.segs >= 1 && late.segsVisible && late.miniFill > 0 && late.miniFill < 100) break;
       if ((await frameNo()) - tailStart >= 90) break;
       await sleep(25);
     }
@@ -809,6 +838,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       'countdown reaches the final tail inside 1..30, got ' + late.segs);
     assert(late.hidden === false, 'fright meter stays visible while the tail drains');
     assert(late.segsVisible === true, 'the 30-segment meter joins for the final tail');
+    assert(late.miniFright === 1 && late.miniFill > 0 && late.miniFill < 100,
+      `score strip fill drains with the tail countdown (fill ${late.miniFill} at ${late.segs} segments left)`);
     assert(/FRIGHT ENDING|THE TURN ENDS/.test(late.text),
       'tail badge names the ending, got: ' + late.text);
     await evalJs(ws, `window.__mcRestoreNow && window.__mcRestoreNow()`);
@@ -1022,28 +1053,36 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   // falls below the fold on short phones (its score was clipped at
   // 320x568 and fully off-screen at 320x480), so the compact score
   // strip above the board must be fully inside the viewport there,
-  // carry the same score/wicks/level values as the full HUD, sit
+  // carry the same score/wicks/level values as the full HUD, keep its
+  // fixed-height fright groove laid out (tint and fill agreeing), sit
   // directly above the board, and leave the board wholly visible
   // wherever the size budget allows (320x480 already used the scroll
   // fallback before the strip existed, so only its floor is checked).
   // Desktop and short landscape keep the strip hidden: there the full
   // HUD is beside the board or already fits below it.
+  let miniStripH = null;
   for (const [vw, vh, boardFits] of [[390, 844, 1], [375, 667, 1], [320, 568, 1], [320, 480, 0]]) {
     await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: true });
     await sleep(400);
     await evalJs(ws, `window.scrollTo(0, 0)`);
     await sleep(150);
     const mini = await evalJs(ws, `(() => {
-      const m = document.getElementById('mini-hud').getBoundingClientRect();
+      const mEl = document.getElementById('mini-hud');
+      const m = mEl.getBoundingClientRect();
       const c = document.getElementById('game-canvas').getBoundingClientRect();
       const s = document.getElementById('mini-score').getBoundingClientRect();
       const hit = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
       const t = (id) => document.getElementById(id).textContent;
-      return [getComputedStyle(document.getElementById('mini-hud')).display,
+      const bar = document.getElementById('mini-fright-bar').getBoundingClientRect();
+      return [getComputedStyle(mEl).display,
         m.top, m.bottom, m.left, m.right, c.top, c.bottom,
         innerWidth, innerHeight, c.height,
         t('mini-score'), t('hud-score'), t('mini-wicks'), t('hud-wicks'),
-        t('mini-level'), t('hud-level'), hit ? hit.id : ''];
+        t('mini-level'), t('hud-level'), hit ? hit.id : '',
+        m.height, bar.height,
+        mEl.classList.contains('fright') ? 1 : 0,
+        parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
+        mEl.scrollWidth, mEl.clientWidth];
     })()`);
     console.log(`stacked mini strip ${vw}x${vh}:`, JSON.stringify(mini));
     assert(mini[0] === 'flex', `score strip shows on the stacked layout at ${vw}x${vh}, got: ${mini[0]}`);
@@ -1058,7 +1097,53 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         `whole board stays inside ${vw}x${vh} below the strip (board ${mini[5]}..${mini[6]} of ${mini[8]})`);
     }
     assert(mini[9] >= 240, `board does not shrink below the readability floor at ${vw}x${vh} (height ${mini[9]})`);
+    assert(Math.abs(mini[18] - 5) < 0.6,
+      `fright groove track is laid out at ${vw}x${vh} (height ${mini[18]})`);
+    if (miniStripH === null) miniStripH = mini[17];
+    assert(Math.abs(mini[17] - miniStripH) < 1,
+      `score strip height is constant across stacked sizes at ${vw}x${vh} (${mini[17]} vs ${miniStripH})`);
+    assert(mini[21] <= mini[22] + 1,
+      `score strip content fits without clipping at ${vw}x${vh} (scrollWidth ${mini[21]}, clientWidth ${mini[22]})`);
+    assert((mini[19] === 1) === (mini[20] > 0),
+      `score strip fright tint and fill agree at ${vw}x${vh} (tint ${mini[19]}, fill ${mini[20]})`);
   }
+  // Worst-case digits at the narrowest stacked size: a 6-digit score and
+  // a 2-digit level beside the always-present fright groove must still
+  // fit inside the viewport with the strip height (and therefore the
+  // board size the reserve produces) unchanged. The 4 Hz HUD tick
+  // restores the real values within a few frames.
+  await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true });
+  await sleep(400);
+  await evalJs(ws, `window.scrollTo(0, 0)`);
+  await sleep(150);
+  const worstBase = await evalJs(ws, `(() => {
+    const c = document.getElementById('game-canvas').getBoundingClientRect();
+    const m = document.getElementById('mini-hud').getBoundingClientRect();
+    return [c.height, m.height];
+  })()`);
+  const worst = await evalJs(ws, `(() => {
+    document.getElementById('mini-score').textContent = '123456';
+    document.getElementById('mini-wicks').textContent = '3';
+    document.getElementById('mini-level').textContent = '12';
+    const mEl = document.getElementById('mini-hud');
+    const m = mEl.getBoundingClientRect();
+    return [mEl.scrollWidth <= mEl.clientWidth + 1 ? 1 : 0,
+      m.right <= innerWidth ? 1 : 0, m.height, m.right];
+  })()`);
+  console.log(`worst-case strip 320x568: fits=${worst[0]} inside=${worst[1]} height=${worst[2]} right=${worst[3]}`);
+  assert(worst[0] === 1 && worst[1] === 1,
+    `worst-case digits (Score 123456, Level 12) fit the 320px strip without clipping (right edge ${worst[3]})`);
+  assert(Math.abs(worst[2] - worstBase[1]) < 1,
+    `worst-case digits do not change the strip height (${worstBase[1]} -> ${worst[2]})`);
+  await sleep(800);
+  const worstSettled = await evalJs(ws, `(() => {
+    const c = document.getElementById('game-canvas').getBoundingClientRect();
+    const m = document.getElementById('mini-hud').getBoundingClientRect();
+    const t = (id) => document.getElementById(id).textContent;
+    return [c.height, m.height, t('mini-score') === t('hud-score') && t('mini-level') === t('hud-level') ? 1 : 0];
+  })()`);
+  assert(Math.abs(worstSettled[0] - worstBase[0]) < 1 && Math.abs(worstSettled[1] - worstBase[1]) < 1 && worstSettled[2] === 1,
+    `board size is unchanged after worst-case digits settle (canvas ${worstBase[0]} -> ${worstSettled[0]}, values restored ${worstSettled[2]})`);
   for (const [vw, vh] of [[1440, 900], [568, 320]]) {
     await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 700 });
     await sleep(400);
