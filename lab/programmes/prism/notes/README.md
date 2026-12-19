@@ -162,6 +162,29 @@ The best summaries are `research-complete-negative-ledger.md` and
   sorts). check.sh 267/267 (new `ResidualRoundtripProxyAll`) + fuzz 300
   PASS; deterministic re-encode (identical sha256), CRC rejects a corrupted
   stream. `bench.sh` run locally afterwards measured exactly 3.18744.
+- 2026-12-19 (MLP-cache speedup + all-rotation colour mux): memoised
+  `learned_predict_p0` by packed quantised LCFeat (thread-local cache in
+  `learned_ctx.cpp`, out-of-range features bypass). Byte-identical: quad
+  bench-subband nets unchanged, kodim01/19 effort-3 streams sha256-identical
+  to the pre-change binary, but sequential kodim01 effort-3 encode fell
+  27.5 s to 9.2 s (quad bench-subband 86.5 s to 9.3 s). That funded the
+  previously unaffordable colour trials: the effort>=3 mux now trial-encodes
+  all six colours {YCoCgR, ROT_GBR, ROT_GRB, ROT_RBG, ROT_BRG, ROT_LOCO}
+  (loop in `src/cli/main.cpp`, per-candidate try/catch, smallest wins,
+  ct byte signals the choice). Quad all-six oracle vs {1,9} was only
+  542 B/4 img (ROT_GRB on kodim01), but full-24 gains were much larger:
+  13 images improved, none regressed (never-expand), total -60694 B,
+  harness bench 3.17029 vs 3.18744 accepted. Winners beyond {1,9}: ROT_GRB
+  (kodim01/02/04/08/11/22/23), ROT_LOCO (kodim06/12/15/20/21; kodim20
+  -29109 B, wavelet now beats the flat stream there), ROT_RBG (kodim07
+  -295 B); ROT_BRG never won. Sequential effort-3 encode 13.1-15.4 s/image
+  sampled (limit 30 s; bench.sh total 355.5 s for 24 enc+dec). check.sh
+  268/268 (new `ResidualRoundtripRotations` test) + fuzz 300 PASS;
+  deterministic re-encode (identical sha256), CRC rejects a corrupted
+  stream, pre-change kodim01 stream decodes pixel-exact with the new
+  binary. Ruled out on the quad this session (all worse on all 4 images
+  vs production residual): direct frame, R6B, R6C, R7, Route5 frames,
+  Haar and Reversible97 filters, levels 4 and 6, blend 0.3/0.6, R9-tree EMA.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -170,15 +193,17 @@ The best summaries are `research-complete-negative-ledger.md` and
    structural delta before retrying.
 2. Logistic mixing of two or three context models per bit (PAQ-style), with
    a small learning rate; measure the decode-time cost.
-3. Speed up the wavelet bitplane encode/decode. Skipping the R6D raw
-   snapshot when the R9 EMA is off measured ~0% (kodim01 enc 17.03 s vs
-   16.96 s, byte-identical, reverted): the learned-context MLP forward
-   (~3000 flops + exp per symbol) dominates. A byte-identical MLP speedup
-   (or a cheap colour pre-selection proxy) would fund more per-image
-   trials inside the 30 s budget. Remaining trials, in expected-value
-   order: (a) a third colour candidate beside {YCoCgR, ROT_GBR} - quad
-   oracle over all six YCoCg-family rotations beat the {1,9} oracle by
-   only a further 533 B/4 img, so this needs full-24 evidence first.
+3. More per-image trials inside the 30 s budget, now funded by the
+   byte-identical MLP memoisation (2026-12-19): sequential effort-3 encode
+   is 13-15 s/image with six colour candidates (each extra warm-cache
+   candidate costs roughly 1-1.5 s). Remaining trial dimensions against
+   the current production stream, in expected-value order: (a) sweep
+   LearnedModel pseudocount K and EMA adaptation rate - blend 0.3/0.6 and
+   R9-tree measured worse on the quad, but K/EMA_SHIFT were never swept;
+   note any default change there must be signalled in the stream, or
+   pre-change streams stop decoding; (b) per-image legacy mix_mode 0
+   trial beside mode 6 (quad/full-24 regressions under mode 6 were only
+   kodim01 +8 B and kodim08 +2 B, so expected gain is tiny).
    The proxy-choice technique (marginal entropy, no re-encode) now
    covers the LH5 cell and, since 2026-12-18, every legacy-residual detail
    cell (mix_mode 6). Measured dead ends on the quad in that session:

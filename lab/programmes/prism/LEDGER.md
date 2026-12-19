@@ -101,3 +101,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Next: evaluate bias term with different learning rates or alternative feature spaces for larger gains
 - Attempt kept on branch `lab/attempts/prism/20261218-2249`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50404846510
+
+## e0010 · 2026-12-19 10:00 UTC · accepted
+
+**Trial all rotation colours in wavelet mux, MLP-cache funded**
+
+- Hypothesis: Memoising the LearnedModel MLP prior by packed quantised features is byte-identical but about 3x faster, which funds trial-encoding the remaining D4c rotation colours beside YCoCgR/ROT_GBR in the effort>=3 wavelet mux; per-image smallest-stream selection is never-expand, and the quad all-six oracle saved 542 B over kodim01/05/13/19.
+- Change: learned_ctx.cpp: thread-local unordered_map cache of learned_predict_p0 keyed by the 15 in-range LCFeat fields (out-of-range bypass). main.cpp: effort>=3 mux loops over six colours {YCoCgR, ROT_GBR, ROT_GRB, ROT_RBG, ROT_BRG, ROT_LOCO} with per-candidate try/catch. New ResidualRoundtripRotations test.
+- Next: Sweep LearnedModel pseudocount K and EMA adaptation rate (blend 0.3/0.6 and R9-tree measured worse on the quad); any default change there must be signalled in the stream so pre-change streams still decode.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.17029 (best before: 3.18744)
+- Critic: Independently rebuilt new, parent (25173672b) and a cache-only parent variant in /tmp and reproduced the claims at --effort 3: kodim01 new 503932 B/3.41751 bpp vs parent 504474 B (-542, ROT_GRB), kodim20 374757 B vs parent flat-stream 403866 B (-29109, ROT_LOCO), kodim07 421242 B vs 421537 B (-295),
+- Commit: 841cdcb61
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50469600344

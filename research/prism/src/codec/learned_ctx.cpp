@@ -11,6 +11,7 @@
 #include "route6d_tree.inc"          // baked R6D property tree (R9 context quantizer)
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace prism::codec {
 
@@ -168,6 +169,45 @@ float learned_predict_p1(const LCFeat& f) {
 }
 
 uint16_t learned_predict_p0(const LCFeat& f) {
+    // Byte-identical memoisation: the MLP prior is a pure function of the
+    // quantised LCFeat (15 small-integer fields), and the same feature
+    // vectors recur heavily across symbols, planes and trial encodes in one
+    // process. Pack fields in range into a 64-bit key (37 bits used);
+    // out-of-range features (direct unit-test calls) bypass the cache.
+    bool in_range = f.symtype <= 2 && f.orient <= 3 && f.parent_sig <= 1 &&
+                    f.fc <= 4 && f.dg <= 4 && f.nbsig <= 8 && f.nmag <= 7 &&
+                    f.pmag <= 7 && f.ownmag <= 7 && f.ppos <= 7 &&
+                    f.lc_mag <= 7 && f.lc_sig <= 1 && f.level <= 5 &&
+                    f.sib_mag <= 7 && f.pplag <= 7;
+    uint64_t key = 0;
+    if (in_range) {
+        key = (uint64_t)f.symtype;
+        key = key * 4 + f.orient;
+        key = key * 2 + f.parent_sig;
+        key = key * 5 + f.fc;
+        key = key * 5 + f.dg;
+        key = key * 9 + f.nbsig;
+        key = key * 8 + f.nmag;
+        key = key * 8 + f.pmag;
+        key = key * 8 + f.ownmag;
+        key = key * 8 + f.ppos;
+        key = key * 8 + f.lc_mag;
+        key = key * 2 + f.lc_sig;
+        key = key * 6 + f.level;
+        key = key * 8 + f.sib_mag;
+        key = key * 8 + f.pplag;
+        static thread_local std::unordered_map<uint64_t, uint16_t> cache;
+        if (cache.empty()) cache.reserve(1u << 20);
+        auto it = cache.find(key);
+        if (it != cache.end()) return it->second;
+        float p1 = learned_predict_p1(f);
+        int p0 = (int)((1.0f - p1) * (float)(1u << 16) + 0.5f);
+        if (p0 < 1) p0 = 1;
+        if (p0 > (int)(1u << 16) - 1) p0 = (int)(1u << 16) - 1;
+        uint16_t out = (uint16_t)p0;
+        cache.emplace(key, out);
+        return out;
+    }
     float p1 = learned_predict_p1(f);
     int p0 = (int)((1.0f - p1) * (float)(1u << 16) + 0.5f);
     if (p0 < 1) p0 = 1;

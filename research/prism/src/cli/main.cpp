@@ -4599,35 +4599,41 @@ int main(int argc, char* argv[]) {
                 if (effort >= 3 && !use_r3 && !use_r1_adaptive && !use_r2_hybrid
                     && r.bd == BitDepth::BD8 && r.num_channels() == 3
                     && r.w >= 32 && r.h >= 32) {
-                    try {
-                        size_t net = 0;
-                        auto wbytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53,
-                                                           X_DEFAULT_LEVELS, net);
-                        if (wbytes.size() < bytes.size()) {
-                            bytes = std::move(wbytes);
-                            mux_wavelet = true;
+                    // Colour candidates for the residual wavelet frame: the
+                    // historical YCoCgR, ROT_GBR (added 2026-12-17; quad
+                    // probe won 3/4 vs YCoCgR), and since 2026-12-19 the
+                    // remaining D4c rotation family. Quad probe with the
+                    // production mix_mode 6 (bench-subband --color, all six
+                    // colours): extending {YCoCgR, ROT_GBR} to all six saved
+                    // 542 B over kodim01/05/13/19 (ROT_GRB alone on kodim01:
+                    // 503932 B vs 504474 B for the {1,9} minimum; no gain on
+                    // the other three). A third colour was previously
+                    // unaffordable inside the 30 s/image budget; the
+                    // byte-identical MLP-prior memoisation in
+                    // learned_ctx.cpp cut sequential effort-3 encode on
+                    // kodim01 from 27.5 s to 9.2 s (identical sha256), and
+                    // later candidates reuse the warm cache, so the full
+                    // six-colour trial stays well under budget. Each
+                    // candidate is trial-encoded and the smallest stream
+                    // wins (never-expand per image by construction); the
+                    // choice rides the envelope ct byte at zero cost.
+                    const ColorTransform kMuxColors[] = {
+                        ColorTransform::YCoCgR, ColorTransform::ROT_GBR,
+                        ColorTransform::ROT_GRB, ColorTransform::ROT_RBG,
+                        ColorTransform::ROT_BRG, ColorTransform::ROT_LOCO};
+                    for (ColorTransform ct : kMuxColors) {
+                        try {
+                            size_t net = 0;
+                            auto wbytes = frame_wavelet_encode_residual(
+                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                net, ct);
+                            if (wbytes.size() < bytes.size()) {
+                                bytes = std::move(wbytes);
+                                mux_wavelet = true;
+                            }
+                        } catch (...) {
+                            // Keep the best stream encoded so far.
                         }
-                        // Second colour candidate: ROT_GBR (butterfly on
-                        // (G,B,R)) beside the historical YCoCgR. The flat
-                        // path already trials the D4c rotation family
-                        // per image; the wavelet frame hardcoded YCoCgR.
-                        // Quad probe (kodim01/05/13/19, bench-subband
-                        // --color): ROT_GBR won 3/4 images vs YCoCgR
-                        // (-89/-808/-3172 B, +301 B on kodim19), so a
-                        // per-image trial of the two is never-expand
-                        // against the current wavelet stream by
-                        // construction. The choice rides the envelope ct
-                        // byte at zero transmitted cost.
-                        auto gbytes = frame_wavelet_encode_residual(
-                            r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS, net,
-                            ColorTransform::ROT_GBR);
-                        if (gbytes.size() < bytes.size()) {
-                            bytes = std::move(gbytes);
-                            mux_wavelet = true;
-                        }
-                    } catch (...) {
-                        // Keep the best stream encoded so far (flat, or the
-                        // first wavelet candidate if it already won).
                     }
                 }
                 std::cout << "encoded " << r.w << "x" << r.h << " ch=" << (int)r.num_channels()

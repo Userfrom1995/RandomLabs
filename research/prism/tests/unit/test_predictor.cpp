@@ -126,6 +126,29 @@ TEST(X6Predictor, ResidualRoundtripRotGbr) {
     EXPECT_EQ(dec, r16);
 }
 
+// Remaining D4c rotation candidates in the effort>=3 mux (ROT_GRB, ROT_RBG,
+// ROT_BRG, ROT_LOCO): each must round-trip pixel-exact through the generic
+// invert_color decode and signal itself in the envelope ct byte, exactly
+// like ROT_GBR above.
+TEST(X6Predictor, ResidualRoundtripRotations) {
+    std::mt19937 rng(20261219);
+    const ColorTransform rots[] = {ColorTransform::ROT_GRB,
+                                   ColorTransform::ROT_RBG,
+                                   ColorTransform::ROT_BRG,
+                                   ColorTransform::ROT_LOCO};
+    for (ColorTransform ct : rots) {
+        Raster r = make_raster(48, 40, 3, 8, rng);
+        size_t net = 0;
+        auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3,
+                                                   net, ct);
+        EXPECT_EQ(bytes.size(), net);
+        WaveletFrame frame = wavelet_container_decode(bytes);
+        EXPECT_EQ(frame.hdr.color_id, (uint8_t)ct);
+        Raster dec = frame_wavelet_decode(bytes);
+        EXPECT_EQ(dec, r) << "color " << (int)ct;
+    }
+}
+
 // Finest-level chroma LH per-plane proxy exception: forced-residual mode
 // (lh5_mode=2) must signal MIX_LH5_PROXY_FLAG with both chroma plane bits
 // set and still round-trip pixel-exact; forced-direct (lh5_mode=1) must
