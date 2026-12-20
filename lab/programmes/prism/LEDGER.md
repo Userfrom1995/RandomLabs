@@ -137,3 +137,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt parent (HEAD~1, 5ffdf9d01) and new binaries in /tmp and reproduced the claims at --effort 3: kodim01 502608 B to 502541 B (-67, header code 50), kodim20 374757 B to 374511 B (-246, code 35), kodim03 -112 B, kodim11 -130 B, kodim24 -128 B, kodim05 -109 B (all code 50), kodim19 u
 - Commit: 81cd24caa
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50607340722
+
+## e0013 · 2026-12-20 23:11 UTC · accepted
+
+**Trial blend 0.02 and pseudo-44 LearnedModel codes at winning colour**
+
+- Hypothesis: Per-image trial-encoded LearnedModel settings beyond the shipped codes capture detail fixed settings miss: blend 0.02 at shift 6 (pseudo 64 and 96) and pseudo 44 at rate 3/128 beat the production stream on specific images, because the shipped trials never swept blend at small values or pseudo below 64 at rate 3.
+- Change: Extended the LEARNED_EMA_FLAG code space (pseudo_idx 2 = pseudo 44 blend 0, 3 = pseudo 64 blend 0.02, 4 = pseudo 96 blend 0.02; codes 67/82/98) with LearnedCodeGuard installing/restoring blend, added the three codes to the effort>=3 winning-colour trial loop in the mux (keep only if smaller, never-expand), and extended ResidualRoundtripLearnedCode to cover them.
+- Next: Finer per-image blend values (0.015-0.03 were flat on the sample) or EMA-rate-by-subband signalling; pseudo 80/112 at rate 2 measured only -52/-36 B full-24 oracle and were not shipped.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.16195 (best before: 3.16214)
+- Critic: Independently rebuilt new and parent (278cfa7ff) binaries in /tmp and reproduced the harness exactly at effort 3 over all Kodak-24: parent total 11190635 B (3.16214 bpp) to new 11189979 B (3.16195 bpp), -656 B, matching every claimed per-image delta (kodim08 -175, kodim20 -103, kodim15 -80, kodim05 
+- Commit: 0010225d9
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50688322534

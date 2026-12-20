@@ -47,35 +47,46 @@ static inline uint8_t pred_scale_to_code(float s) {
 }
 
 // RAII LearnedModel learned-code override (LEARNED_EMA_FLAG): installs the
-// signalled (EMA rate, pseudocount) for one encode/decode and restores the
-// caller's settings on scope exit (including exceptions), so trial encodes
-// and single-frame decodes never leak state into other paths sharing the
-// process globals. code == 0 means legacy (leave the caller's settings
+// signalled (EMA rate, pseudocount, blend) for one encode/decode and restores
+// the caller's settings on scope exit (including exceptions), so trial
+// encodes and single-frame decodes never leak state into other paths sharing
+// the process globals. code == 0 means legacy (leave the caller's settings
 // untouched, the historical defaults in production). Codes < 32 are the
 // legacy EMA shift (clamped to [0, 15] so a corrupt-but-CRC-valid header
-// cannot invoke UB shifts) with the historical pseudocount 64; codes >= 32
-// encode 32 + 16*pseudo_idx + rate_num (see LEARNED_CODE_* in the header).
+// cannot invoke UB shifts) with the historical pseudocount 64 and blend 0;
+// codes >= 32 encode 32 + 16*pseudo_idx + rate_num (see LEARNED_CODE_* in
+// the header for the pseudo_idx table, which also selects blend 0.02 for
+// pseudo_idx 3 and 4).
 struct LearnedCodeGuard {
     int prev_shift_;
     int prev_num_;
     float prev_pseudo_;
+    float prev_blend_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
-          prev_pseudo_(learned_pseudo()), active_(code != 0) {
+          prev_pseudo_(learned_pseudo()), prev_blend_(learned_blend()),
+          active_(code != 0) {
         if (!active_) return;
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
             learned_set_ema_shift(sh);
             learned_set_pseudo(LearnedModel::K_PSEUDO);
+            learned_set_blend(0.0f);
         } else {
             const int rest = (int)code - 32;
             const int pseudo_idx = rest / 16;
             int rate_num = rest % 16;
             if (rate_num == 0) rate_num = 4; // shift-5 rate; encoder never emits 0
             learned_set_ema_num(rate_num);
-            learned_set_pseudo(pseudo_idx == 1 ? 96.0f : LearnedModel::K_PSEUDO);
+            switch (pseudo_idx) {
+                case 1: learned_set_pseudo(96.0f); learned_set_blend(0.0f); break;
+                case 2: learned_set_pseudo(44.0f); learned_set_blend(0.0f); break;
+                case 3: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.02f); break;
+                case 4: learned_set_pseudo(96.0f); learned_set_blend(0.02f); break;
+                default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;
+            }
         }
     }
     ~LearnedCodeGuard() {
@@ -83,6 +94,7 @@ struct LearnedCodeGuard {
         learned_set_ema_shift(prev_shift_);
         learned_set_ema_num(prev_num_);
         learned_set_pseudo(prev_pseudo_);
+        learned_set_blend(prev_blend_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;

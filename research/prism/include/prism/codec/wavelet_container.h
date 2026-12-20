@@ -46,13 +46,19 @@ static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG colli
 static_assert(MIX_LH5_PROXY_FLAG == 0x4000 && (MIX_LH5_PROXY_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_LH5_PROXY_FLAG collides");
 static_assert(MIX_PROXY_ALL_FLAG == 0x8000 && (MIX_PROXY_ALL_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | MIX_LH5_PROXY_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_PROXY_ALL_FLAG collides");
 static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FLAG|R6C_FLAG|R6D_FLAG|R7A_FLAG|R7B_FLAG)) == 0, "LEARNED_EMA_FLAG collides");
-// learned_ema_shift_code byte values >= 32 encode (rate, pseudo) for the
-// fractional-rate / pseudocount trials: code = 32 + 16*pseudo_idx + rate_num,
-// with EMA step rate_num/128 (rate_num 2 == legacy shift 6) and pseudo_idx
-// 0 -> 64 (historical), 1 -> 96. Values < 32 keep the legacy meaning (the
-// byte IS the EMA shift), so streams written with code 6 decode unchanged.
+// learned_ema_shift_code byte values >= 32 encode (rate, pseudo, blend) for
+// the fractional-rate / pseudocount trials: code = 32 + 16*pseudo_idx +
+// rate_num, with EMA step rate_num/128 (rate_num 2 == legacy shift 6) and
+// pseudo_idx 0 -> pseudo 64 blend 0, 1 -> pseudo 96 blend 0, 2 -> pseudo 44
+// blend 0, 3 -> pseudo 64 blend 0.02, 4 -> pseudo 96 blend 0.02 (any other
+// pseudo_idx falls back to pseudo 64 blend 0). Values < 32 keep the legacy
+// meaning (the byte IS the EMA shift, pseudo 64 blend 0), so streams written
+// with code 6 decode unchanged.
 constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
 constexpr uint8_t LEARNED_CODE_S6_P96 = 50;   // rate 2/128 (shift 6), pseudo 96
+constexpr uint8_t LEARNED_CODE_NUM3_P44 = 67; // rate 3/128, pseudo 44
+constexpr uint8_t LEARNED_CODE_S6_P64_B02 = 82; // rate 2/128 (shift 6), pseudo 64, blend 0.02
+constexpr uint8_t LEARNED_CODE_S6_P96_B02 = 98; // rate 2/128 (shift 6), pseudo 96, blend 0.02
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
@@ -153,8 +159,8 @@ struct WaveletHeader {
     // >= 32 encode (rate_num, pseudo_idx) per LEARNED_CODE_* above. Absent
     // in legacy streams, which mean the historical defaults (shift 5,
     // pseudo 64) and decode exactly as before. Production effort>=3 streams
-    // trial codes 6 / LEARNED_CODE_NUM3_P64 / LEARNED_CODE_S6_P96 at the
-    // winning colour and signal the smallest here at a cost of one byte.
+    // trial codes 6 / LEARNED_CODE_* at the winning colour and signal the
+    // smallest here at a cost of one byte.
     uint8_t learned_ema_shift_code = 0;
 };
 

@@ -4667,11 +4667,20 @@ int main(int argc, char* argv[]) {
                         // between shifts 5 and 6 and won where shift 6 is
                         // rejected (kodim20 probed -246 B vs the production
                         // stream); pseudo 96 at shift 6 won on kodim01/03
-                        // at their winning colours (-67/-112 B probed). Each
-                        // trial is kept only if the total stream (incl. the
-                        // 1 signalling byte) is smaller: never-expand.
+                        // at their winning colours (-67/-112 B probed). The
+                        // blend 0.02 and pseudo-44 trials were probed on all
+                        // 24 winning colours (bench-subband --blend 0.02 /
+                        // --ema-num / --pseudo): blend 0.02 at shift 6 won
+                        // 6 images at pseudo 64 and 8 at pseudo 96, pseudo 44
+                        // at rate 3 won kodim20 by a further 103 B over the
+                        // shipped code, a combined full-24 oracle of -656 B
+                        // vs the codes above. Each trial is kept only if the
+                        // total stream (incl. the 1 signalling byte) is
+                        // smaller: never-expand.
                         const uint8_t kLearnedTrialCodes[] = {
-                            LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96};
+                            LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
+                            LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
+                            LEARNED_CODE_S6_P96_B02};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;

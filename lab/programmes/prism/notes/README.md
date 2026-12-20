@@ -239,6 +239,30 @@ The best summaries are `research-complete-negative-ledger.md` and
   check.sh 270/270 (new ResidualRoundtripLearnedCode) + fuzz 300 PASS;
   deterministic re-encode (identical sha256 on kodim20), CRC rejects a
   corrupted stream. bench-subband gained --ema-num for probing.
+- 2026-12-20 (blend 0.02 + pseudo-44 trials at winning colour): swept the
+  remaining LearnedModel trial dimensions at production winning colours.
+  Sample-8 (kodim01/03/06/07/18/19/20/24) finer grid: pseudo 72-120 at
+  rate 2 and 36-56 at rate 3 each won only tens of bytes on single images;
+  blend 0.02 (flat optimum over 0.01-0.03) at rate 2 won kodim07/18 at
+  pseudo 64 and kodim03/24 at pseudo 96; mix_mode 0/1/2/3/4/5 all lost to
+  mode 6 at fixed Learned settings on the sample (closed). Full-24 probes
+  (bench-subband at winning colours, +1 signalling byte): blend 0.02@
+  rate2/pseudo64 oracle -300 B (6 images), blend 0.02@rate2/pseudo96
+  -426 B (8 images), rate3/pseudo44 -103 B (kodim20 only); pseudo 80 and
+  112 at rate 2 added only -52/-36 B (dominated, not shipped). Shipped
+  form: pseudo_idx 2 -> pseudo 44 blend 0, 3 -> pseudo 64 blend 0.02,
+  4 -> pseudo 96 blend 0.02 (codes 67/82/98; codes 6/35/50 keep their
+  meaning, verified pixel-exact on parent-binary kodim01/06/20 streams).
+  LearnedCodeGuard now installs/restores blend too. The effort>=3 mux
+  trials the three new codes at the winning colour after the existing
+  ones, keeping each only if the total stream is smaller (never-expand).
+  Full-24 parent-vs-new parallel encodes: -656 B total (11190635 to
+  11189979), 12 images improve (kodim08 -175, kodim20 -103, kodim15 -80
+  largest), 0 regressions, exactly the probed oracle. Sequential
+  kodim01 effort-3 encode 15.0 s (30 s limit). check.sh 270/270
+  (ResidualRoundtripLearnedCode extended to the new codes + blend
+  restore) + fuzz 300 PASS; deterministic re-encode (identical sha256
+  on kodim07), CRC rejects corruption.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -258,12 +282,15 @@ The best summaries are `research-complete-negative-ledger.md` and
    capture on a 6-image winner sample (2026-12-20), so closed; fractional
    EMA rate 3/128 shipped as a winning-colour trial (2026-12-20) along
    with pseudo-96@shift6; other numerators measured worse on the quad
-   (num 5) or between shifts 5/6 (num 1 = shift 7). Remaining: pseudo
-   values between 64 and 128 at winners beyond 96 (128 captured only
-   -132 B/6 img at winners), and EMA-rate-by-subband signalling;
-   (b) per-image legacy mix_mode 0
-   trial beside mode 6 (quad/full-24 regressions under mode 6 were only
-   kodim01 +8 B and kodim08 +2 B, so expected gain is tiny).
+   (num 5) or between shifts 5/6 (num 1 = shift 7). Small blend (0.02) at
+   shift 6 and pseudo 44 at rate 3 shipped as winning-colour trials
+   (2026-12-20, -656 B full-24); pseudo 80/112 at rate 2 measured only
+   -52/-36 B full-24 oracle (dominated, not shipped). Remaining: finer
+   blend values per image (0.015-0.03 were flat on the sample), and
+   EMA-rate-by-subband signalling;
+   (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
+   than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
+   so closed.
    The proxy-choice technique (marginal entropy, no re-encode) now
    covers the LH5 cell and, since 2026-12-18, every legacy-residual detail
    cell (mix_mode 6). Measured dead ends on the quad in that session:
