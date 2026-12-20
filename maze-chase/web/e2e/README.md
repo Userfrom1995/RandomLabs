@@ -40,9 +40,11 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   the forced touch pad still showing, the stacked-phone score strip
   (390x844, 375x667, 320x568, 320x480) fully inside the viewport
   mirroring the full HUD values above a wholly visible board, hidden
-  on desktop and short landscape, its fright groove tinting with a
-  full fill in the early turn window and draining in the tail without
-  resizing strip or board (worst-case digits fitting at 320 px), the
+  on desktop and short landscape, its groove row carrying the
+  pickups fill (mirroring the full HUD completion bar, left track)
+  beside the fright groove (right track, tinting with a full fill in
+  the early turn window and draining in the tail) without resizing
+  strip or board (worst-case digits fitting at 320 px), the
   summed-output limiter at 100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind

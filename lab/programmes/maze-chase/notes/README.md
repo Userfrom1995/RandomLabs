@@ -207,10 +207,74 @@ needed. Tradeoff accepted: the strip is 10 px taller, costing about
 390x844 (cap-bound sizes), unchanged at 320x480 and where the
 width-driven size already fit.
 
+## Done (2026-12-20 session): pickups groove beside the fright groove
+
+Probe before (headless Chrome CDP, same method as prior sessions):
+strip 42.4 px at all stacked sizes, but the full HUD pickups count
+sat at y606..630 at 320x568 (viewport 568) and y705..729 at 375x667
+(viewport 667), with its completion bar at y660 and y759, below the
+fold in both. A phone player had no level-progress signal without
+scrolling mid-hunt. Fix, web layer only:
+
+- `index.html`: the fright groove becomes a groove row
+  (`#mini-groove-row`, its own flex row) holding `#mini-dots-bar`
+  (left) and `#mini-fright-bar` (right) as equal 5 px tracks. The
+  pickups fill uses the accent colour, matching the full HUD
+  completion bar; in fright tint both fills turn dark like the
+  fright fill did. The Help panel now names the two bars.
+- `web/maze-chase.js`: `updateHud` computes the cleared percentage
+  once and writes the same string to the full HUD fill and to
+  `#mini-dots-fill` on the same 4 Hz tick. No Rust change: the wasm
+  stays byte-identical (212,732 bytes, sha256 e7f43405...c9cb).
+
+Measured after (same probe): strip height and board size unchanged
+at every stacked size (390x844 strip y134.8..177.2, canvas 348x385;
+375x667 canvas 338x374; 320x568 strip y163.6..206, canvas 246 tall;
+320x480 canvas 288x319 through the floor fallback). Groove tracks
+are 5 px tall with pickups left of fright: 156 px wide each at
+390x844, 151 at 375x667, 100.1 at 320x568, 126 at 320x480. Fresh
+board fills mirror exactly (both 0.222717 percent, 1 of 449 cleared,
+Pickups 448). Worst-case digits at 320x568 (Score 123456, Wicks 3,
+Level 12): scrollWidth equals clientWidth (283), strip height
+unchanged at 42.4 px, pickups track 123.7x5. New assertions in
+`browser-e2e.js` (track laid out, fill mirroring, track order and
+widths at all four stacked sizes, mirroring during the fright early
+window, worst-case track and settled mirror) and docs regenerated
+(`docs/web.md`, `web.html`, `web/e2e/README.md`). Full check green
+(645 tests, verify 19/19, wasm byte-identical) and all five browser
+E2E suites green, plus the node suites (wasm-smoke,
+tester-regression, macos-case-audit, e2e tests 29/29).
+
+First attempt caught by the probe: bare tracks with `flex: 1 1 0%`
+in the strip rode on the score line (a zero basis fits there), so
+the strip shrank to 32.4 px and the tracks measured 0 to 60 px wide.
+The row container with `flex-basis: 100%` forces its own row; that
+is the form shipped.
+
+Ruled out by measurement: a relish value in the strip. At the
+320 px worst case the existing spans alone measure Score 123456
+94.3 px, Wicks 52.3, Level 12 57.5, plus 24 px of gaps: 228.1 of
+the 264 px content maximum (288 strip minus padding). The shortest
+meaningful relish forms measure "+5000" at 46 px and "R+5000" at
+55.4 px, plus a 12 px gap: 10 to 22 px over, and trial insertions
+wrapped the strip from 42.4 to 62.8 px. Fitting it would need
+font, gap, or padding compression at narrow widths, leaving
+single-digit px slack that varies with the platform UI font, and a
+wrap on some font would grow the strip mid-play exactly when a
+relish appears. A second text row (+20 px) hits the same 240 px
+floor ruling as the fright badge text last session. Teal was also
+ruled out for the pickups fill: teal is the relish badge colour in
+this UI, and accent matches the full HUD completion bar exactly.
+Tradeoff accepted: the fright track is now half the groove row
+(100 px at 320x568, where the strip shrink-wraps to 236 px) instead
+of full width; its drain is a continuous percentage fill and the
+strip tint stays the primary turn signal.
+
 ## Next steps
 
-1. The relish badge and the pickups bar still live only in the full
-   HUD below the fold on short stacked phones. Consider a compact
-   relish value in the strip once a form fits 320 px beside
-   Score/Wicks/Level and the fright groove.
+1. The relish value still lives only in the full HUD below the fold
+   on short stacked phones. Measured forms do not fit 320 px at
+   worst-case digits (see above): revisit only with a form that
+   fits beside Score/Wicks/Level with margin, or a strip label
+   redesign that frees over 22 px without shrinking text.
 2. Add levels with distinct layouts once the core loop feels right.

@@ -56,3 +56,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (always-laid-out 5px fright groove plus tint in maze-chase/index.html, updateHud mirroring existing fright segments in maze-chase/web/maze-chase.js, strengthened browser-e2e assertions, docs regenerated; no Rust touched). Independently verified locally: browser-e2e.js
 - Commit: 7acf78c15
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50507675275
+
+## e0006 · 2026-12-20 16:29 UTC · accepted
+
+**Show pickups progress in phone score strip**
+
+- Hypothesis: On short stacked phones the pickups count and completion bar sit below the fold, so sharing the existing strip groove row with a pickups track will show level progress during play with no strip or board resize.
+- Change: Strip groove row now holds two tracks: pickups progress (left, accent fill matching the full HUD bar) beside the fright groove (right). updateHud writes the same cleared percentage to both fills on one tick. E2E assertions, docs, and notes updated; no Rust changed.
+- Next: Put a relish value in the strip once a form fits 320px at worst-case digits with margin (shortest measured forms overflow by 10-22px), or add distinct level layouts.
+- Critic: Accepted: web-layer-only change (groove row with pickups track left of fright in maze-chase/index.html, updateHud computing cleared*100/total once from engine dots left/total and writing the identical string to full-HUD and strip fills in web/maze-chase.js, strengthened browser-e2e assertions, docs 
+- Commit: 70b5e1273
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50648396028

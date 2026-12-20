@@ -793,6 +793,9 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         text: document.getElementById('hud-fright').textContent,
         miniFright: mini.classList.contains('fright') ? 1 : 0,
         miniFill: parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
+        miniDotsFill: parseFloat(document.getElementById('mini-dots-fill').style.width) || 0,
+        hudDotsFill: parseFloat(document.getElementById('hud-dots-fill').style.width) || 0,
+        miniDotsH: document.getElementById('mini-dots-bar').getBoundingClientRect().height,
         miniH: mr.height,
         miniTop: mr.top,
         miniBottom: mr.bottom,
@@ -818,6 +821,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     assert(/FRIGHT/.test(early.text), 'active fright badge names the fright, got: ' + early.text);
     assert(early.miniFright === 1 && early.miniFill === 100,
       `score strip tints and its fright fill is full in the early window (class ${early.miniFright}, fill ${early.miniFill})`);
+    assert(Math.abs(early.miniDotsFill - early.hudDotsFill) < 0.1 && Math.abs(early.miniDotsH - 5) < 0.6,
+      `pickups groove beside the fright groove mirrors the full HUD completion fill during fright (strip ${early.miniDotsFill}%, HUD ${early.hudDotsFill}%, track ${early.miniDotsH}px)`);
     assert(early.miniTop >= 0 && early.miniBottom <= early.innerH,
       `score strip stays inside the phone viewport during fright (${early.miniTop}..${early.miniBottom} of ${early.innerH})`);
     assert(Math.abs(early.canvasH - frightBase[0]) < 1 && Math.abs(early.miniH - frightBase[1]) < 1,
@@ -1051,13 +1056,15 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
 
   // Stacked narrow play surface: the full HUD sits below the board and
   // falls below the fold on short phones (its score was clipped at
-  // 320x568 and fully off-screen at 320x480), so the compact score
-  // strip above the board must be fully inside the viewport there,
-  // carry the same score/wicks/level values as the full HUD, keep its
-  // fixed-height fright groove laid out (tint and fill agreeing), sit
-  // directly above the board, and leave the board wholly visible
-  // wherever the size budget allows (320x480 already used the scroll
-  // fallback before the strip existed, so only its floor is checked).
+  // 320x568 and fully off-screen at 320x480, and its pickups count and
+  // completion bar with it), so the compact score strip above the
+  // board must be fully inside the viewport there, carry the same
+  // score/wicks/level values as the full HUD, keep its fixed-height
+  // groove row laid out (pickups fill mirroring the full HUD bar,
+  // fright tint and fill agreeing), sit directly above the board, and
+  // leave the board wholly visible wherever the size budget allows
+  // (320x480 already used the scroll fallback before the strip
+  // existed, so only its floor is checked).
   // Desktop and short landscape keep the strip hidden: there the full
   // HUD is beside the board or already fits below it.
   let miniStripH = null;
@@ -1082,7 +1089,14 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         m.height, bar.height,
         mEl.classList.contains('fright') ? 1 : 0,
         parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
-        mEl.scrollWidth, mEl.clientWidth];
+        mEl.scrollWidth, mEl.clientWidth,
+        document.getElementById('mini-dots-bar').getBoundingClientRect().height,
+        parseFloat(document.getElementById('mini-dots-fill').style.width) || 0,
+        parseFloat(document.getElementById('hud-dots-fill').style.width) || 0,
+        document.getElementById('mini-dots-bar').getBoundingClientRect().width,
+        bar.width,
+        document.getElementById('mini-dots-bar').getBoundingClientRect().left,
+        bar.left];
     })()`);
     console.log(`stacked mini strip ${vw}x${vh}:`, JSON.stringify(mini));
     assert(mini[0] === 'flex', `score strip shows on the stacked layout at ${vw}x${vh}, got: ${mini[0]}`);
@@ -1106,6 +1120,12 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       `score strip content fits without clipping at ${vw}x${vh} (scrollWidth ${mini[21]}, clientWidth ${mini[22]})`);
     assert((mini[19] === 1) === (mini[20] > 0),
       `score strip fright tint and fill agree at ${vw}x${vh} (tint ${mini[19]}, fill ${mini[20]})`);
+    assert(Math.abs(mini[23] - 5) < 0.6,
+      `pickups groove track is laid out beside the fright groove at ${vw}x${vh} (height ${mini[23]})`);
+    assert(Math.abs(mini[24] - mini[25]) < 0.1,
+      `pickups groove fill mirrors the full HUD completion bar at ${vw}x${vh} (strip ${mini[24]}%, HUD ${mini[25]}%)`);
+    assert(mini[26] > 40 && mini[27] > 40 && mini[28] < mini[29],
+      `both groove tracks have real width, pickups left of fright, at ${vw}x${vh} (pickups ${mini[26]}px at x${mini[28]}, fright ${mini[27]}px at x${mini[29]})`);
   }
   // Worst-case digits at the narrowest stacked size: a 6-digit score and
   // a 2-digit level beside the always-present fright groove must still
@@ -1128,22 +1148,27 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     const mEl = document.getElementById('mini-hud');
     const m = mEl.getBoundingClientRect();
     return [mEl.scrollWidth <= mEl.clientWidth + 1 ? 1 : 0,
-      m.right <= innerWidth ? 1 : 0, m.height, m.right];
+      m.right <= innerWidth ? 1 : 0, m.height, m.right,
+      document.getElementById('mini-dots-bar').getBoundingClientRect().height];
   })()`);
   console.log(`worst-case strip 320x568: fits=${worst[0]} inside=${worst[1]} height=${worst[2]} right=${worst[3]}`);
   assert(worst[0] === 1 && worst[1] === 1,
     `worst-case digits (Score 123456, Level 12) fit the 320px strip without clipping (right edge ${worst[3]})`);
   assert(Math.abs(worst[2] - worstBase[1]) < 1,
     `worst-case digits do not change the strip height (${worstBase[1]} -> ${worst[2]})`);
+  assert(Math.abs(worst[4] - 5) < 0.6,
+    `pickups groove track stays laid out at worst-case digits (height ${worst[4]})`);
   await sleep(800);
   const worstSettled = await evalJs(ws, `(() => {
     const c = document.getElementById('game-canvas').getBoundingClientRect();
     const m = document.getElementById('mini-hud').getBoundingClientRect();
     const t = (id) => document.getElementById(id).textContent;
-    return [c.height, m.height, t('mini-score') === t('hud-score') && t('mini-level') === t('hud-level') ? 1 : 0];
+    return [c.height, m.height, t('mini-score') === t('hud-score') && t('mini-level') === t('hud-level') ? 1 : 0,
+      Math.abs((parseFloat(document.getElementById('mini-dots-fill').style.width) || 0) -
+        (parseFloat(document.getElementById('hud-dots-fill').style.width) || 0)) < 0.1 ? 1 : 0];
   })()`);
-  assert(Math.abs(worstSettled[0] - worstBase[0]) < 1 && Math.abs(worstSettled[1] - worstBase[1]) < 1 && worstSettled[2] === 1,
-    `board size is unchanged after worst-case digits settle (canvas ${worstBase[0]} -> ${worstSettled[0]}, values restored ${worstSettled[2]})`);
+  assert(Math.abs(worstSettled[0] - worstBase[0]) < 1 && Math.abs(worstSettled[1] - worstBase[1]) < 1 && worstSettled[2] === 1 && worstSettled[3] === 1,
+    `board size is unchanged after worst-case digits settle (canvas ${worstBase[0]} -> ${worstSettled[0]}, values restored ${worstSettled[2]}, pickups groove mirroring ${worstSettled[3]})`);
   for (const [vw, vh] of [[1440, 900], [568, 320]]) {
     await send(ws, 'Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 700 });
     await sleep(400);

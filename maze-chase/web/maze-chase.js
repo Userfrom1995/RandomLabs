@@ -46,9 +46,10 @@
  *   landscape is the exception: board beside HUD under a compressed
  *   one-row header, board height capped to the viewport below it. On
  *   stacked narrow layouts a compact score strip (score/wicks/level
- *   plus a fixed fright groove) sits above the board because the full
- *   HUD below the board can fall below the fold; its height is
- *   reserved in the same cap.
+ *   plus a fixed groove row: pickups progress beside the fright
+ *   groove) sits above the board because the full HUD below the
+ *   board can fall below the fold; its height is reserved in the
+ *   same cap.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -345,9 +346,9 @@
   // wicks, level) is reserved like the pad block, so the cap keeps the
   // whole board visible below it instead of pushing the maze down;
   // its height is constant (the score line plus the always-laid-out
-  // fright groove track; only the groove fill and the strip tint
-  // change when a turn runs), so the reserve cannot resize the board
-  // mid-play.
+  // groove row, pickups and fright tracks side by side; only the
+  // groove fills and the strip tint change in play), so the reserve
+  // cannot resize the board mid-play.
   var BOARD_ASPECT_W = 224, BOARD_ASPECT_H = 248;
   var HUD_RESERVE_PX = 150;
   var HUD_CAP_MIN_H_PX = 340;
@@ -510,9 +511,16 @@
       var dotsFill = $('hud-dots-fill');
       if (dotsBar && dotsFill) {
         var cleared = Math.max(0, total - left);
+        var dotsPct = (total ? (cleared * 100 / total) : 0) + '%';
         dotsBar.setAttribute('aria-valuemax', String(total || 0));
         dotsBar.setAttribute('aria-valuenow', String(cleared));
-        dotsFill.style.width = (total ? (cleared * 100 / total) : 0) + '%';
+        dotsFill.style.width = dotsPct;
+        // Same fill in the strip groove row (left track), for stacked
+        // phones where this bar sits below the fold. The track is
+        // always laid out at the same 5px height as the fright track
+        // beside it, so progress changes never resize the strip.
+        var miniDotsFill = $('mini-dots-fill');
+        if (miniDotsFill) miniDotsFill.style.width = dotsPct;
       }
       var fr = exp.mc_fright_active() >>> 0;
       var meter = $('fright-meter');
@@ -535,10 +543,11 @@
       }
       // Compact strip mirror for stacked phones, where the full HUD
       // (this badge and meter) can sit below the fold: the strip tints
-      // to the badge colours for the whole turn, and its fixed groove
-      // holds a full fill early and drains with the same segment
-      // countdown in the tail. The groove track is always laid out,
-      // so neither change resizes the strip or the board.
+      // to the badge colours for the whole turn, and its fixed fright
+      // groove (right track, beside the pickups fill set above) holds
+      // a full fill early and drains with the same segment countdown
+      // in the tail. The groove tracks are always laid out, so neither
+      // change resizes the strip or the board.
       var miniHudEl = $('mini-hud');
       if (miniHudEl) miniHudEl.classList.toggle('fright', !!fr);
       var miniFill = $('mini-fright-fill');
