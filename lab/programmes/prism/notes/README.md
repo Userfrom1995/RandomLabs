@@ -210,6 +210,35 @@ The best summaries are `research-complete-negative-ledger.md` and
   (bench.sh 384.2 s total; sampled encode 13-15 s/image). check.sh
   269/269 (new ResidualRoundtripLearnedEma) + fuzz 300 PASS;
   deterministic re-encode (identical sha256), CRC rejects corruption.
+- 2026-12-20 (fractional EMA rate + pseudo-96 trials at winning colour):
+  swept the remaining LearnedModel trial dimensions at production winning
+  colours (6-image sample: kodim01 GRB, 03 GBR, 06/20 LOCO, 07 RBG, 19
+  YCoCgR). Quad YCoCgR: EMA shift 6 stays optimal (7 between 5 and 6 on
+  all 4, 4 far worse). At winners: pseudo 128@shift6 won -132 B/6 img,
+  pseudo 96@shift6 -179 B/6 (01 -67, 03 -112), blend 0.1 and blend 0.05
+  variants lost on all 6, EMA6-at-every-colour oracle captured 0 (s6
+  winner colour equals s5 winner on all 6, so that idea is closed; the
+  prior -2.2 KB note did not reproduce as a colour-flip oracle).
+  Implemented fractional EMA rates (step = diff*num/128; num 4/2/1 are
+  bit-identical to shifts 5/6/7, verified sha256 on kodim01 production):
+  rate num 3 (3/128, between shifts 5 and 6) won kodim20 -246 B, the
+  image where shift 6 alone is rejected (+110 B). Shipped form: the
+  LEARNED_EMA_FLAG byte now also carries codes >= 32
+  (32 + 16*pseudo_idx + rate_num; 35 = num3/pseudo64, 50 = shift6-rate/
+  pseudo96; codes < 32 keep the legacy shift meaning so code-6 streams
+  decode unchanged, verified on parent-binary kodim01/20 streams).
+  Wavelet encode/decode install (rate, pseudo) via an RAII guard
+  restoring shift, num, and pseudo. The effort>=3 mux trials codes 35
+  and 50 at the winning colour after the shift-6 trial, keeping each
+  only if the total stream (incl. the 1 signalling byte) is smaller
+  (never-expand). Full-24 parent-vs-new parallel encodes: -1282 B
+  total (11191917 to 11190635), 13 images improve (-31 to -246 B;
+  kodim20 -246, kodim11 -130, kodim24 -128 largest), 0 regressions.
+  Harness bench: 3.16214 vs 3.1625 accepted (bench.sh 327.9 s sampled
+  total; sequential kodim01 effort-3 encode 12.6 s vs 30 s limit).
+  check.sh 270/270 (new ResidualRoundtripLearnedCode) + fuzz 300 PASS;
+  deterministic re-encode (identical sha256 on kodim20), CRC rejects a
+  corrupted stream. bench-subband gained --ema-num for probing.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -225,11 +254,14 @@ The best summaries are `research-complete-negative-ledger.md` and
    the current production stream, in expected-value order: (a) LearnedModel
    K/EMA/blend are now swept (2026-12-19 entry): EMA shift 6 shipped as a
    winning-colour trial; blend>0 and pseudo 128 do not stack with it.
-   Left in this family: trialling EMA 6 at every mux colour rather than
-   only the winning colour (YCoCgR oracle over fixed shift 6 was only
-   about -2.2 KB over Kodak-24, so expected gain is small), and fractional
-   (non-power-of-two) EMA rates, which need a new update rule plus
-   signalling; (b) per-image legacy mix_mode 0
+   Left in this family: EMA 6 at every mux colour measured 0 oracle
+   capture on a 6-image winner sample (2026-12-20), so closed; fractional
+   EMA rate 3/128 shipped as a winning-colour trial (2026-12-20) along
+   with pseudo-96@shift6; other numerators measured worse on the quad
+   (num 5) or between shifts 5/6 (num 1 = shift 7). Remaining: pseudo
+   values between 64 and 128 at winners beyond 96 (128 captured only
+   -132 B/6 img at winners), and EMA-rate-by-subband signalling;
+   (b) per-image legacy mix_mode 0
    trial beside mode 6 (quad/full-24 regressions under mode 6 were only
    kodim01 +8 B and kodim08 +2 B, so expected gain is tiny).
    The proxy-choice technique (marginal entropy, no re-encode) now

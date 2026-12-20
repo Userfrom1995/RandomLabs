@@ -125,3 +125,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and parent (fec65df4b) binaries in /tmp and reproduced the harness numbers exactly at --effort 3: kodim01 new 502608 B / 3.40853 bpp (residual_mode 0xb081, LEARNED_EMA_FLAG set) vs parent 503932 B (-1324 B), kodim03 402105 B / 2.72695 bpp (flag set), kodim13 572886 B / 3.88
 - Commit: a84270804
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50546214011
+
+## e0012 · 2026-12-20 09:56 UTC · accepted
+
+**Trial fractional EMA rate and pseudo-96 at winning colour**
+
+- Hypothesis: Per-image trial-encoded LearnedModel settings capture detail that fixed settings miss: a fractional EMA rate 3/128 (between shifts 5 and 6) should win where shift 6 overshoots (kodim20 rejects shift 6 at +110 B), and pseudocount 96 at shift 6 should win on images whose fine contexts benefit from a slightly stronger MLP prior (probed -67/-112 B on kodim01/03 at their winning colours). Trial selecti
+- Change: LearnedModel EMA now supports fractional rates (step = diff*num/128; num 4/2/1 reproduce shifts 5/6/7 bit-exactly, verified by identical kodim01 stream sha256). The LEARNED_EMA_FLAG header byte gains codes >= 32 (32 + 16*pseudo_idx + rate_num): code 35 = rate 3/128 with pseudo 64, code 50 = shift-6 rate with pseudo 96; legacy codes < 32 unchanged. The effort>=3 wavelet mux trial-encodes both codes
+- Next: Probe per-subband or per-symtype EMA rates, and pseudocounts between 96 and 128 at winning colours; pseudo 128 captured only -132 B over the 6-image winner sample, so gains there are likely small. A larger step would be a concrete JXL-style self-correcting coefficient predictor trialled at the winning colour, which needs a free signalling path in the wavelet header.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.16214 (best before: 3.1625)
+- Critic: Independently rebuilt parent (HEAD~1, 5ffdf9d01) and new binaries in /tmp and reproduced the claims at --effort 3: kodim01 502608 B to 502541 B (-67, header code 50), kodim20 374757 B to 374511 B (-246, code 35), kodim03 -112 B, kodim11 -130 B, kodim24 -128 B, kodim05 -109 B (all code 50), kodim19 u
+- Commit: 81cd24caa
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50607340722

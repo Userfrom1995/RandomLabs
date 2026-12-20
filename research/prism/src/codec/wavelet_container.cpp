@@ -46,27 +46,46 @@ static inline uint8_t pred_scale_to_code(float s) {
     return best;
 }
 
-// RAII LearnedModel EMA-shift override (LEARNED_EMA_FLAG): installs the
-// signalled shift for one encode/decode and restores the caller's setting
-// on scope exit (including exceptions), so trial encodes and single-frame
-// decodes never leak state into other paths sharing the process globals.
-// code == 0 means legacy (leave the caller's setting untouched, which is
-// the historical default shift 5 in production). The shift is clamped to
-// [0, 15] so a corrupt-but-CRC-valid header cannot invoke UB shifts.
-struct LearnedEmaGuard {
-    int prev_;
+// RAII LearnedModel learned-code override (LEARNED_EMA_FLAG): installs the
+// signalled (EMA rate, pseudocount) for one encode/decode and restores the
+// caller's settings on scope exit (including exceptions), so trial encodes
+// and single-frame decodes never leak state into other paths sharing the
+// process globals. code == 0 means legacy (leave the caller's settings
+// untouched, the historical defaults in production). Codes < 32 are the
+// legacy EMA shift (clamped to [0, 15] so a corrupt-but-CRC-valid header
+// cannot invoke UB shifts) with the historical pseudocount 64; codes >= 32
+// encode 32 + 16*pseudo_idx + rate_num (see LEARNED_CODE_* in the header).
+struct LearnedCodeGuard {
+    int prev_shift_;
+    int prev_num_;
+    float prev_pseudo_;
     bool active_;
-    explicit LearnedEmaGuard(uint8_t code)
-        : prev_(learned_ema_shift()), active_(code != 0) {
-        if (active_) {
+    explicit LearnedCodeGuard(uint8_t code)
+        : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
+          prev_pseudo_(learned_pseudo()), active_(code != 0) {
+        if (!active_) return;
+        if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
             learned_set_ema_shift(sh);
+            learned_set_pseudo(LearnedModel::K_PSEUDO);
+        } else {
+            const int rest = (int)code - 32;
+            const int pseudo_idx = rest / 16;
+            int rate_num = rest % 16;
+            if (rate_num == 0) rate_num = 4; // shift-5 rate; encoder never emits 0
+            learned_set_ema_num(rate_num);
+            learned_set_pseudo(pseudo_idx == 1 ? 96.0f : LearnedModel::K_PSEUDO);
         }
     }
-    ~LearnedEmaGuard() { if (active_) learned_set_ema_shift(prev_); }
-    LearnedEmaGuard(const LearnedEmaGuard&) = delete;
-    LearnedEmaGuard& operator=(const LearnedEmaGuard&) = delete;
+    ~LearnedCodeGuard() {
+        if (!active_) return;
+        learned_set_ema_shift(prev_shift_);
+        learned_set_ema_num(prev_num_);
+        learned_set_pseudo(prev_pseudo_);
+    }
+    LearnedCodeGuard(const LearnedCodeGuard&) = delete;
+    LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;
 };
 
 // MIX_DIRECT_FLAG rule, v1 (shared by frame_wavelet_encode_residual and the
@@ -576,9 +595,10 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
                                                    ColorTransform color, int lh5_mode,
                                                    int mix_mode, uint8_t ema_shift_code) {
     // LEARNED_EMA_FLAG trial: when ema_shift_code != 0 the bitplane coding
-    // below runs with that LearnedModel EMA shift and the choice is
-    // signalled in the header (+1 byte); code 0 is the legacy stream.
-    LearnedEmaGuard ema_guard(ema_shift_code);
+    // below runs with the LearnedModel settings that code selects (legacy
+    // shift < 32, or fractional rate + pseudocount >= 32; see header) and
+    // the choice is signalled in the header (+1 byte); 0 is the legacy stream.
+    LearnedCodeGuard ema_guard(ema_shift_code);
     // FRAME-WAVELET-RESIDUAL (X6a / L1): code r = c - c_hat (the residual of a
     // baked learned coefficient predictor) through the existing byte-exact
     // bitplane coder, instead of c. The predictor reads only already-reconstructed
@@ -1689,10 +1709,10 @@ std::vector<uint8_t> frame_wavelet_encode_p4(const Raster& raster,
 Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
     WaveletFrame frame = wavelet_container_decode(bytes);
     const WaveletHeader& hdr = frame.hdr;
-    // LEARNED_EMA_FLAG: install the signalled EMA shift for this decode and
-    // restore the caller's setting on exit. Flag-clear (all pre-existing)
-    // streams leave the setting untouched and decode exactly as before.
-    LearnedEmaGuard ema_guard((hdr.residual_mode & LEARNED_EMA_FLAG)
+    // LEARNED_EMA_FLAG: install the signalled LearnedModel settings for this
+    // decode and restore the caller's on exit. Flag-clear (all pre-existing)
+    // streams leave the settings untouched and decode exactly as before.
+    LearnedCodeGuard ema_guard((hdr.residual_mode & LEARNED_EMA_FLAG)
                                   ? hdr.learned_ema_shift_code
                                   : (uint8_t)0);
     WaveletFilter filter = id_to_filter(hdr.filter_id);

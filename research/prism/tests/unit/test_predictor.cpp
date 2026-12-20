@@ -240,6 +240,36 @@ TEST(X6Predictor, ResidualRoundtripLearnedEma) {
     EXPECT_EQ(ldec, r);
 }
 
+// LEARNED_EMA_FLAG codes >= 32: fractional EMA rate (num 3 = 3/128, pseudo
+// 64) and shift-6 rate with pseudo 96 signal in the same header byte,
+// round-trip pixel-exact, and leak no LearnedModel setting (shift, rate
+// numerator, or pseudocount) into the process globals.
+TEST(X6Predictor, ResidualRoundtripLearnedCode) {
+    std::mt19937 rng(70707);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    const int legacy_shift = learned_ema_shift();
+    const int legacy_num = learned_ema_num();
+    const float legacy_pseudo = learned_pseudo();
+    size_t net = 0;
+    const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96};
+    for (uint8_t code : codes) {
+        auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                   ColorTransform::YCoCgR, 0, 6, code);
+        EXPECT_EQ(bytes.size(), net);
+        EXPECT_EQ(learned_ema_shift(), legacy_shift);
+        EXPECT_EQ(learned_ema_num(), legacy_num);
+        EXPECT_EQ(learned_pseudo(), legacy_pseudo);
+        WaveletFrame frame = wavelet_container_decode(bytes);
+        EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
+        EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
+        Raster dec = frame_wavelet_decode(bytes);
+        EXPECT_EQ(dec, r);
+        EXPECT_EQ(learned_ema_shift(), legacy_shift);
+        EXPECT_EQ(learned_ema_num(), legacy_num);
+        EXPECT_EQ(learned_pseudo(), legacy_pseudo);
+    }
+}
+
 TEST(X6Predictor, ResidualRoundtripBd16) {
     std::mt19937 rng(13);
     Raster r = make_raster(40, 40, 3, 16, rng);

@@ -4661,6 +4661,30 @@ int main(int argc, char* argv[]) {
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
+                        // Fractional-rate and pseudocount trials at the
+                        // winning colour, signalled in the same header byte
+                        // (codes >= 32, see LEARNED_CODE_*): rate 3/128 sits
+                        // between shifts 5 and 6 and won where shift 6 is
+                        // rejected (kodim20 probed -246 B vs the production
+                        // stream); pseudo 96 at shift 6 won on kodim01/03
+                        // at their winning colours (-67/-112 B probed). Each
+                        // trial is kept only if the total stream (incl. the
+                        // 1 signalling byte) is smaller: never-expand.
+                        const uint8_t kLearnedTrialCodes[] = {
+                            LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96};
+                        for (uint8_t code : kLearnedTrialCodes) {
+                            try {
+                                size_t net = 0;
+                                auto wbytes = frame_wavelet_encode_residual(
+                                    r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                    net, best_wavelet_ct, 0, 6, code);
+                                if (wbytes.size() < bytes.size()) {
+                                    bytes = std::move(wbytes);
+                                }
+                            } catch (...) {
+                                // Keep the best stream encoded so far.
+                            }
+                        }
                     }
                 }
                 std::cout << "encoded " << r.w << "x" << r.h << " ch=" << (int)r.num_channels()
@@ -6092,6 +6116,7 @@ int main(int argc, char* argv[]) {
             float blend_override = -1.0f;
             float pseudo_override = -1.0f; // --pseudo <K>: LearnedModel MLP-prior pseudocount
             int ema_shift_override = -1;   // --ema-shift <n>: LearnedModel EMA adaptation shift
+            int ema_num_override = -1;     // --ema-num <n>: fractional EMA rate numerator over 128 (overrides shift)
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6113,6 +6138,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend" && i + 1 < argc) blend_override = std::stof(argv[++i]);
                 else if (a == "--pseudo" && i + 1 < argc) pseudo_override = std::stof(argv[++i]);
                 else if (a == "--ema-shift" && i + 1 < argc) ema_shift_override = std::stoi(argv[++i]);
+                else if (a == "--ema-num" && i + 1 < argc) ema_num_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6135,6 +6161,7 @@ int main(int argc, char* argv[]) {
             if (blend_override >= 0.0f) learned_set_blend(blend_override);
             if (pseudo_override >= 0.0f) learned_set_pseudo(pseudo_override);
             if (ema_shift_override >= 0) learned_set_ema_shift(ema_shift_override);
+            if (ema_num_override >= 0) learned_set_ema_num(ema_num_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

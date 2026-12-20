@@ -121,6 +121,22 @@ void learned_set_pseudo(float v);
 int learned_ema_shift();
 void learned_set_ema_shift(int v);
 
+// Fractional EMA adaptation rate numerator (step = diff * num / 128). When
+// > 0 this overrides the shift-derived rate (shift 5 = num 4, shift 6 = num
+// 2, shift 7 = num 1), so rates between powers of two (e.g. num 3 = 3/128)
+// are expressible; 0/unset derives the numerator from the shift above and
+// reproduces the historical power-of-two updates bit-exactly.
+int learned_ema_num();
+void learned_set_ema_num(int v);
+inline int learned_ema_rate_num() {
+    const int n = learned_ema_num();
+    if (n > 0) return n;
+    int sh = learned_ema_shift();
+    if (sh < 0) sh = 0;
+    if (sh > 7) sh = 7;
+    return 1 << (7 - sh);
+}
+
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
 // magnitude buckets so it is far more discriminative than the legacy I28 coarse
@@ -230,11 +246,11 @@ struct LearnedModel {
     void update(const LCFeat& f, uint8_t bit) {
         uint32_t c = fine_ctx(f);
         uint16_t& p0 = ema_[c];
-        const int sh = learned_ema_shift();
+        const int num = learned_ema_rate_num();
         if (bit == 0)
-            p0 += (uint16_t)((M - p0) >> sh);
+            p0 += (uint16_t)(((uint32_t)(M - p0) * (uint32_t)num) >> 7);
         else
-            p0 -= (uint16_t)(p0 >> sh);
+            p0 -= (uint16_t)(((uint32_t)p0 * (uint32_t)num) >> 7);
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];

@@ -46,6 +46,13 @@ static_assert((MIX_DIRECT2_FLAG & MIX_DIRECT_FLAG) == 0, "MIX_DIRECT2_FLAG colli
 static_assert(MIX_LH5_PROXY_FLAG == 0x4000 && (MIX_LH5_PROXY_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_LH5_PROXY_FLAG collides");
 static_assert(MIX_PROXY_ALL_FLAG == 0x8000 && (MIX_PROXY_ALL_FLAG & (MIX_DIRECT_FLAG | MIX_DIRECT2_FLAG | MIX_LH5_PROXY_FLAG | SPATIAL_TYPE_MASK)) == 0, "MIX_PROXY_ALL_FLAG collides");
 static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FLAG|R6C_FLAG|R6D_FLAG|R7A_FLAG|R7B_FLAG)) == 0, "LEARNED_EMA_FLAG collides");
+// learned_ema_shift_code byte values >= 32 encode (rate, pseudo) for the
+// fractional-rate / pseudocount trials: code = 32 + 16*pseudo_idx + rate_num,
+// with EMA step rate_num/128 (rate_num 2 == legacy shift 6) and pseudo_idx
+// 0 -> 64 (historical), 1 -> 96. Values < 32 keep the legacy meaning (the
+// byte IS the EMA shift), so streams written with code 6 decode unchanged.
+constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
+constexpr uint8_t LEARNED_CODE_S6_P96 = 50;   // rate 2/128 (shift 6), pseudo 96
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
@@ -140,12 +147,14 @@ struct WaveletHeader {
     // v1/v2 fixed rules and the LH5 exception above. Streams without the
     // flag (all pre-existing residual frames) decode exactly as before.
     std::vector<uint8_t> mix_all_mask;
-    // LEARNED_EMA_FLAG: LearnedModel EMA adaptation shift for this frame's
-    // bitplane coding (1 byte on the wire, present iff the flag is set).
-    // 0/unused in legacy streams means the historical default shift 5, so
-    // pre-existing streams decode exactly as before. Production effort>=3
-    // streams trial shift 6 at the winning colour (measured -0.0082 bpp at
-    // YCoCgR over Kodak-24) and signal it here at a cost of one header byte.
+    // LEARNED_EMA_FLAG: LearnedModel learned-code for this frame's bitplane
+    // coding (1 byte on the wire, present iff the flag is set). Values < 32
+    // are the EMA adaptation shift (legacy meaning; 6 = shift 6); values
+    // >= 32 encode (rate_num, pseudo_idx) per LEARNED_CODE_* above. Absent
+    // in legacy streams, which mean the historical defaults (shift 5,
+    // pseudo 64) and decode exactly as before. Production effort>=3 streams
+    // trial codes 6 / LEARNED_CODE_NUM3_P64 / LEARNED_CODE_S6_P96 at the
+    // winning colour and signal the smallest here at a cost of one byte.
     uint8_t learned_ema_shift_code = 0;
 };
 

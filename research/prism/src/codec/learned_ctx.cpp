@@ -83,6 +83,7 @@ float g_pseudo = LearnedModel::K_PSEUDO;
 // Runtime-overridable EMA adaptation shift. Default is the historical
 // LearnedModel::EMA_SHIFT (5), so streams are byte-identical to before.
 int g_ema_shift = LearnedModel::EMA_SHIFT;
+int g_ema_num = 0; // 0 = derive rate numerator from g_ema_shift (legacy)
 }
 
 float learned_blend() { return g_blend; }
@@ -90,7 +91,9 @@ void learned_set_blend(float v) { g_blend = v; }
 float learned_pseudo() { return g_pseudo; }
 void learned_set_pseudo(float v) { g_pseudo = v; }
 int learned_ema_shift() { return g_ema_shift; }
-void learned_set_ema_shift(int v) { g_ema_shift = v; }
+void learned_set_ema_shift(int v) { g_ema_shift = v; g_ema_num = 0; }
+int learned_ema_num() { return g_ema_num; }
+void learned_set_ema_num(int v) { g_ema_num = v; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9
@@ -115,11 +118,11 @@ void LearnedModel::update(const LCFeat& f, const R6DRaw& r, uint8_t bit) {
         int leaf = r9_leaf_id(r, (int)R6D_K);
         uint32_t c = (uint32_t)leaf * 3u + (uint32_t)(f.symtype % 3);
         uint16_t& p0 = ema_[c];
-        const int sh = learned_ema_shift();
+        const int num = learned_ema_rate_num();
         if (bit == 0)
-            p0 += (uint16_t)((M - p0) >> sh);
+            p0 += (uint16_t)(((uint32_t)(M - p0) * (uint32_t)num) >> 7);
         else
-            p0 -= (uint16_t)(p0 >> sh);
+            p0 -= (uint16_t)(((uint32_t)p0 * (uint32_t)num) >> 7);
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];
