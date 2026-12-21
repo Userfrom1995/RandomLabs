@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace prism::codec {
@@ -137,6 +138,27 @@ inline int learned_ema_rate_num() {
     return 1 << (7 - sh);
 }
 
+// Coarse-mix probe: weight w in [0,1] of a second, fast-converging EMA keyed
+// by (symtype, orient, level) (72 contexts) blended into predict(). The fine
+// context pool (1.84M entries) sees only a handful of symbols per plane, so
+// its EMA stays near the MLP prior; the coarse EMA converges within the first
+// subband and calibrates the prediction per subband online. w == 0 (default)
+// reproduces the historical prediction byte-exactly. Symmetric at decode.
+float learned_coarse_mix();
+void learned_set_coarse_mix(float v);
+// Coarse EMA adaptation rate numerator (step = diff*num/128); 0 = follow the
+// LearnedModel rate (learned_ema_rate_num()).
+int learned_coarse_num();
+void learned_set_coarse_num(int v);
+// Coarse mix in logit space (odds-weighted) instead of linear probability.
+bool learned_coarse_logit();
+void learned_set_coarse_logit(bool v);
+
+// MLP-prior clamp probe: learned_predict_p1 clamps its output to
+// [g, 1-g] with g = learned_mlp_clamp() (historical default 0.02).
+float learned_mlp_clamp();
+void learned_set_mlp_clamp(float v);
+
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
 // magnitude buckets so it is far more discriminative than the legacy I28 coarse
@@ -178,9 +200,15 @@ struct LearnedModel {
     // was an inconsistent 32 here vs 64 there).
     static constexpr float K_PSEUDO = 64.0f;
 
+    static constexpr uint32_t COARSE_POOL = 3u * 4 * 6; // symtype x orient x level
+    static uint32_t coarse_ctx(const LCFeat& f) {
+        return ((f.symtype % 3u) * 4u + (f.orient % 4u)) * 6u + (f.level % 6u);
+    }
+
     LearnedModel() {
         ema_.assign(FINE_POOL, M / 2);
         count_.assign(FINE_POOL, 0);
+        cema_.assign(COARSE_POOL, M / 2);
     }
 
     static uint32_t fine_ctx(const LCFeat& f) {
@@ -220,9 +248,28 @@ struct LearnedModel {
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp);
+        float cw = learned_coarse_mix();
+        if (cw > 0.0f) {
+            blended = (int)mix_coarse((float)blended, (float)cema_[coarse_ctx(f)], cw);
+        }
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;
+    }
+
+    static float mix_coarse(float fine_p0, float coarse_p0, float cw) {
+        if (!learned_coarse_logit())
+            return (1.0f - cw) * fine_p0 + cw * coarse_p0;
+        float pf = fine_p0 / (float)M;
+        float pc = coarse_p0 / (float)M;
+        if (pf < 1e-4f) pf = 1e-4f;
+        if (pf > 1.0f - 1e-4f) pf = 1.0f - 1e-4f;
+        if (pc < 1e-4f) pc = 1e-4f;
+        if (pc > 1.0f - 1e-4f) pc = 1.0f - 1e-4f;
+        float lf = (1.0f - cw) * (logf(pf) - logf(1.0f - pf)) +
+                   cw * (logf(pc) - logf(1.0f - pc));
+        float p = 1.0f / (1.0f + expf(-lf));
+        return p * (float)M;
     }
 
     // Like predict(), but the (expensive) MLP prior is supplied by the caller so
@@ -237,6 +284,10 @@ struct LearnedModel {
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0);
+        float cw = learned_coarse_mix();
+        if (cw > 0.0f) {
+            blended = (int)mix_coarse((float)blended, (float)cema_[coarse_ctx(f)], cw);
+        }
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;
@@ -254,6 +305,16 @@ struct LearnedModel {
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];
+        if (learned_coarse_mix() > 0.0f) {
+            uint16_t& cp0 = cema_[coarse_ctx(f)];
+            const int cnum = learned_coarse_num() > 0 ? learned_coarse_num() : num;
+            if (bit == 0)
+                cp0 += (uint16_t)(((uint32_t)(M - cp0) * (uint32_t)cnum) >> 7);
+            else
+                cp0 -= (uint16_t)(((uint32_t)cp0 * (uint32_t)cnum) >> 7);
+            if (cp0 < 1) cp0 = 1;
+            if (cp0 > M - 1) cp0 = (uint16_t)(M - 1);
+        }
     }
 
     // R9 (issue #130): fixed tree-quantized EMA. When g_r9_tree_ema is set, the
@@ -288,6 +349,7 @@ struct LearnedModel {
 private:
     std::vector<uint16_t> ema_;
     std::vector<uint32_t> count_;
+    std::vector<uint16_t> cema_; // coarse-mix EMA (72 entries, see COARSE_POOL)
 };
 
 // R9 global switch + runtime setter (default OFF so existing paths are unchanged).

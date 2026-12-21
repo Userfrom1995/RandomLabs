@@ -252,10 +252,16 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     const int legacy_num = learned_ema_num();
     const float legacy_pseudo = learned_pseudo();
     const float legacy_blend = learned_blend();
+    const float legacy_coarse = learned_coarse_mix();
+    const int legacy_coarse_num = learned_coarse_num();
+    const bool legacy_coarse_logit = learned_coarse_logit();
+    const float legacy_clamp = learned_mlp_clamp();
     size_t net = 0;
     const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                              LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
-                             LEARNED_CODE_S6_P96_B02};
+                             LEARNED_CODE_S6_P96_B02,
+                             LEARNED_CODE_R2_P64_B02_CLOG,
+                             LEARNED_CODE_R2_P64_C02_CL002};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -264,6 +270,10 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num(), legacy_num);
         EXPECT_EQ(learned_pseudo(), legacy_pseudo);
         EXPECT_EQ(learned_blend(), legacy_blend);
+        EXPECT_EQ(learned_coarse_mix(), legacy_coarse);
+        EXPECT_EQ(learned_coarse_num(), legacy_coarse_num);
+        EXPECT_EQ(learned_coarse_logit(), legacy_coarse_logit);
+        EXPECT_EQ(learned_mlp_clamp(), legacy_clamp);
         WaveletFrame frame = wavelet_container_decode(bytes);
         EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
         EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
@@ -273,7 +283,23 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num(), legacy_num);
         EXPECT_EQ(learned_pseudo(), legacy_pseudo);
         EXPECT_EQ(learned_blend(), legacy_blend);
+        EXPECT_EQ(learned_coarse_mix(), legacy_coarse);
+        EXPECT_EQ(learned_coarse_num(), legacy_coarse_num);
+        EXPECT_EQ(learned_coarse_logit(), legacy_coarse_logit);
+        EXPECT_EQ(learned_mlp_clamp(), legacy_clamp);
     }
+    // Cache interleave: a loose-clamp stream must still decode pixel-exact
+    // after a default-clamp encode has populated the shared MLP cache (and
+    // vice versa), i.e. the cache key must separate the clamps.
+    auto loose = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                               ColorTransform::YCoCgR, 0, 6,
+                                               LEARNED_CODE_R2_P64_C02_CL002);
+    auto plain = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                               ColorTransform::YCoCgR, 0, 6,
+                                               LEARNED_CODE_S6_P64_B02);
+    EXPECT_EQ(frame_wavelet_decode(loose), r);
+    EXPECT_EQ(frame_wavelet_decode(plain), r);
+    EXPECT_EQ(frame_wavelet_decode(loose), r);
 }
 
 TEST(X6Predictor, ResidualRoundtripBd16) {

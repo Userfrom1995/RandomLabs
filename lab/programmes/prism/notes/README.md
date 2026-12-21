@@ -263,6 +263,35 @@ The best summaries are `research-complete-negative-ledger.md` and
   (ResidualRoundtripLearnedCode extended to the new codes + blend
   restore) + fuzz 300 PASS; deterministic re-encode (identical sha256
   on kodim07), CRC rejects corruption.
+- 2026-12-21 (coarse per-subband EMA mix trials at winning colour): added a
+  second online EMA keyed by (symtype, orient, level), 72 contexts, blended
+  into LearnedModel::predict (linear or logit space, own rate numerator,
+  default off so legacy streams are byte-identical). Rationale: the 1.84M-entry
+  fine pool sees only a handful of symbols per plane, so its EMA stays near
+  the MLP prior, while a 72-context EMA converges inside the first subband.
+  Sample-8 at winning colours (rate 2/pseudo 64 base): coarse rate 8/128 beat
+  the shared rate by a wide margin (w 0.15: -14259 B vs -8936 B at the shared
+  rate), logit mixing beat linear at equal weight, and a looser MLP clamp
+  (0.002 vs 0.02) won -1226 B alone. Full-24 probes at winning colours
+  (bench-subband, +1 flag byte): best single setting was blend 0.02 + logit
+  coarse w 0.25 at coarse rate 8 (-47863 B vs production, 24/24 wins); a
+  linear w 0.2 + clamp 0.002 code won -45965 B alone, pair oracle -50129 B;
+  a third code (w 0.15, coarse rate 16, logit) added only 192 B and was not
+  shipped. Shipped form: pseudo_idx 5/6 in the learned-code byte (codes 114
+  and 130; codes < 32 and idx 0-4 keep their meanings, all pre-change streams
+  decode pixel-exact, verified on all 24 baseline streams). LearnedCodeGuard
+  now also installs/restores coarse mix/rate/logit and the MLP clamp, and
+  the learned_predict_p0 memoisation key includes the quantised clamp
+  (a clamp-blind key would return values computed under another clamp and
+  desync decode; extended ResidualRoundtripLearnedCode covers the
+  interleave). The effort>=3 mux trials both codes at the winning colour,
+  keeping each only if the total stream is smaller (never-expand). Full-24
+  parent-vs-new parallel encodes: -50129 B total (11189979 to 11139850),
+  exactly the probed oracle, 0 regressions. Harness bench: 3.14779 vs
+  3.16195 accepted. Sequential kodim01 effort-3 encode 17.5 s (30 s limit),
+  decode 1.1 s. check.sh 270/270 + fuzz 300 PASS; deterministic re-encode
+  (identical sha256), CRC rejects corruption. bench-subband gained
+  --coarse-mix/--coarse-num/--coarse-logit/--mlp-clamp probes.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -287,7 +316,15 @@ The best summaries are `research-complete-negative-ledger.md` and
    (2026-12-20, -656 B full-24); pseudo 80/112 at rate 2 measured only
    -52/-36 B full-24 oracle (dominated, not shipped). Remaining: finer
    blend values per image (0.015-0.03 were flat on the sample), and
-   EMA-rate-by-subband signalling;
+   EMA-rate-by-subband signalling. Update 2026-12-21: the coarse
+   per-subband EMA mix (72 contexts, rate 8/128, logit or linear) shipped as
+   learned codes 114/130 at the winning colour (-50129 B full-24, the
+   largest single-session gain since the colour mux). Left in this family:
+   coarse-key variants (add parent_sig or nbsig>0, or the R6D tree leaf via
+   the existing _r snapshot), per-symtype coarse weights, a coarse-rate-16
+   logit code (+192 B full-24 oracle, not shipped), and coarse mix at every
+   mux colour (the EMA6-at-every-colour idea measured 0 oracle; untested
+   for coarse);
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

@@ -4677,10 +4677,22 @@ int main(int argc, char* argv[]) {
                         // vs the codes above. Each trial is kept only if the
                         // total stream (incl. the 1 signalling byte) is
                         // smaller: never-expand.
+                        // Coarse-mix codes (114/130): a second EMA keyed by
+                        // (symtype, orient, level) at rate 8/128 mixed into the
+                        // LearnedModel prediction. Probed on all 24 winning
+                        // colours (bench-subband --coarse-mix/--coarse-num/
+                        // --coarse-logit/--mlp-clamp): the logit code (rate 2,
+                        // pseudo 64, blend 0.02, w 0.25) beat the production
+                        // stream on 24/24 images (-47863 B incl. the flag byte);
+                        // the linear/loose-clamp code (w 0.2, clamp 0.002) won
+                        // -45965 B alone and the pair's oracle is -50129 B.
+                        // A third probed code added only 192 B, not shipped.
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                             LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
-                            LEARNED_CODE_S6_P96_B02};
+                            LEARNED_CODE_S6_P96_B02,
+                            LEARNED_CODE_R2_P64_B02_CLOG,
+                            LEARNED_CODE_R2_P64_C02_CL002};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -6126,6 +6138,10 @@ int main(int argc, char* argv[]) {
             float pseudo_override = -1.0f; // --pseudo <K>: LearnedModel MLP-prior pseudocount
             int ema_shift_override = -1;   // --ema-shift <n>: LearnedModel EMA adaptation shift
             int ema_num_override = -1;     // --ema-num <n>: fractional EMA rate numerator over 128 (overrides shift)
+            float coarse_mix_override = -1.0f; // --coarse-mix <w>: coarse per-subband EMA mixture weight
+            float mlp_clamp_override = -1.0f;  // --mlp-clamp <g>: MLP prior clamp bound
+            int coarse_num_override = -1;      // --coarse-num <n>: coarse EMA rate numerator
+            bool coarse_logit = false;         // --coarse-logit: logit-space coarse mix
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6148,6 +6164,10 @@ int main(int argc, char* argv[]) {
                 else if (a == "--pseudo" && i + 1 < argc) pseudo_override = std::stof(argv[++i]);
                 else if (a == "--ema-shift" && i + 1 < argc) ema_shift_override = std::stoi(argv[++i]);
                 else if (a == "--ema-num" && i + 1 < argc) ema_num_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-mix" && i + 1 < argc) coarse_mix_override = std::stof(argv[++i]);
+                else if (a == "--mlp-clamp" && i + 1 < argc) mlp_clamp_override = std::stof(argv[++i]);
+                else if (a == "--coarse-num" && i + 1 < argc) coarse_num_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-logit") coarse_logit = true;
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6171,6 +6191,10 @@ int main(int argc, char* argv[]) {
             if (pseudo_override >= 0.0f) learned_set_pseudo(pseudo_override);
             if (ema_shift_override >= 0) learned_set_ema_shift(ema_shift_override);
             if (ema_num_override >= 0) learned_set_ema_num(ema_num_override);
+            if (coarse_mix_override >= 0.0f) learned_set_coarse_mix(coarse_mix_override);
+            if (mlp_clamp_override >= 0.0f) learned_set_mlp_clamp(mlp_clamp_override);
+            if (coarse_num_override >= 0) learned_set_coarse_num(coarse_num_override);
+            if (coarse_logit) learned_set_coarse_logit(true);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

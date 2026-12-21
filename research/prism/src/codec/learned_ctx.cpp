@@ -95,6 +95,21 @@ void learned_set_ema_shift(int v) { g_ema_shift = v; g_ema_num = 0; }
 int learned_ema_num() { return g_ema_num; }
 void learned_set_ema_num(int v) { g_ema_num = v; }
 
+namespace {
+float g_coarse_mix = 0.0f;
+float g_mlp_clamp = 0.02f; // historical clamp in learned_predict_p1
+int g_coarse_num = 0;
+bool g_coarse_logit = false;
+} // namespace
+float learned_coarse_mix() { return g_coarse_mix; }
+void learned_set_coarse_mix(float v) { g_coarse_mix = v; }
+int learned_coarse_num() { return g_coarse_num; }
+void learned_set_coarse_num(int v) { g_coarse_num = v; }
+bool learned_coarse_logit() { return g_coarse_logit; }
+void learned_set_coarse_logit(bool v) { g_coarse_logit = v; }
+float learned_mlp_clamp() { return g_mlp_clamp; }
+void learned_set_mlp_clamp(float v) { g_mlp_clamp = v; }
+
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9
 // isolates the context-granularity effect (coarse 1024-leaf tree cluster vs the
@@ -172,8 +187,9 @@ float learned_predict_p1(const LCFeat& f) {
     float acc = Lb3;
     for (int j = 0; j < LH2; ++j) acc += LW3[j] * h2[j];
     float p = sigmoidf(acc);
-    if (p < 0.02f) p = 0.02f;
-    if (p > 0.98f) p = 0.98f;
+    float lo = g_mlp_clamp;
+    if (p < lo) p = lo;
+    if (p > 1.0f - lo) p = 1.0f - lo;
     return p;
 }
 
@@ -205,6 +221,14 @@ uint16_t learned_predict_p0(const LCFeat& f) {
         key = key * 6 + f.level;
         key = key * 8 + f.sib_mag;
         key = key * 8 + f.pplag;
+        // The MLP-prior clamp is part of the cached value, so it must be part
+        // of the key (trial encodes in one process run at different clamps;
+        // a clamp-blind key would return values computed under another clamp
+        // and desync encode/decode). Quantised to milli-units (10 bits);
+        // encoder and decoder quantise the same signalled float identically.
+        uint32_t clamp_q = (uint32_t)(g_mlp_clamp * 1000.0f + 0.5f);
+        if (clamp_q > 1023u) clamp_q = 1023u;
+        key = key * 1024u + clamp_q;
         static thread_local std::unordered_map<uint64_t, uint16_t> cache;
         if (cache.empty()) cache.reserve(1u << 20);
         auto it = cache.find(key);

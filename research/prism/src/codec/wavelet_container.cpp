@@ -62,12 +62,24 @@ struct LearnedCodeGuard {
     int prev_num_;
     float prev_pseudo_;
     float prev_blend_;
+    float prev_coarse_mix_;
+    int prev_coarse_num_;
+    bool prev_coarse_logit_;
+    float prev_clamp_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
           prev_pseudo_(learned_pseudo()), prev_blend_(learned_blend()),
+          prev_coarse_mix_(learned_coarse_mix()), prev_coarse_num_(learned_coarse_num()),
+          prev_coarse_logit_(learned_coarse_logit()), prev_clamp_(learned_mlp_clamp()),
           active_(code != 0) {
         if (!active_) return;
+        // Coarse-mix / clamp defaults for every legacy code (explicit reset so
+        // a trial never inherits probe settings leaked by the caller).
+        learned_set_coarse_mix(0.0f);
+        learned_set_coarse_num(0);
+        learned_set_coarse_logit(false);
+        learned_set_mlp_clamp(0.02f);
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
@@ -85,6 +97,16 @@ struct LearnedCodeGuard {
                 case 2: learned_set_pseudo(44.0f); learned_set_blend(0.0f); break;
                 case 3: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.02f); break;
                 case 4: learned_set_pseudo(96.0f); learned_set_blend(0.02f); break;
+                case 5: // logit coarse mix w0.25 cnum8 (LEARNED_CODE_R2_P64_B02_CLOG)
+                    learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.02f);
+                    learned_set_coarse_mix(0.25f); learned_set_coarse_num(8);
+                    learned_set_coarse_logit(true);
+                    break;
+                case 6: // linear coarse mix w0.2 cnum8, loose clamp (LEARNED_CODE_R2_P64_C02_CL002)
+                    learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f);
+                    learned_set_coarse_mix(0.2f); learned_set_coarse_num(8);
+                    learned_set_mlp_clamp(0.002f);
+                    break;
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;
             }
         }
@@ -95,6 +117,10 @@ struct LearnedCodeGuard {
         learned_set_ema_num(prev_num_);
         learned_set_pseudo(prev_pseudo_);
         learned_set_blend(prev_blend_);
+        learned_set_coarse_mix(prev_coarse_mix_);
+        learned_set_coarse_num(prev_coarse_num_);
+        learned_set_coarse_logit(prev_coarse_logit_);
+        learned_set_mlp_clamp(prev_clamp_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;
