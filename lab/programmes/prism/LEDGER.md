@@ -149,3 +149,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt new and parent (278cfa7ff) binaries in /tmp and reproduced the harness exactly at effort 3 over all Kodak-24: parent total 11190635 B (3.16214 bpp) to new 11189979 B (3.16195 bpp), -656 B, matching every claimed per-image delta (kodim08 -175, kodim20 -103, kodim15 -80, kodim05 
 - Commit: 0010225d9
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50688322534
+
+## e0014 · 2026-12-21 12:03 UTC · rejected-critic
+
+**Trial coarse per-subband EMA mix codes at winning colour**
+
+- Hypothesis: Blending a fast-converging EMA keyed by (symtype, orient, level) (72 contexts, rate 8/128) into the LearnedModel prediction will cut bpp, because the 1.84M-entry fine context pool sees only a handful of symbols per plane so its EMA stays near the MLP prior, while the coarse EMA converges within the first subband and calibrates the prediction per subband online, symmetrically at decode and at zero 
+- Change: LearnedModel gains a coarse EMA table (72 entries) mixed into predict/predict_with (linear or logit space, own rate numerator, off by default so legacy streams stay byte-identical), plus a runtime MLP-prior clamp. Two new learned codes (114: blend 0.02, logit coarse w0.25 cnum8; 130: linear coarse w0.2 cnum8, clamp 0.002) are trialled at the winning wavelet colour in the effort>=3 mux and kept onl
+- Next: Coarse-key variants (parent_sig, or the R6D tree leaf via the existing raw snapshot), per-symtype coarse weights, and coarse mix trialled at every mux colour instead of only the winning colour.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14779 (best before: 3.16195)
+- Attempt kept on branch `lab/attempts/prism/20261221-1037`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50782035381
