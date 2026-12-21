@@ -139,7 +139,13 @@ groove. While a sunseed turn runs the strip tints to the fright
 badge colours, both fills turn dark, the fright fill sits full, and
 it drains across the final 1.5 s tail with the same countdown as the
 full HUD segment meter, so level progress, the turn, and its ending
-stay visible on short phones without scrolling. The strip is visual only
+stay visible on short phones without scrolling. While a bonus relish
+is ripe the strip also carries a teal inset ring around its edge (the
+relish badge colour), set on the same HUD tick from the same engine
+flag as the full HUD relish badge: a shadow takes no layout space, so
+the ring never resizes the strip or the board, it stays readable on
+the fright tint when both run at once, and the ripe value itself stays
+in the full HUD badge below the board. The strip is visual only
 (`aria-hidden`): the full HUD carries the same values for assistive
 technology. HUD text (score,
 best, wicks, level, mode, pickups with a completion bar, tune,
@@ -179,7 +185,10 @@ the HUD previews that state until you press Start.
   full HUD completion bar beside the fright groove, tint plus full
   fill in the early turn window, draining fill in the tail, strip
   and board sizes unchanged when the turn starts or progress
-  advances, worst-case digits fitting at 320 px). A boot-gate E2E
+  advances, worst-case digits fitting at 320 px, and the teal relish
+  ring lit by a deterministic ripe-relish drive that agrees with the
+  full HUD relish badge, fitting worst-case digits beside the fright
+  tint with strip and board sizes unchanged). A boot-gate E2E
   serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,

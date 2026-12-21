@@ -255,8 +255,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   const canvasBox = await evalJs(ws, `(() => { const c = document.getElementById('game-canvas'); const r = c.getBoundingClientRect(); return [r.width, r.height, c.width, c.height]; })()`);
   console.log('canvas css x backing:', JSON.stringify(canvasBox));
   assert(canvasBox[0] >= 280 && canvasBox[1] >= 100, 'canvas has real CSS size');
-  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && document.getElementById('mini-fright-fill').style.width === '0%'`);
-  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty');
+  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && !document.getElementById('mini-hud').classList.contains('relish') && document.getElementById('mini-fright-fill').style.width === '0%'`);
+  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty with no relish ring');
 
   // First-view craft: the title card and its primary CTA are fully inside
   // the 1440x900 viewport, centered, and hit-testable at their real
@@ -847,6 +847,70 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       `score strip fill drains with the tail countdown (fill ${late.miniFill} at ${late.segs} segments left)`);
     assert(/FRIGHT ENDING|THE TURN ENDS/.test(late.text),
       'tail badge names the ending, got: ' + late.text);
+    // Relish ring: a fresh deterministic reset (the reset is the sync
+    // point, so the fright tail polling above cannot skew this route),
+    // the same sunseed legs for early cover, then a right/down/left/up
+    // cycle of 0.5 s legs until 70 crumbs ripen a relish. The node
+    // harness on the shipped wasm reaches the spawn on leg 28 with one
+    // wick spent; here each leg is frame-counted like the fright route
+    // and every leg polls the exports plus the strip for the ring the
+    // 4 Hz HUD tick publishes beside the full HUD relish badge.
+    const relishBase = await evalJs(ws, `(() => {
+      const c = document.getElementById('game-canvas').getBoundingClientRect();
+      const m = document.getElementById('mini-hud').getBoundingClientRect();
+      return [c.height, m.height];
+    })()`);
+    const sampleRelish = `(() => {
+      const e = window.__mazeExports;
+      const mini = document.getElementById('mini-hud');
+      const mr = mini.getBoundingClientRect();
+      const cr = document.getElementById('game-canvas').getBoundingClientRect();
+      return {
+        active: e.mc_relish_active() >>> 0,
+        value: e.mc_relish_value() >>> 0,
+        lives: e.mc_lives() >>> 0,
+        screen: e.mc_screen() >>> 0,
+        miniRelish: mini.classList.contains('relish') ? 1 : 0,
+        ring: getComputedStyle(mini).boxShadow,
+        hudHidden: document.getElementById('hud-relish').hidden,
+        hudText: document.getElementById('hud-relish').textContent,
+        miniH: mr.height, miniTop: mr.top, miniBottom: mr.bottom, innerH: innerHeight,
+        canvasH: cr.height,
+      };
+    })()`;
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 0)`);
+    await waitFrames(13);
+    await evalJs(ws, `window.__mazeExports.mc_press(4)`);
+    await waitFrames(19);
+    for (const [dir, seconds] of [
+      ['right', 0.2], ['down', 1.2], ['left', 2.0], ['up', 0.60], ['right', 0.2],
+    ]) {
+      await fkey(fid[dir], framesFor(seconds));
+    }
+    const relishCycle = ['right', 'down', 'left', 'up'];
+    let ripe = null;
+    for (let leg = 0; leg < 60 && !ripe; leg++) {
+      await fkey(fid[relishCycle[leg % 4]], framesFor(0.5));
+      const pollStart = await frameNo();
+      for (;;) {
+        const s = await evalJs(ws, sampleRelish);
+        if (s.active === 1 && s.miniRelish === 1) { ripe = s; break; }
+        if (s.screen !== 4 || s.lives === 0) { ripe = s; break; }
+        if ((await frameNo()) - pollStart >= 40) break;
+        await sleep(25);
+      }
+    }
+    console.log('relish ripe:', JSON.stringify(ripe));
+    assert(ripe !== null && ripe.active === 1 && ripe.screen === 4,
+      'deterministic cycle route ripens a relish while still playing, got: ' + JSON.stringify(ripe));
+    assert(ripe.miniRelish === 1 && /79, 209, 197/.test(ripe.ring),
+      `score strip shows the teal relish ring while a relish is ripe (ring: ${ripe.ring})`);
+    assert(ripe.hudHidden === false && ripe.hudText === 'RELISH +' + ripe.value,
+      `full HUD relish badge agrees with the ripe state (hidden ${ripe.hudHidden}, text ${ripe.hudText}, value ${ripe.value})`);
+    assert(Math.abs(ripe.canvasH - relishBase[0]) < 1 && Math.abs(ripe.miniH - relishBase[1]) < 1,
+      `relish ripening does not resize the strip or the board (strip ${relishBase[1]} -> ${ripe.miniH}, canvas ${relishBase[0]} -> ${ripe.canvasH})`);
+    assert(ripe.miniTop >= 0 && ripe.miniBottom <= ripe.innerH,
+      `score strip stays inside the phone viewport while a relish is ripe (${ripe.miniTop}..${ripe.miniBottom} of ${ripe.innerH})`);
     await evalJs(ws, `window.__mcRestoreNow && window.__mcRestoreNow()`);
   }
 
@@ -1158,6 +1222,35 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     `worst-case digits do not change the strip height (${worstBase[1]} -> ${worst[2]})`);
   assert(Math.abs(worst[4] - 5) < 0.6,
     `pickups groove track stays laid out at worst-case digits (height ${worst[4]})`);
+  // Relish ring at the same worst case: the ring is an inset shadow,
+  // so it must paint in the badge teal (and beside the fright tint)
+  // without moving the strip height or clipping the score line. The
+  // engine-driven class toggle itself is proven by the ripe-relish
+  // drive above; this pins the CSS at 320 px worst-case digits in one
+  // synchronous turn, before the 4 Hz HUD tick can overwrite it.
+  const worstRing = await evalJs(ws, `(() => {
+    document.getElementById('mini-score').textContent = '123456';
+    document.getElementById('mini-wicks').textContent = '3';
+    document.getElementById('mini-level').textContent = '12';
+    const mEl = document.getElementById('mini-hud');
+    const before = mEl.getBoundingClientRect().height;
+    mEl.classList.add('relish');
+    const m = mEl.getBoundingClientRect();
+    const ring = getComputedStyle(mEl).boxShadow;
+    const fits = mEl.scrollWidth <= mEl.clientWidth + 1 ? 1 : 0;
+    mEl.classList.add('fright');
+    const both = [getComputedStyle(mEl).backgroundColor, getComputedStyle(mEl).boxShadow,
+      mEl.getBoundingClientRect().height];
+    mEl.classList.remove('relish');
+    mEl.classList.remove('fright');
+    return [fits, Math.abs(m.height - before) < 1 ? 1 : 0, ring, both,
+      Math.abs(both[2] - before) < 1 ? 1 : 0];
+  })()`);
+  console.log(`worst-case relish ring 320x568: fits=${worstRing[0]} sameH=${worstRing[1]} ring=${worstRing[2]} both=${JSON.stringify(worstRing[3])}`);
+  assert(worstRing[0] === 1 && worstRing[1] === 1 && /79, 209, 197/.test(worstRing[2]),
+    `teal relish ring fits worst-case digits without resizing the strip (ring ${worstRing[2]})`);
+  assert(/255, 197, 61/.test(worstRing[3][0]) && /79, 209, 197/.test(worstRing[3][1]) && worstRing[4] === 1,
+    `relish ring shows beside the fright tint without resizing (bg ${worstRing[3][0]}, ring ${worstRing[3][1]})`);
   await sleep(800);
   const worstSettled = await evalJs(ws, `(() => {
     const c = document.getElementById('game-canvas').getBoundingClientRect();

@@ -49,7 +49,11 @@
  *   plus a fixed groove row: pickups progress beside the fright
  *   groove) sits above the board because the full HUD below the
  *   board can fall below the fold; its height is reserved in the
- *   same cap.
+ *   same cap. A teal inset ring on the strip (the relish badge
+ *   colour, set beside the full HUD relish badge from the same
+ *   engine flag) marks a ripe relish there; a shadow takes no
+ *   layout space, so the ring never resizes the strip or board,
+ *   with or without a fright tint on the strip at the same time.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -561,6 +565,11 @@
         var ra = exp.mc_relish_active() >>> 0;
         rel.hidden = !ra;
         if (ra) txt('hud-relish', 'RELISH +' + (exp.mc_relish_value() >>> 0));
+        // Ripe-relish ring for the strip above: same engine flag and
+        // tick as the badge above. The inset teal shadow takes no
+        // layout space, so it cannot resize the strip or the board,
+        // and it composes with the fright tint set above.
+        if (miniHudEl) miniHudEl.classList.toggle('relish', !!ra);
       }
       var showFps = (exp.mc_show_fps() >>> 0) !== 0;
       txt('hud-fps', String(fpsShown));

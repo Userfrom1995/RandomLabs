@@ -88,6 +88,13 @@
   #mini-hud.fright #mini-dots-bar, #mini-hud.fright #mini-fright-bar { background: #0003; box-shadow: none; }
   #mini-hud.fright #mini-dots-fill { background: #111; }
   #mini-hud.fright #mini-fright-fill { background: #111; }
+  /* A ripe relish rings the strip in the relish badge colour (teal).
+     An inset shadow takes no layout space, so the ring can appear and
+     vanish without ever resizing the strip or the board, and it stays
+     readable on the fright tint when both run at once. The value rides
+     in the full HUD badge below the board; the board icon itself and
+     the spawn chime say where and that it is ripe. */
+  #mini-hud.relish { box-shadow: inset 0 0 0 2px var(--teal); }
   aside#hud {
     flex: 0 0 240px; background: var(--panel); border-radius: 12px; padding: 12px 16px;
   }
@@ -381,7 +388,9 @@
       the level. Sunseeds grant fright powers: eat wardens for chain bonuses.
       Relishes appear for bonus points. P or Esc pauses; M mutes. On narrow
       screens the strip above the board mirrors score, wicks and level, and
-      its two thin bars show pickups cleared (left) and a sunseed turn (right).</p>
+      its two thin bars show pickups cleared (left) and a sunseed turn (right).
+      A teal ring around that strip means a bonus relish is ripe on the
+      board: grab it before it fades.</p>
       <p class="note">Modes: Classic, Time Attack, Sprint, Fright Frenzy. Difficulty
       presets (Cozy, Standard, Harsh) pick the start level and mode.</p>
     </div>

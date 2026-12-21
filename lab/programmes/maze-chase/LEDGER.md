@@ -67,3 +67,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (groove row with pickups track left of fright in maze-chase/index.html, updateHud computing cleared*100/total once from engine dots left/total and writing the identical string to full-HUD and strip fills in web/maze-chase.js, strengthened browser-e2e assertions, docs 
 - Commit: 70b5e1273
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50648396028
+
+## e0007 · 2026-12-21 21:47 UTC · accepted
+
+**Ring the phone score strip for a ripe relish**
+
+- Hypothesis: On short stacked phones a ripe relish (9.5 s window) had no signal above the board, because its badge sits in the full HUD below the fold and every text form wraps the strip at 320 px worst-case digits. A teal inset ring in the relish badge colour, toggled from the same engine flag as the full HUD badge, will show the ripe state in peripheral view with zero layout change, alone or under the fright
+- Change: Web layer only: #mini-hud.relish inset 2px teal ring in index.html, ring toggled in updateHud from mc_relish_active beside the full HUD relish badge in web/maze-chase.js, Help text names the ring, deterministic ripe-relish drive plus worst-case ring assertions in browser-e2e.js, docs updated and regenerated. No Rust touched.
+- Next: Show the relish value or a countdown in the strip only in a form that fits 320 px worst-case digits with margin (measured: 5k fits by 0.1 px, +5k wraps the strip to 62.8 px), for example a bridge-exported countdown in a zero-layout form; after that, Best/Mode/Tune still sit only in the full HUD on short phones.
+- Critic: Accepted: web-layer-only change (teal inset ring CSS in maze-chase/index.html, updateHud toggling relish from mc_relish_active on the same tick as the full HUD badge in maze-chase/web/maze-chase.js, strengthened browser-e2e assertions, docs regenerated; no Rust touched). Independently verified local
+- Commit: 5a380e72c
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50889484198

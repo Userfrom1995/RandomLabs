@@ -270,11 +270,72 @@ Tradeoff accepted: the fright track is now half the groove row
 of full width; its drain is a continuous percentage fill and the
 strip tint stays the primary turn signal.
 
+## Done (2026-12-21 session): teal relish ring on the score strip
+
+Probe before (headless Chrome CDP, worst-case digits Score 123456,
+Wicks 3, Level 12 injected): the strip spans measure 99.2, 53.1 and
+59.1 px. Candidate relish forms measure +5000 at 46.0 px, R+5000 at
+55.4, +5k at 27.9 and 5k at 16.5. Trial-inserting a relish span at
+320x568 and 320x480 grew the strip from 42.4 to 62.8 px for +5000,
+R+5000 and even +5k (content needs 275.3 of the 264 px available;
+5k fits by 0.1 px, leaving no platform-font margin), while 390x844
+and 375x667 absorbed the same inserts at 42.4 px. So the ripe
+relish (9.5 s expiry, spawns at 70/170 crumbs) still had no signal
+in the strip on narrow phones: its badge sits in the full HUD
+below the fold. Fix, web layer only:
+
+- `index.html`: `#mini-hud.relish` paints an inset 2 px ring in the
+  relish badge teal (`var(--teal)`); the Help panel names it. An
+  inset shadow takes no layout space, so the ring can appear and
+  vanish without resizing the strip or the board.
+- `web/maze-chase.js`: `updateHud` toggles the ring from
+  `mc_relish_active` on the same 4 Hz tick as the full HUD relish
+  badge. No Rust change: the wasm stays byte-identical (212,732
+  bytes, sha256 e7f43405...c9cb).
+
+Route search first (Node on the shipped wasm, seed as in
+`browser-e2e.js`): the fright legs then a right/down/left/up cycle
+of 0.5 s legs ripens a relish on leg 28, 14.7 s after the legs,
+with 70 crumbs eaten (dots left 379), 2 wicks left and value 300.
+Shorter cycles (0.15 s, 0.25 s), UDLR and RLDU orders died to zero
+wicks before the spawn; a 1.0 s RDLU cycle also worked (leg 16).
+
+Measured after (headless Chrome CDP, `browser-e2e.js`): the
+deterministic drive at 390x844 samples the ripe state with the
+ring computed as teal inset 2 px, the full HUD badge reading
+RELISH +300 in agreement, strip 42.390625 px and canvas 385 px
+before and after, strip at y134.8..177.2 of 844. Worst-case digits
+at 320x568: the ring fits (scrollWidth within clientWidth) at the
+unchanged 42.390625 px strip height, and with the fright tint at
+the same time the strip background is the accent colour under the
+teal ring at the same height. Idle strips carry no ring class.
+Full check green (645 tests, verify 19/19, wasm byte-identical)
+and all five browser E2E suites green, plus the node suites
+(wasm-smoke, tester-regression, macos-case-audit, e2e tests 29/29).
+
+Ruled out by measurement: a third groove track carrying a relish
+countdown. At 320 px worst case the two existing tracks measure
+123.7 px each with the 12 px gap; a third track would shrink all
+three to about 80 px, and a draining fill needs the relish timer
+exported over the bridge (new export, wasm rebuild) for a signal
+the ring already gives at zero layout cost. Recolouring the
+pickups fill teal while ripe was also ruled out: it spends the
+progress colour and still vanishes under the fright tint, where
+the ring remains visible. Tradeoff accepted: the ring signals
+that a relish is ripe and urgent, not its value; the value stays
+in the full HUD badge, and the pickup score jump shows in the
+strip score itself.
+
 ## Next steps
 
-1. The relish value still lives only in the full HUD below the fold
-   on short stacked phones. Measured forms do not fit 320 px at
-   worst-case digits (see above): revisit only with a form that
-   fits beside Score/Wicks/Level with margin, or a strip label
-   redesign that frees over 22 px without shrinking text.
-2. Add levels with distinct layouts once the core loop feels right.
+1. The relish value and any countdown still live only in the full
+   HUD below the fold on short stacked phones. Measured text forms
+   do not fit 320 px at worst-case digits with margin (5k fits by
+   0.1 px; see above): revisit only with a form that fits beside
+   Score/Wicks/Level with margin, a bridge-exported countdown in
+   a zero-layout form, or a strip label redesign that frees over
+   22 px without shrinking text.
+2. Best, Mode and Tune also remain full-HUD only on short stacked
+   phones, but they are static during a run, so they rank below
+   the timed relish expiry.
+3. Add levels with distinct layouts once the core loop feels right.

@@ -44,7 +44,10 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   pickups fill (mirroring the full HUD completion bar, left track)
   beside the fright groove (right track, tinting with a full fill in
   the early turn window and draining in the tail) without resizing
-  strip or board (worst-case digits fitting at 320 px), the
+  strip or board (worst-case digits fitting at 320 px), plus the teal
+  relish ring lit by a deterministic ripe-relish drive (agreeing with
+  the full HUD relish badge, fitting worst-case digits beside the
+  fright tint, strip and board unchanged), the
   summed-output limiter at 100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind
