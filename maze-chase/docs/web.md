@@ -25,7 +25,7 @@ On GitHub Pages the game opens directly at the project URL:
 `maze-chase/index.html` is the playable page, and the site subpages carry
 installation, downloads, compatibility, releases, and documentation. The
 shipped artifact is
-`maze-chase/web/maze-chase.wasm` (about 208 KiB / 212,732 bytes, zero
+`maze-chase/web/maze-chase.wasm` (about 208 KiB / 213,020 bytes, zero
 imports, fully
 self-contained), built reproducibly (see below); `web/maze-chase.js` is
 the harness (plain script, no bundler, no external resources, works
@@ -145,7 +145,14 @@ relish badge colour), set on the same HUD tick from the same engine
 flag as the full HUD relish badge: a shadow takes no layout space, so
 the ring never resizes the strip or the board, it stays readable on
 the fright tint when both run at once, and the ripe value itself stays
-in the full HUD badge below the board. The strip is visual only
+in the full HUD badge below the board. While a relish is ripe and no
+turn is running, the right groove track drains in the relish teal by
+the fraction of the ripe window left, exported by the bridge
+(`mc_relish_window_left`, so the 9.5 s expiry constant stays in the
+engine tuning table): the track is always laid out, so the drain
+never resizes the strip or the board either, and while a turn runs
+the track keeps its fright duty (dark fill on the tint) with the ring
+still marking the relish. The strip is visual only
 (`aria-hidden`): the full HUD carries the same values for assistive
 technology. HUD text (score,
 best, wicks, level, mode, pickups with a completion bar, tune,
@@ -188,7 +195,10 @@ the HUD previews that state until you press Start.
   advances, worst-case digits fitting at 320 px, and the teal relish
   ring lit by a deterministic ripe-relish drive that agrees with the
   full HUD relish badge, fitting worst-case digits beside the fright
-  tint with strip and board sizes unchanged). A boot-gate E2E
+  tint with strip and board sizes unchanged, and the teal countdown
+  drain in the right groove mirroring the exported ripe-window
+  fraction and draining over further cycle legs with strip and board
+  sizes unchanged). A boot-gate E2E
   serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,
@@ -230,9 +240,9 @@ cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web
 cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm
 ```
 
-The committed `web/maze-chase.wasm` is that exact artifact: 212,732
+The committed `web/maze-chase.wasm` is that exact artifact: 213,020
 bytes, sha256
-`e7f43405ea22059efa474ef967ccb990643a7a180978dd562acfa4d855c7c9cb`,
+`2154ae21f322a61811e21205a6e63e2423326545e7cc6629dc090e75588bd9e3`,
 built with Rust 1.99.0 (rustc commit
 `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`, embedded in the artifact);
 a second clean build reproduces the same bytes, while a different

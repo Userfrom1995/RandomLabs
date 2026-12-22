@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- generated from docs/scoreboard.md; source-bytes: 40190; source-fnv: 1426c1dea23685a8; output-fnv: 2181d9bc975f294c -->
+<!-- generated from docs/scoreboard.md; source-bytes: 40190; source-fnv: 748cb95a046c1074; output-fnv: 47aa63f0b1005ac2 -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -244,7 +244,7 @@
 <p>Desktop loop and frame budget (<code>cargo test -p maze-chase-desktop</code>, 89 lib tests plus the integration suites, all green): an 8K window is bounded to at most 16,777,216 rendered pixels with its aspect ratio kept and is scaled on presentation; static screens schedule no frames but keep a bounded 16 ms gamepad poll that redraws only on input; Playing and <code>--probe</code> schedule continuous 16 ms frames; audio slider and mute commits settle their fades in the input path. The committed probe capture remains byte-identical; the E2E asserts it. The illustrative gameplay capture was recorded from the same window pipeline before this loop change and is not claimed to be byte-identical.</p>
 <h2 id="2026-10-24-browser-artifact-and-full-suite-rerun-linux-x86-64">2026-10-24 (browser artifact and full-suite rerun, Linux x86_64)</h2>
 <p>Measured from the <code>maze-chase/</code> tree at head <code>85ff5a19</code> (workspace version 0.1.0); the committed wasm first appears at <code>32a8364c</code>. The Linux stage used <code>SOURCE_DATE_EPOCH=1792748413</code> on <code>runnervmtai0g</code> (Ubuntu 24.04.5 LTS, Linux 6.17.0-1022-azure, x86_64) under stable Rust 1.99.0 (<code>b940084d7eb6a299eb4bfeb8e34901bc051e7ac4</code>), rpmbuild 4.18.2, and dpkg-deb 1.22.6. This section records the post-unification browser artifact and the rerun on this tree; the 2026-10-22 sections keep their own 594-test table and package digests (the latter at <code>829885d01</code>). macOS and Windows packaging was not run on this container and is not claimed here.</p>
-<p>Browser artifact (committed <code>web/maze-chase.wasm</code>, rebuilt with <code>cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web</code> on the recorded toolchain): 212,732 bytes, sha256 <code>e7f43405ea22059efa474ef967ccb990643a7a180978dd562acfa4d855c7c9cb</code>. <code>packaging/release/check-wasm.sh</code> reproduces the committed bytes from a clean scratch rebuild and fails closed on a mismatch.</p>
+<p>Browser artifact (committed <code>web/maze-chase.wasm</code>, rebuilt with <code>cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web</code> on the recorded toolchain): 213,020 bytes, sha256 <code>2154ae21f322a61811e21205a6e63e2423326545e7cc6629dc090e75588bd9e3</code>. <code>packaging/release/check-wasm.sh</code> reproduces the committed bytes from a clean scratch rebuild and fails closed on a mismatch.</p>
 <ul>
 <li><code>node web/e2e/wasm-smoke.js</code>: <code>NODE SMOKE: ALL GREEN</code>.</li>
 <li><code>node web/e2e/tester-regression.js</code>: <code>TESTER REGRESSION: ALL GREEN</code>.</li>

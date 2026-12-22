@@ -54,6 +54,12 @@
  *   engine flag) marks a ripe relish there; a shadow takes no
  *   layout space, so the ring never resizes the strip or board,
  *   with or without a fright tint on the strip at the same time.
+ *   While no turn runs, the strip's right groove track also drains
+ *   teal by mc_relish_window_left (the engine-exported fraction of
+ *   the ripe window left, so the expiry constant stays in Rust);
+ *   the track is always laid out, so the drain cannot resize the
+ *   strip either, and during a turn the track keeps its fright
+ *   duty while the ring still marks the relish.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -554,22 +560,36 @@
       // change resizes the strip or the board.
       var miniHudEl = $('mini-hud');
       if (miniHudEl) miniHudEl.classList.toggle('fright', !!fr);
-      var miniFill = $('mini-fright-fill');
-      if (miniFill) {
-        miniFill.style.width = fr
-          ? (segs > 0 ? (segs * 100 / FRIGHT_SEGMENTS) : 100) + '%'
-          : '0%';
-      }
       var rel = $('hud-relish');
+      var ra = 0;
+      var relFrac = 0;
       if (rel) {
-        var ra = exp.mc_relish_active() >>> 0;
+        ra = exp.mc_relish_active() >>> 0;
         rel.hidden = !ra;
-        if (ra) txt('hud-relish', 'RELISH +' + (exp.mc_relish_value() >>> 0));
+        if (ra) {
+          txt('hud-relish', 'RELISH +' + (exp.mc_relish_value() >>> 0));
+          relFrac = exp.mc_relish_window_left();
+          if (!(relFrac > 0)) relFrac = 0;
+          if (relFrac > 1) relFrac = 1;
+        }
         // Ripe-relish ring for the strip above: same engine flag and
         // tick as the badge above. The inset teal shadow takes no
         // layout space, so it cannot resize the strip or the board,
         // and it composes with the fright tint set above.
         if (miniHudEl) miniHudEl.classList.toggle('relish', !!ra);
+      }
+      // Right groove duty, settled in one place after both flags are
+      // known: a running turn owns the track (full early, draining in
+      // the tail, dark on the tint); with no turn running and a relish
+      // ripe, the track drains teal by the exported fraction of the
+      // ripe window left. The track is always laid out, so neither
+      // state (nor the switch between them) resizes the strip.
+      if (miniHudEl) miniHudEl.classList.toggle('relish-count', !!ra && !fr && relFrac > 0);
+      var miniFill = $('mini-fright-fill');
+      if (miniFill) {
+        miniFill.style.width = fr
+          ? (segs > 0 ? (segs * 100 / FRIGHT_SEGMENTS) : 100) + '%'
+          : (relFrac > 0 ? (relFrac * 100) + '%' : '0%');
       }
       var showFps = (exp.mc_show_fps() >>> 0) !== 0;
       txt('hud-fps', String(fpsShown));

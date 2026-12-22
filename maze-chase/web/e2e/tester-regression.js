@@ -14,7 +14,11 @@
 //      inside 1..30 during the final 1.5 s of a real fright window (the
 //      harness calls it from updateHud; a missing export silently kills
 //      the badge and meter inside the swallowing try/catch).
-//   5. Hostile probes never trap: zero/huge frames are null, unknown
+//   5. Relish countdown wire contract: mc_relish_window_left is exported
+//      and drains from near-full while a relish waits (the harness calls
+//      it from updateHud to drain the phone strip groove; a missing
+//      export silently freezes the strip inside the swallowing try/catch).
+//   6. Hostile probes never trap: zero/huge frames are null, unknown
 //      press/goto/key codes are ignored, fresh instances stay deterministic.
 //
 // Usage: node web/e2e/tester-regression.js [path-to-wasm]
@@ -124,7 +128,50 @@ if (!fs.existsSync(wasmPath)) {
   const segs = fr.mc_fright_segments() >>> 0;
   assert(segs >= 1 && segs <= 30, 'countdown drains inside 1..30, got ' + segs);
 
-  // 5. Hostile boundary probes.
+  // 5. Relish countdown wire contract: the harness drains the phone
+  // strip groove by mc_relish_window_left() from updateHud, so a missing
+  // export would silently freeze the strip. Drive the deterministic
+  // cycle route to a ripe relish on a fresh instance, then the same
+  // cycle on: the fraction starts near-full and drains by roughly half
+  // a window in 5.5 s while the relish still waits (route measured on
+  // the shipped wasm: spawn on cycle leg 27 at 62.5 Hz stepping, still
+  // ripe 9.75 s later on this continuation).
+  const relishInst = await WebAssembly.instantiate(mod, {});
+  const re = relishInst.exports;
+  let rt = 1000;
+  const radv = (s) => { for (let i = 0; i < Math.round(s * 62.5); i++) { rt += 16; re.mc_step(rt); } };
+  re.mc_reset(12345, 0, 1, 0);
+  assert(typeof re.mc_relish_window_left === 'function',
+    'mc_relish_window_left exported (strip countdown), got ' + typeof re.mc_relish_window_left);
+  assert(harness.includes('exp.mc_relish_window_left()'),
+    'harness updateHud calls the relish countdown export');
+  assert((re.mc_relish_active() >>> 0) === 0 && re.mc_relish_window_left() === 0,
+    'countdown reads 0 while no relish waits');
+  radv(0.2); re.mc_press(4); radv(0.3);
+  for (const [d, s] of [['right', 0.2], ['down', 1.2], ['left', 2.0], ['up', 0.60], ['right', 0.2]]) {
+    re.mc_key(ids[d], 1); radv(s); re.mc_key(ids[d], 0); radv(0.05);
+  }
+  const rcycle = ['right', 'down', 'left', 'up'];
+  let spawned = false;
+  for (let leg = 0; leg < 60 && !spawned; leg++) {
+    const d = rcycle[leg % 4];
+    re.mc_key(ids[d], 1); radv(0.5); re.mc_key(ids[d], 0); radv(0.05);
+    spawned = (re.mc_relish_active() >>> 0) === 1;
+  }
+  assert(spawned, 'cycle route ripens a relish');
+  const fracEarly = re.mc_relish_window_left();
+  assert(fracEarly > 0.8 && fracEarly <= 1, 'fresh window reads near-full: ' + fracEarly);
+  for (let leg = 0; leg < 10; leg++) {
+    const d = rcycle[leg % 4];
+    re.mc_key(ids[d], 1); radv(0.5); re.mc_key(ids[d], 0); radv(0.05);
+  }
+  assert((re.mc_relish_active() >>> 0) === 1 && (re.mc_screen() >>> 0) === 4,
+    'relish still waits 5.5 s of cycle legs later');
+  const fracLate = re.mc_relish_window_left();
+  assert(fracLate > 0.05 && fracLate < fracEarly - 0.35,
+    `window drains by about half in 5.5 s (early ${fracEarly}, late ${fracLate})`);
+
+  // 6. Hostile boundary probes.
   assert(e.mc_frame(0, 0) === 0, 'zero-size frame is null');
   assert(e.mc_frame(100000, 100000) === 0, 'huge frame rejected without trap');
   assert(e.mc_press(999) === 0 && e.mc_goto(99) === 0 && e.mc_key(-1, 1) === 0,

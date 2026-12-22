@@ -245,6 +245,18 @@ impl WebSession {
         self.last_chain
     }
 
+    /// Fraction of the ripe-relish window left, in (0, 1] while a relish
+    /// waits on its tile and 0 while none does. The harness drains a
+    /// groove fill by this fraction, so the engine expiry constant stays
+    /// on this side of the wire (layers never re-derive gameplay timing).
+    pub fn relish_window_left(&self) -> f32 {
+        let relish = &self.game.relish;
+        if !relish.active || !relish.timer.is_finite() {
+            return 0.0;
+        }
+        (relish.timer / tuning::RELISH_EXPIRE_S).clamp(0.0, 1.0)
+    }
+
     /// Settings plus keymap (harness sliders and rebind display).
     pub fn settings(&self) -> &Settings {
         &self.settings
@@ -989,5 +1001,77 @@ mod tests {
         let high = audio_map::sfx_for_code(audio_map::CUE_WARDEN_EATEN, s.last_chain())
             .expect("second warden sfx");
         assert_eq!(hz(high), 3200.0, "the second cue restores its chain-3 arm");
+    }
+
+    #[test]
+    fn relish_window_left_drains_from_spawn_to_expiry_side() {
+        // The harness drains a phone-strip groove by this fraction, so pin
+        // the wire contract end to end on the deterministic route the
+        // node/browser harnesses drive: 0 while nothing waits, near-full
+        // the tick a relish ripens, and about half a window lower 5.5 s
+        // of legs later (the same cycle keeps the relish waiting and the
+        // run alive that long; measured on the shipped wasm).
+        let mut s = session();
+        assert_eq!(s.relish_window_left(), 0.0, "no relish waiting at boot");
+        let mut t: u32 = 1000;
+        let mut adv = |s: &mut WebSession, secs: f32| {
+            for _ in 0..(secs * 62.5).round() as u32 {
+                t += 16;
+                s.step(t);
+            }
+        };
+        s.reset(12345, 1, 0);
+        adv(&mut s, 0.2);
+        s.press(BTN_START);
+        adv(&mut s, 0.3);
+        for (key, secs) in [
+            (input::KEY_RIGHT, 0.2),
+            (input::KEY_DOWN, 1.2),
+            (input::KEY_LEFT, 2.0),
+            (input::KEY_UP, 0.60),
+            (input::KEY_RIGHT, 0.2),
+        ] {
+            s.key(key, 1);
+            adv(&mut s, secs);
+            s.key(key, 0);
+            adv(&mut s, 0.05);
+        }
+        assert_eq!(s.relish_window_left(), 0.0, "no relish before the route");
+        let cycle = [
+            input::KEY_RIGHT,
+            input::KEY_DOWN,
+            input::KEY_LEFT,
+            input::KEY_UP,
+        ];
+        let mut leg = 0;
+        while !s.game().relish.active && leg < 60 {
+            let key = cycle[leg % 4];
+            s.key(key, 1);
+            adv(&mut s, 0.5);
+            s.key(key, 0);
+            adv(&mut s, 0.05);
+            leg += 1;
+        }
+        assert!(s.game().relish.active, "route ripens a relish");
+        assert_eq!(s.screen(), Screen::Playing);
+        let early = s.relish_window_left();
+        assert!(
+            early > 0.8 && early <= 1.0,
+            "fresh window reads near-full, got {early}"
+        );
+        for extra in 0..10 {
+            let key = cycle[(leg + extra) % 4];
+            s.key(key, 1);
+            adv(&mut s, 0.5);
+            s.key(key, 0);
+            adv(&mut s, 0.05);
+        }
+        assert!(s.game().relish.active, "relish still waiting 5.5 s on");
+        assert_eq!(s.screen(), Screen::Playing);
+        let late = s.relish_window_left();
+        assert!(
+            late > 0.1 && late < early - 0.35,
+            "window drains by about half in 5.5 s (early {early}, late {late})"
+        );
     }
 }

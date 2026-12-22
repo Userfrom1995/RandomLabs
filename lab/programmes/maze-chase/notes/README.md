@@ -326,16 +326,110 @@ that a relish is ripe and urgent, not its value; the value stays
 in the full HUD badge, and the pickup score jump shows in the
 strip score itself.
 
+## Done (2026-12-22 session): ripe-relish countdown drains in the strip groove
+
+Probe before (headless Chrome CDP and a Node wasm exports audit,
+same methods as prior sessions): strip 42.4 px at every stacked
+size (390x844 canvas 348x385; 320x568 strip 236.2 px wide, canvas
+222x246; groove tracks 156 px at 390x844, 100.1 px at 320x568,
+123.7 px at worst-case digits). Worst-case spans measure Score
+123456 99.2 px, Wicks 3 53.1, Level 12 59.1 (211.4 plus 24 px of
+gaps against a 264 px content maximum, about 29 px of slack;
+"+5000" measures 46.0 px, so value text still does not fit with
+margin). Exports audit on the shipped wasm: the only
+relish/clock/time-shaped exports are `mc_relish_active` and
+`mc_relish_value`, so the 9.5 s expiry had no visible signal
+anywhere in the browser (the board icon bobs but never fades, and
+the full HUD badge shows the value only). Fix:
+
+- Rust `mc_relish_window_left` (new bridge export, session method
+  `relish_window_left`): timer/`RELISH_EXPIRE_S` clamped to 0..1,
+  0 while none waits or the timer is not finite, so the expiry
+  constant stays in the engine tuning table. The wasm rebuilt
+  with Rust 1.99.0: 213,020 bytes, sha256
+  2154ae21f322a61811e21205a6e63e2423326545e7cc6629dc090e75588bd9e3
+  (docs updated in web/release/scoreboard/feature-matrix and
+  releases.html, HTML regenerated).
+- JS `updateHud` settles the right groove track's duty in one
+  place after both flags are known: a running turn owns it (full
+  early, draining in the tail, dark on the tint); with no turn
+  running and a relish ripe, it drains teal by the exported
+  fraction (`relish-count` class). CSS puts the teal rule before
+  the fright fill rules at equal specificity, so fright wins the
+  tie while a turn runs and the ring still marks the relish.
+  The Help panel names the drain. Not added to the boot `need`
+  list, following the `mc_relish_active` precedent; the Node
+  tester-regression suite pins the export instead.
+
+Route search first (Node on the pre-change wasm, 62.5 Hz stepping
+as in tester-regression): the fright legs then a right/down/left/up
+cycle of 0.5 s legs ripens a relish on leg 27 (dots left 379,
+value 300, 2 wicks left), and restarting that cycle at right then
+keeps it ripe 9.75 s from leg-end detection (other continuations
+measured 6.75 to 9.5 s; one died at 7.75 s). The in-page route is
+not identical because between-leg HUD polls advance a few frames
+on the last heading (one fixed ten-leg browser continuation died
+mid-window; the probe route survived the full window), so the
+browser test samples leg by leg and stops at the first drained
+sample instead of fixing a leg count.
+
+Measured after (headless Chrome CDP, `browser-e2e.js`, 390x844):
+ripe sample frac 0.973, fill 98.9 percent, fill background teal
+rgb(79, 209, 197), count class on, no fright tint, strip
+42.390625 px and canvas 385 px as at baseline; drained sample a
+few cycle legs later frac 0.663, fill 68.6 percent, still teal,
+strip and canvas unchanged. Worst-case digits at 320x568: the
+teal fill paints at unchanged strip height, and with the fright
+tint also on, the fill reads rgb(17, 17, 17) (fright wins the
+tie); idle samples carry no `relish-count` class. Rust session
+route test: fresh fraction above 0.8, still ripe after ten more
+legs with a drop above 0.35 (web crate 56 tests). Node
+tester-regression on the new wasm: early 0.9965, late 0.4237
+after ten legs (5.5 s), export and harness call pinned. Full
+check green (647 tests, verify 19/19, wasm byte-identical at
+213,020 bytes) and all five browser E2E suites green, plus the
+node suites (wasm-smoke, tester-regression, macos-case-audit 576
+targets, e2e tests 29/29).
+
+Ruled out by measurement or precedent: a third groove track
+(prior ruling stands: three tracks at 320 px worst case shrink
+to about 80 px each, and the borrowed track drains at full
+width); ring-thickness urgency stages (binary only, less readable
+than a continuous drain); a JS-side expiry estimate from the
+first tick that sees the ring (drifts whenever the engine clock
+freezes on pause or death beats; the exported fraction is exact
+and keeps one source for the window length). Tradeoff accepted:
+while a turn runs, the right track returns to fright duty, so in
+that overlap only the ring and tint mark the relish (measured
+routes reach the spawn long after the sunseed legs' turn ends).
+
+Also probed this session (no change made): the browser HUD has
+no mode-clock element or export at any width (HUD ids are Score,
+Best, Wicks, Level, Mode, Pickups, diagnostics FPS, Tune), yet
+Sprint is reachable in the browser through the Harsh difficulty
+preset (probe: `mc_set_difficulty(2)` plus preset reset reads
+mode Sprint) and banks 10 points per spare second against a
+300 s par, and the desktop GUI HUD likewise has no clock row;
+only the terminal side panel shows the elapsed CLOCK for
+Time Attack/Sprint.
+
 ## Next steps
 
-1. The relish value and any countdown still live only in the full
-   HUD below the fold on short stacked phones. Measured text forms
-   do not fit 320 px at worst-case digits with margin (5k fits by
-   0.1 px; see above): revisit only with a form that fits beside
-   Score/Wicks/Level with margin, a bridge-exported countdown in
-   a zero-layout form, or a strip label redesign that frees over
-   22 px without shrinking text.
-2. Best, Mode and Tune also remain full-HUD only on short stacked
+1. The relish value still lives only in the full HUD below the
+   fold on short stacked phones (the countdown now drains in the
+   strip). Measured text forms still do not fit 320 px at
+   worst-case digits with margin (about 29 px of slack against
+   46.0 px for "+5000" plus its gap; see above): revisit only
+   with a form that fits beside Score/Wicks/Level with margin, a
+   zero-layout encoding of the tier, or a strip spacing/label
+   redesign that frees over 22 px without shrinking text.
+2. No mode clock exists in the browser (or desktop GUI) HUD:
+   Sprint (reachable via Harsh) hides its par clock entirely,
+   and Time Attack hides its 120 s limit. Candidate: a
+   bridge-exported elapsed clock (tenths, like the terminal
+   CLOCK row) in the full HUD, with a zero-layout strip form on
+   phones while a timed mode runs.
+3. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
-   the timed relish expiry.
-3. Add levels with distinct layouts once the core loop feels right.
+   the timed signals above.
+4. Add levels with distinct layouts once the core loop feels right.

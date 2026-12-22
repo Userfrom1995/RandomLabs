@@ -237,6 +237,14 @@ pub extern "C" fn mc_relish_value() -> u32 {
     }
 }
 
+/// Fraction of the ripe-relish window left (0..1, 0 when none waiting).
+/// The harness drains the score-strip groove by this fraction; the
+/// expiry constant stays in the engine tuning table.
+#[no_mangle]
+pub extern "C" fn mc_relish_window_left() -> f32 {
+    session().relish_window_left()
+}
+
 /// Render frame counter, low word (drives harness fps math).
 #[no_mangle]
 pub extern "C" fn mc_frame_no() -> u32 {
@@ -749,6 +757,15 @@ mod tests {
         assert_eq!(mc_theme_name(tiny.as_mut_ptr(), 4), 4);
         assert_eq!(&tiny, b"Dusk");
         assert_eq!(mc_theme_name(std::ptr::null_mut(), 8), 0);
+    }
+
+    #[test]
+    fn relish_window_reads_zero_while_idle() {
+        // The drain fraction is 0 whenever no relish waits (the session
+        // route test pins the draining side of the contract).
+        mc_reset(1, 2, 1, 0);
+        assert_eq!(mc_relish_active(), 0);
+        assert_eq!(mc_relish_window_left(), 0.0);
     }
 
     #[test]

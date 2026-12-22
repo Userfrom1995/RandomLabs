@@ -78,3 +78,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: web-layer-only change (teal inset ring CSS in maze-chase/index.html, updateHud toggling relish from mc_relish_active on the same tick as the full HUD badge in maze-chase/web/maze-chase.js, strengthened browser-e2e assertions, docs regenerated; no Rust touched). Independently verified local
 - Commit: 5a380e72c
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50889484198
+
+## e0008 · 2026-12-22 18:20 UTC · accepted
+
+**Drain ripe-relish countdown in phone strip groove**
+
+- Hypothesis: On short stacked phones a ripe relish (9.5 s window) had only a presence ring in the strip above the board, because its badge sits in the full HUD below the fold and no timer is exported. Draining the always-laid-out right groove track in teal by a bridge-exported remaining fraction will show expiry urgency with zero layout change, and the fright tint keeps priority on that track while a turn runs
+- Change: Rust bridge export mc_relish_window_left (session fraction of the ripe window, clamped, 0 when idle) with session route and bridge tests; web/maze-chase.js updateHud settles the right groove duty in one place (fright duty while a turn runs, teal countdown drain when ripe with no turn); index.html relish-count CSS placed before the fright fill rules so fright wins the equal-specificity tie, plus He
+- Next: Show the relish value in the strip in a zero-layout form or via a spacing redesign that frees over 22 px at 320 px worst-case digits (measured slack about 29 px against 46.0 px for +5000 plus gap), and consider a bridge-exported mode clock for Sprint/Time Attack, which neither the browser nor desktop HUD shows today.
+- Critic: Accepted: mc_relish_window_left is a small clamped, finite-guarded read of the engine relish timer (RELISH_EXPIRE_S stays in tuning), and updateHud settles the right groove track in one place with fright priority and JS-side clamping, backed by CSS order in index.html. Independently verified locally
+- Commit: 219d71baa
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51129780331

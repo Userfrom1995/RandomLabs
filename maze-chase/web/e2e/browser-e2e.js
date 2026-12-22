@@ -255,8 +255,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   const canvasBox = await evalJs(ws, `(() => { const c = document.getElementById('game-canvas'); const r = c.getBoundingClientRect(); return [r.width, r.height, c.width, c.height]; })()`);
   console.log('canvas css x backing:', JSON.stringify(canvasBox));
   assert(canvasBox[0] >= 280 && canvasBox[1] >= 100, 'canvas has real CSS size');
-  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && !document.getElementById('mini-hud').classList.contains('relish') && document.getElementById('mini-fright-fill').style.width === '0%'`);
-  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty with no relish ring');
+  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && !document.getElementById('mini-hud').classList.contains('relish') && !document.getElementById('mini-hud').classList.contains('relish-count') && document.getElementById('mini-fright-fill').style.width === '0%'`);
+  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty with no relish ring or countdown drain');
 
   // First-view craft: the title card and its primary CTA are fully inside
   // the 1440x900 viewport, centered, and hit-testable at their real
@@ -854,7 +854,12 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     // harness on the shipped wasm reaches the spawn on leg 28 with one
     // wick spent; here each leg is frame-counted like the fright route
     // and every leg polls the exports plus the strip for the ring the
-    // 4 Hz HUD tick publishes beside the full HUD relish badge.
+    // 4 Hz HUD tick publishes beside the full HUD relish badge. The
+    // same samples pin the countdown drain: with no turn running the
+    // strip's right groove fills teal by the exported ripe-window
+    // fraction, and continuing the cycle (the continuation the node
+    // route search measured still ripe 9.75 s on) drains it without
+    // moving the strip or the board.
     const relishBase = await evalJs(ws, `(() => {
       const c = document.getElementById('game-canvas').getBoundingClientRect();
       const m = document.getElementById('mini-hud').getBoundingClientRect();
@@ -868,10 +873,16 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       return {
         active: e.mc_relish_active() >>> 0,
         value: e.mc_relish_value() >>> 0,
+        frac: e.mc_relish_window_left(),
+        fright: e.mc_fright_active() >>> 0,
         lives: e.mc_lives() >>> 0,
         screen: e.mc_screen() >>> 0,
         miniRelish: mini.classList.contains('relish') ? 1 : 0,
         ring: getComputedStyle(mini).boxShadow,
+        miniCount: mini.classList.contains('relish-count') ? 1 : 0,
+        miniTint: mini.classList.contains('fright') ? 1 : 0,
+        miniFill: parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
+        fillBg: getComputedStyle(document.getElementById('mini-fright-fill')).backgroundColor,
         hudHidden: document.getElementById('hud-relish').hidden,
         hudText: document.getElementById('hud-relish').textContent,
         miniH: mr.height, miniTop: mr.top, miniBottom: mr.bottom, innerH: innerHeight,
@@ -911,6 +922,50 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       `relish ripening does not resize the strip or the board (strip ${relishBase[1]} -> ${ripe.miniH}, canvas ${relishBase[0]} -> ${ripe.canvasH})`);
     assert(ripe.miniTop >= 0 && ripe.miniBottom <= ripe.innerH,
       `score strip stays inside the phone viewport while a relish is ripe (${ripe.miniTop}..${ripe.miniBottom} of ${ripe.innerH})`);
+    // Countdown drain: the sunseed legs' turn is long over by the spawn,
+    // so the right groove is on relish duty here (teal fill, strip not
+    // tinted), mirroring the exported remaining fraction on the same
+    // 4 Hz tick (tolerance covers one tick of sim drift, about 2.5pp).
+    assert(ripe.frac > 0.7 && ripe.frac <= 1,
+      `relish window reads near-full at the ripe sample (frac ${ripe.frac})`);
+    assert(ripe.miniCount === 1 && ripe.miniTint === 0 && ripe.fright === 0,
+      `strip groove is on relish-countdown duty with no turn running (count ${ripe.miniCount}, tint ${ripe.miniTint}, fright ${ripe.fright})`);
+    assert(/79, 209, 197/.test(ripe.fillBg),
+      `countdown fill paints in the relish teal (bg ${ripe.fillBg})`);
+    assert(ripe.miniFill > 50 && Math.abs(ripe.miniFill - ripe.frac * 100) < 6,
+      `countdown fill mirrors the exported window fraction (fill ${ripe.miniFill}%, frac ${ripe.frac})`);
+    // Continue the same 0.5 s cycle leg by leg, stopping as soon as a
+    // sample shows the window drained by a quarter with the fill
+    // mirroring it: the route is frame-counted, but the between-leg
+    // polls advance a few frames on the last heading, so a fixed
+    // ten-leg continuation is host-speed dependent (the node search
+    // measured this continuation still ripe 9.75 s on; in-page samples
+    // each leg, so the drain sample lands within about five legs).
+    let drained = null;
+    for (let leg = 0; leg < 12 && !drained; leg++) {
+      await fkey(fid[relishCycle[leg % 4]], framesFor(0.5));
+      const pollStart = await frameNo();
+      for (;;) {
+        const s = await evalJs(ws, sampleRelish);
+        if (s.active === 1 && s.miniCount === 1 && s.frac <= ripe.frac - 0.25 &&
+            Math.abs(s.miniFill - s.frac * 100) < 6) { drained = s; break; }
+        if (s.active !== 1 || s.screen !== 4) { drained = s; break; }
+        if ((await frameNo()) - pollStart >= 40) break;
+        await sleep(25);
+      }
+    }
+    console.log('relish drained:', JSON.stringify(drained));
+    assert(drained !== null && drained.active === 1 && drained.screen === 4,
+      'relish still waits while the window drains, got: ' + JSON.stringify(drained));
+    assert(drained.frac < ripe.frac - 0.2,
+      `window fraction drains by over 0.2 within a few cycle legs (frac ${ripe.frac} -> ${drained.frac})`);
+    assert(drained.miniCount === 1 && drained.miniTint === 0 && /79, 209, 197/.test(drained.fillBg),
+      `countdown drain stays teal on relish duty (count ${drained.miniCount}, tint ${drained.miniTint}, bg ${drained.fillBg})`);
+    assert(drained.miniFill > 0 && drained.miniFill < ripe.miniFill - 15 &&
+      Math.abs(drained.miniFill - drained.frac * 100) < 6,
+      `countdown fill drains with the window (fill ${ripe.miniFill}% -> ${drained.miniFill}%, frac ${drained.frac})`);
+    assert(Math.abs(drained.canvasH - relishBase[0]) < 1 && Math.abs(drained.miniH - relishBase[1]) < 1,
+      `countdown draining does not resize the strip or the board (strip ${relishBase[1]} -> ${drained.miniH}, canvas ${relishBase[0]} -> ${drained.canvasH})`);
     await evalJs(ws, `window.__mcRestoreNow && window.__mcRestoreNow()`);
   }
 
@@ -1227,30 +1282,45 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   // without moving the strip height or clipping the score line. The
   // engine-driven class toggle itself is proven by the ripe-relish
   // drive above; this pins the CSS at 320 px worst-case digits in one
-  // synchronous turn, before the 4 Hz HUD tick can overwrite it.
+  // synchronous turn, before the 4 Hz HUD tick can overwrite it. The
+  // countdown drain is pinned beside it: relish-count paints the right
+  // groove fill teal at the same height, and with the fright tint also
+  // on, the fright fill colour wins the tie (dark on accent) because
+  // its rule is later at equal specificity.
   const worstRing = await evalJs(ws, `(() => {
     document.getElementById('mini-score').textContent = '123456';
     document.getElementById('mini-wicks').textContent = '3';
     document.getElementById('mini-level').textContent = '12';
     const mEl = document.getElementById('mini-hud');
+    const fillEl = document.getElementById('mini-fright-fill');
     const before = mEl.getBoundingClientRect().height;
     mEl.classList.add('relish');
     const m = mEl.getBoundingClientRect();
     const ring = getComputedStyle(mEl).boxShadow;
     const fits = mEl.scrollWidth <= mEl.clientWidth + 1 ? 1 : 0;
+    mEl.classList.add('relish-count');
+    const countBg = getComputedStyle(fillEl).backgroundColor;
+    const countH = mEl.getBoundingClientRect().height;
     mEl.classList.add('fright');
     const both = [getComputedStyle(mEl).backgroundColor, getComputedStyle(mEl).boxShadow,
       mEl.getBoundingClientRect().height];
+    const bothFillBg = getComputedStyle(fillEl).backgroundColor;
     mEl.classList.remove('relish');
+    mEl.classList.remove('relish-count');
     mEl.classList.remove('fright');
     return [fits, Math.abs(m.height - before) < 1 ? 1 : 0, ring, both,
-      Math.abs(both[2] - before) < 1 ? 1 : 0];
+      Math.abs(both[2] - before) < 1 ? 1 : 0, countBg,
+      Math.abs(countH - before) < 1 ? 1 : 0, bothFillBg];
   })()`);
-  console.log(`worst-case relish ring 320x568: fits=${worstRing[0]} sameH=${worstRing[1]} ring=${worstRing[2]} both=${JSON.stringify(worstRing[3])}`);
+  console.log(`worst-case relish ring 320x568: fits=${worstRing[0]} sameH=${worstRing[1]} ring=${worstRing[2]} both=${JSON.stringify(worstRing[3])} countBg=${worstRing[5]} bothFillBg=${worstRing[7]}`);
   assert(worstRing[0] === 1 && worstRing[1] === 1 && /79, 209, 197/.test(worstRing[2]),
     `teal relish ring fits worst-case digits without resizing the strip (ring ${worstRing[2]})`);
   assert(/255, 197, 61/.test(worstRing[3][0]) && /79, 209, 197/.test(worstRing[3][1]) && worstRing[4] === 1,
     `relish ring shows beside the fright tint without resizing (bg ${worstRing[3][0]}, ring ${worstRing[3][1]})`);
+  assert(/79, 209, 197/.test(worstRing[5]) && worstRing[6] === 1,
+    `countdown drain paints the right groove teal at worst-case digits without resizing (bg ${worstRing[5]})`);
+  assert(/17, 17, 17/.test(worstRing[7]),
+    `fright fill colour wins over the countdown teal while a turn runs (bg ${worstRing[7]})`);
   await sleep(800);
   const worstSettled = await evalJs(ws, `(() => {
     const c = document.getElementById('game-canvas').getBoundingClientRect();

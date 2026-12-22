@@ -47,7 +47,9 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   strip or board (worst-case digits fitting at 320 px), plus the teal
   relish ring lit by a deterministic ripe-relish drive (agreeing with
   the full HUD relish badge, fitting worst-case digits beside the
-  fright tint, strip and board unchanged), the
+  fright tint, strip and board unchanged, plus the teal countdown
+  drain in the right groove mirroring the exported ripe-window
+  fraction and draining over further cycle legs), the
   summed-output limiter at 100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind
