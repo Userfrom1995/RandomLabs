@@ -4677,10 +4677,22 @@ int main(int argc, char* argv[]) {
                         // vs the codes above. Each trial is kept only if the
                         // total stream (incl. the 1 signalling byte) is
                         // smaller: never-expand.
+                        // Integer coarse-EMA mix trials (codes 146/162): a
+                        // second EMA keyed by (symtype, orient, level) at
+                        // coarse rate 12-16/128 blended linearly (integer
+                        // arithmetic only) into the LearnedModel prediction.
+                        // Probed on all 24 winning colours (bench-subband
+                        // --coarse-wq/--coarse-num): code 146 alone beat the
+                        // production stream on 24/24 images (-44071 B incl.
+                        // the flag byte) and the pair oracle is -44785 B.
+                        // Each trial is kept only if the total stream
+                        // (incl. the 1 signalling byte) is smaller.
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                             LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
-                            LEARNED_CODE_S6_P96_B02};
+                            LEARNED_CODE_S6_P96_B02,
+                            LEARNED_CODE_R2_P64_C57_12,
+                            LEARNED_CODE_R2_P96_C51_16};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -6126,6 +6138,9 @@ int main(int argc, char* argv[]) {
             float pseudo_override = -1.0f; // --pseudo <K>: LearnedModel MLP-prior pseudocount
             int ema_shift_override = -1;   // --ema-shift <n>: LearnedModel EMA adaptation shift
             int ema_num_override = -1;     // --ema-num <n>: fractional EMA rate numerator over 128 (overrides shift)
+            int coarse_wq_override = -1;   // --coarse-wq <n>: coarse EMA mix weight numerator over 256
+            int coarse_num_override = -1;  // --coarse-num <n>: coarse EMA rate numerator over 128
+            int coarse_key_override = -1;  // --coarse-key <0|1|2>: coarse context variant
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6148,6 +6163,9 @@ int main(int argc, char* argv[]) {
                 else if (a == "--pseudo" && i + 1 < argc) pseudo_override = std::stof(argv[++i]);
                 else if (a == "--ema-shift" && i + 1 < argc) ema_shift_override = std::stoi(argv[++i]);
                 else if (a == "--ema-num" && i + 1 < argc) ema_num_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-wq" && i + 1 < argc) coarse_wq_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-num" && i + 1 < argc) coarse_num_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-key" && i + 1 < argc) coarse_key_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6171,6 +6189,9 @@ int main(int argc, char* argv[]) {
             if (pseudo_override >= 0.0f) learned_set_pseudo(pseudo_override);
             if (ema_shift_override >= 0) learned_set_ema_shift(ema_shift_override);
             if (ema_num_override >= 0) learned_set_ema_num(ema_num_override);
+            if (coarse_wq_override >= 0) learned_set_coarse_wq(coarse_wq_override);
+            if (coarse_num_override >= 0) learned_set_coarse_num(coarse_num_override);
+            if (coarse_key_override >= 0) learned_set_coarse_key(coarse_key_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

@@ -160,3 +160,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14779 (best before: 3.16195)
 - Attempt kept on branch `lab/attempts/prism/20261221-1037`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/50782035381
+
+## e0015 · 2026-12-22 10:57 UTC · accepted
+
+**Trial integer coarse-EMA mix codes at winning colour**
+
+- Hypothesis: Blending a fast integer EMA keyed by (symtype, orient, level) into the LearnedModel prediction will cut bpp because the 1.84M-entry fine context pool starves per plane while 72 coarse contexts converge within the first subband; integer-only mixing avoids e0014's float logit mixing and MLP clamp/cache change.
+- Change: LearnedModel gains a 72-entry coarse EMA blended linearly (integer wq/256) in predict/predict_with and updated in update(), off by default so legacy streams are byte-identical; codes 146 (wq57, coarse rate 12/128, pseudo 64) and 162 (wq51, coarse rate 16/128, pseudo 96) are trialled never-expand at the winning wavelet colour, with LearnedCodeGuard installing/restoring the coarse settings and bench
+- Next: Per-symtype coarse weights or coarse mix trialled at every mux colour; both untested and the weight/rate plateau is flat, so expect at most a few hundred bytes per image.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.1493 (best before: 3.16195)
+- Critic: Independently rebuilt HEAD (321653467) and parent (c475c7772) binaries in /tmp and reproduced the claims at --effort 3: kodim01 500931 B vs parent 502541 B (-1610), kodim03 -2208 B, kodim05 -864 B and kodim06 -2616 B (exactly the claimed smallest/largest gains), kodim20 -2417 B, plus kodim13 571017 
+- Commit: 321653467
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51031818875

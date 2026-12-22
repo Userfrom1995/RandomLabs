@@ -263,6 +263,41 @@ The best summaries are `research-complete-negative-ledger.md` and
   (ResidualRoundtripLearnedCode extended to the new codes + blend
   restore) + fuzz 300 PASS; deterministic re-encode (identical sha256
   on kodim07), CRC rejects corruption.
+- 2026-12-22 (integer coarse-EMA mix codes at winning colour): the fine
+  context pool (1.84M entries) sees only a handful of symbols per plane, so
+  its EMA stays near the MLP prior. Added a second, fast EMA keyed by
+  (symtype, orient, level) (72 contexts, coarse rate 12-16/128) blended
+  linearly into the LearnedModel prediction with integer weight wq/256
+  (predict and predict_with; update mirrors in update(f, bit), so every
+  existing encode/decode adapter pair stays symmetric). This differs from
+  the critic-rejected e0014 attempt (logit-space mixing via logf/expf plus
+  an MLP-prior clamp change that touched the memoisation cache key): the
+  shipped form is integer-only (portable, cheap per bit) and leaves the
+  MLP clamp and cache untouched. Probes (bench-subband gained
+  --coarse-wq/--coarse-num/--coarse-key; sample-8 at winning colours, then
+  full-24 at winning colours, +1 signalling byte): coarse key 0 beat key 1
+  (+parent_sig, 12711 vs 14498 B sample-8 oracle at wq51/cnum8) and key 2
+  (+neighbour-present, 6218 B at wq64/cnum16); weight/rate plateau is flat
+  (wq 51-64, cnum 10-16 within ~600 B on sample-8), cnum 24/32 and wq 90
+  fall off (10529/5298/8083 B), blend 0 vs 0.02 within ~200 B, rate 3 with
+  coarse worse (13780 B). Shipped: pseudo_idx 7/8 in the learned-code byte
+  (codes 146: rate2 pseudo64 blend0 wq57 cnum12; 162: rate2 pseudo96 blend0
+  wq51 cnum16; LearnedCodeGuard installs/restores coarse wq/num/key and
+  resets them to 0 for every other code, so pre-change streams decode
+  unchanged: verified all 24 baseline streams pixel-exact with the new
+  binary, and a coarse-off encode is sha256-identical to the baseline
+  binary). The effort>=3 mux trials both codes at the winning colour after
+  the existing codes, keeping each only if the total stream (incl. the
+  flag byte) is smaller (never-expand). Full-24 parent-vs-new parallel
+  encodes: -44785 B total (11189979 to 11145194, mean 3.16195 to 3.1493),
+  exactly the probed pair oracle (code 146 alone -44071 B, code 162 alone
+  -42424 B, both 24/24 wins; smallest gain kodim05 -864 B, largest kodim06
+  -2616 B), 0 regressions, every stream decodes pixel-exact (cmp).
+  Sequential kodim01 effort-3 encode 22.4 s vs 20.1 s baseline binary on
+  this runner (30 s limit), decode 1.3 s. check.sh 270/270
+  (ResidualRoundtripLearnedCode extended to the new codes + coarse
+  restore + interleave decode) + fuzz 300 PASS; deterministic re-encode
+  (identical sha256 on kodim07), CRC rejects corruption.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -287,7 +322,15 @@ The best summaries are `research-complete-negative-ledger.md` and
    (2026-12-20, -656 B full-24); pseudo 80/112 at rate 2 measured only
    -52/-36 B full-24 oracle (dominated, not shipped). Remaining: finer
    blend values per image (0.015-0.03 were flat on the sample), and
-   EMA-rate-by-subband signalling;
+   EMA-rate-by-subband signalling. Update 2026-12-22: the integer coarse
+   per-subband EMA mix (72 contexts, key (symtype, orient, level), weights
+   51-57/256 at coarse rates 12-16/128) shipped as learned codes 146/162
+   (-44785 B full-24). Coarse-key variants +parent_sig and
+   +neighbour-present measured worse on sample-8; coarse rates 24-32/128
+   and weight 90/256 fall off the plateau. Left in this family:
+   per-symtype coarse weights, coarse mix trialled at every mux colour
+   (untested; the EMA6 analogue measured 0), and finer per-image
+   weight/rate picks (the plateau is flat to a few hundred bytes);
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

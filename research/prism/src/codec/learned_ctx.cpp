@@ -84,6 +84,9 @@ float g_pseudo = LearnedModel::K_PSEUDO;
 // LearnedModel::EMA_SHIFT (5), so streams are byte-identical to before.
 int g_ema_shift = LearnedModel::EMA_SHIFT;
 int g_ema_num = 0; // 0 = derive rate numerator from g_ema_shift (legacy)
+int g_coarse_wq = 0;   // coarse-mix weight numerator over 256 (0 = off)
+int g_coarse_num = 0;  // 0 = follow the fine EMA rate
+int g_coarse_key = 0;  // coarse context variant (0/1/2)
 }
 
 float learned_blend() { return g_blend; }
@@ -94,6 +97,12 @@ int learned_ema_shift() { return g_ema_shift; }
 void learned_set_ema_shift(int v) { g_ema_shift = v; g_ema_num = 0; }
 int learned_ema_num() { return g_ema_num; }
 void learned_set_ema_num(int v) { g_ema_num = v; }
+int learned_coarse_wq() { return g_coarse_wq; }
+void learned_set_coarse_wq(int v) { g_coarse_wq = v; }
+int learned_coarse_num() { return g_coarse_num; }
+void learned_set_coarse_num(int v) { g_coarse_num = v; }
+int learned_coarse_key() { return g_coarse_key; }
+void learned_set_coarse_key(int v) { g_coarse_key = v; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9

@@ -241,10 +241,11 @@ TEST(X6Predictor, ResidualRoundtripLearnedEma) {
 }
 
 // LEARNED_EMA_FLAG codes >= 32: fractional EMA rate (num 3 = 3/128, pseudo
-// 64), shift-6 rate with pseudo 96, rate 3/128 with pseudo 44, and the two
-// blend-0.02 codes signal in the same header byte, round-trip pixel-exact,
-// and leak no LearnedModel setting (shift, rate numerator, pseudocount, or
-// blend) into the process globals.
+// 64), shift-6 rate with pseudo 96, rate 3/128 with pseudo 44, the two
+// blend-0.02 codes, and the two integer coarse-mix codes signal in the same
+// header byte, round-trip pixel-exact, and leak no LearnedModel setting
+// (shift, rate numerator, pseudocount, blend, or coarse mix) into the
+// process globals.
 TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     std::mt19937 rng(70707);
     Raster r = make_raster(64, 48, 3, 8, rng);
@@ -252,10 +253,15 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     const int legacy_num = learned_ema_num();
     const float legacy_pseudo = learned_pseudo();
     const float legacy_blend = learned_blend();
+    const int legacy_coarse_wq = learned_coarse_wq();
+    const int legacy_coarse_num = learned_coarse_num();
+    const int legacy_coarse_key = learned_coarse_key();
     size_t net = 0;
     const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                              LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
-                             LEARNED_CODE_S6_P96_B02};
+                             LEARNED_CODE_S6_P96_B02,
+                             LEARNED_CODE_R2_P64_C57_12,
+                             LEARNED_CODE_R2_P96_C51_16};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -264,6 +270,9 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num(), legacy_num);
         EXPECT_EQ(learned_pseudo(), legacy_pseudo);
         EXPECT_EQ(learned_blend(), legacy_blend);
+        EXPECT_EQ(learned_coarse_wq(), legacy_coarse_wq);
+        EXPECT_EQ(learned_coarse_num(), legacy_coarse_num);
+        EXPECT_EQ(learned_coarse_key(), legacy_coarse_key);
         WaveletFrame frame = wavelet_container_decode(bytes);
         EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
         EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
@@ -273,7 +282,22 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num(), legacy_num);
         EXPECT_EQ(learned_pseudo(), legacy_pseudo);
         EXPECT_EQ(learned_blend(), legacy_blend);
+        EXPECT_EQ(learned_coarse_wq(), legacy_coarse_wq);
+        EXPECT_EQ(learned_coarse_num(), legacy_coarse_num);
+        EXPECT_EQ(learned_coarse_key(), legacy_coarse_key);
     }
+    // Interleave: a coarse-mix stream must still decode pixel-exact after an
+    // unrelated code has run in between (the guard must not let coarse
+    // settings leak across encodes/decodes in one process).
+    auto coarse = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                ColorTransform::YCoCgR, 0, 6,
+                                                LEARNED_CODE_R2_P64_C57_12);
+    auto plain = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                               ColorTransform::YCoCgR, 0, 6,
+                                               LEARNED_CODE_S6_P64_B02);
+    EXPECT_EQ(frame_wavelet_decode(coarse), r);
+    EXPECT_EQ(frame_wavelet_decode(plain), r);
+    EXPECT_EQ(frame_wavelet_decode(coarse), r);
 }
 
 TEST(X6Predictor, ResidualRoundtripBd16) {

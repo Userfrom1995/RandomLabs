@@ -47,7 +47,8 @@ static inline uint8_t pred_scale_to_code(float s) {
 }
 
 // RAII LearnedModel learned-code override (LEARNED_EMA_FLAG): installs the
-// signalled (EMA rate, pseudocount, blend) for one encode/decode and restores
+// signalled (EMA rate, pseudocount, blend, integer coarse mix) for one
+// encode/decode and restores
 // the caller's settings on scope exit (including exceptions), so trial
 // encodes and single-frame decodes never leak state into other paths sharing
 // the process globals. code == 0 means legacy (leave the caller's settings
@@ -62,12 +63,23 @@ struct LearnedCodeGuard {
     int prev_num_;
     float prev_pseudo_;
     float prev_blend_;
+    int prev_coarse_wq_;
+    int prev_coarse_num_;
+    int prev_coarse_key_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
           prev_pseudo_(learned_pseudo()), prev_blend_(learned_blend()),
+          prev_coarse_wq_(learned_coarse_wq()),
+          prev_coarse_num_(learned_coarse_num()),
+          prev_coarse_key_(learned_coarse_key()),
           active_(code != 0) {
         if (!active_) return;
+        // Coarse-mix defaults for every code (explicit reset so a trial
+        // never inherits coarse settings leaked by the caller).
+        learned_set_coarse_wq(0);
+        learned_set_coarse_num(0);
+        learned_set_coarse_key(0);
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
@@ -85,6 +97,16 @@ struct LearnedCodeGuard {
                 case 2: learned_set_pseudo(44.0f); learned_set_blend(0.0f); break;
                 case 3: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.02f); break;
                 case 4: learned_set_pseudo(96.0f); learned_set_blend(0.02f); break;
+                case 7: // integer coarse mix wq 57/256 at coarse rate 12/128
+                    learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f);
+                    learned_set_coarse_wq(57); learned_set_coarse_num(12);
+                    learned_set_coarse_key(0);
+                    break;
+                case 8: // integer coarse mix wq 51/256 at coarse rate 16/128
+                    learned_set_pseudo(96.0f); learned_set_blend(0.0f);
+                    learned_set_coarse_wq(51); learned_set_coarse_num(16);
+                    learned_set_coarse_key(0);
+                    break;
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;
             }
         }
@@ -95,6 +117,9 @@ struct LearnedCodeGuard {
         learned_set_ema_num(prev_num_);
         learned_set_pseudo(prev_pseudo_);
         learned_set_blend(prev_blend_);
+        learned_set_coarse_wq(prev_coarse_wq_);
+        learned_set_coarse_num(prev_coarse_num_);
+        learned_set_coarse_key(prev_coarse_key_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;
