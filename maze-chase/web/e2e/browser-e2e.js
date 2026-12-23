@@ -255,8 +255,8 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
   const canvasBox = await evalJs(ws, `(() => { const c = document.getElementById('game-canvas'); const r = c.getBoundingClientRect(); return [r.width, r.height, c.width, c.height]; })()`);
   console.log('canvas css x backing:', JSON.stringify(canvasBox));
   assert(canvasBox[0] >= 280 && canvasBox[1] >= 100, 'canvas has real CSS size');
-  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && !document.getElementById('mini-hud').classList.contains('relish') && !document.getElementById('mini-hud').classList.contains('relish-count') && document.getElementById('mini-fright-fill').style.width === '0%'`);
-  assert(badgesHidden === true, 'fright/relish badges hidden while idle and the score strip groove is empty with no relish ring or countdown drain');
+  const badgesHidden = await evalJs(ws, `document.getElementById('hud-fright').hidden && document.getElementById('hud-relish').hidden && !document.getElementById('mini-hud').classList.contains('fright') && !document.getElementById('mini-hud').classList.contains('relish') && !document.getElementById('mini-hud').classList.contains('relish-count') && !document.getElementById('mini-hud').classList.contains('mode-clock') && document.getElementById('hud-clock').hidden && document.getElementById('mini-fright-fill').style.width === '0%'`);
+  assert(badgesHidden === true, 'fright/relish badges hidden while idle, no mode clock in the untimed default run, and the score strip groove is empty with no relish ring or countdown drain');
 
   // First-view craft: the title card and its primary CTA are fully inside
   // the 1440x900 viewport, centered, and hit-testable at their real
@@ -966,6 +966,137 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       `countdown fill drains with the window (fill ${ripe.miniFill}% -> ${drained.miniFill}%, frac ${drained.frac})`);
     assert(Math.abs(drained.canvasH - relishBase[0]) < 1 && Math.abs(drained.miniH - relishBase[1]) < 1,
       `countdown draining does not resize the strip or the board (strip ${relishBase[1]} -> ${drained.miniH}, canvas ${relishBase[0]} -> ${drained.canvasH})`);
+    // Mode clock: Sprint (the Harsh preset) and Time Attack run budgets
+    // the browser HUD never showed (only the terminal CLOCK row does),
+    // so add counter-evidence on the same fake clock: a classic reset
+    // hides the Clock row and the strip stays empty, a sprint reset
+    // shows "elapsed / 300s" in the full HUD while the strip's right
+    // groove rises in ink by elapsed/par with neither tint nor relish
+    // duty, and the same drive under time-attack reads "/ 120s" with
+    // the fill at elapsed/120. The strip and board heights are pinned
+    // against the classic baseline throughout.
+    const clockBase = await evalJs(ws, `(() => {
+      const c = document.getElementById('game-canvas').getBoundingClientRect();
+      const m = document.getElementById('mini-hud').getBoundingClientRect();
+      return [c.height, m.height];
+    })()`);
+    const sampleClock = `(() => {
+      const e = window.__mazeExports;
+      const mini = document.getElementById('mini-hud');
+      const mr = mini.getBoundingClientRect();
+      const cr = document.getElementById('game-canvas').getBoundingClientRect();
+      const clock = document.getElementById('hud-clock');
+      return {
+        mode: e.mc_mode() >>> 0,
+        elapsed: e.mc_mode_elapsed(),
+        limit: e.mc_mode_limit(),
+        screen: e.mc_screen() >>> 0,
+        clockHidden: clock.hidden,
+        labelHidden: document.getElementById('hud-clock-label').hidden,
+        clockText: clock.textContent,
+        miniClock: mini.classList.contains('mode-clock') ? 1 : 0,
+        miniTint: mini.classList.contains('fright') ? 1 : 0,
+        miniCount: mini.classList.contains('relish-count') ? 1 : 0,
+        miniFill: parseFloat(document.getElementById('mini-fright-fill').style.width) || 0,
+        fillBg: getComputedStyle(document.getElementById('mini-fright-fill')).backgroundColor,
+        miniH: mr.height, miniTop: mr.top, miniBottom: mr.bottom, innerH: innerHeight,
+        canvasH: cr.height,
+      };
+    })()`;
+    const pollClock = async (pred, budgetFrames) => {
+      const start = await frameNo();
+      let s = null;
+      for (;;) {
+        s = await evalJs(ws, sampleClock);
+        if (pred(s)) return s;
+        if ((await frameNo()) - start >= budgetFrames) return s;
+        await sleep(25);
+      }
+    };
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 0)`);
+    await waitFrames(13);
+    const classicClock = await pollClock((s) => s.clockHidden && s.miniClock === 0, 120);
+    console.log('mode clock classic:', JSON.stringify(classicClock));
+    assert(classicClock.mode === 0 && classicClock.limit === 0 && classicClock.clockHidden && classicClock.labelHidden && classicClock.miniClock === 0,
+      'untimed classic hides the Clock row and carries no strip clock duty, got: ' + JSON.stringify(classicClock));
+    assert(Math.abs(classicClock.canvasH - clockBase[0]) < 1 && Math.abs(classicClock.miniH - clockBase[1]) < 1,
+      `classic baseline does not resize the strip or the board (strip ${clockBase[1]} -> ${classicClock.miniH}, canvas ${clockBase[0]} -> ${classicClock.canvasH})`);
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 2)`);
+    await waitFrames(13);
+    await waitFrames(framesFor(2.0));
+    const sprintClock = await pollClock((s) => !s.clockHidden && s.miniClock === 1 && s.elapsed > 1.0, 150);
+    console.log('mode clock sprint:', JSON.stringify(sprintClock));
+    assert(sprintClock.mode === 2 && sprintClock.limit === 300 && sprintClock.screen === 4 && sprintClock.elapsed > 1.0,
+      'sprint reset runs the par clock while still playing, got: ' + JSON.stringify(sprintClock));
+    const sprintText = /^(\d+\.\d)s \/ 300s$/.exec(sprintClock.clockText);
+    assert(!sprintClock.clockHidden && !sprintClock.labelHidden && sprintText !== null &&
+        Math.abs(parseFloat(sprintText[1]) - sprintClock.elapsed) < 0.6,
+      `full HUD Clock row shows elapsed against the 300s par (text ${sprintClock.clockText}, elapsed ${sprintClock.elapsed})`);
+    assert(sprintClock.miniClock === 1 && sprintClock.miniTint === 0 && sprintClock.miniCount === 0,
+      `strip groove is on mode-clock duty with no turn or relish running (clock ${sprintClock.miniClock}, tint ${sprintClock.miniTint}, count ${sprintClock.miniCount})`);
+    assert(/242, 234, 216/.test(sprintClock.fillBg),
+      `mode-clock fill paints in the ink colour (bg ${sprintClock.fillBg})`);
+    assert(Math.abs(sprintClock.miniFill - sprintClock.elapsed * 100 / sprintClock.limit) < 1,
+      `strip fill mirrors elapsed/par (fill ${sprintClock.miniFill}%, elapsed ${sprintClock.elapsed}s of ${sprintClock.limit}s)`);
+    assert(Math.abs(sprintClock.canvasH - clockBase[0]) < 1 && Math.abs(sprintClock.miniH - clockBase[1]) < 1,
+      `sprint clock does not resize the strip or the board (strip ${clockBase[1]} -> ${sprintClock.miniH}, canvas ${clockBase[0]} -> ${sprintClock.canvasH})`);
+    assert(sprintClock.miniTop >= 0 && sprintClock.miniBottom <= sprintClock.innerH,
+      `score strip stays inside the phone viewport under the mode clock (${sprintClock.miniTop}..${sprintClock.miniBottom} of ${sprintClock.innerH})`);
+    await waitFrames(framesFor(2.0));
+    const sprintLater = await pollClock(
+      (s) => s.elapsed > sprintClock.elapsed + 1.0 && s.miniFill > sprintClock.miniFill, 150);
+    console.log('mode clock sprint later:', JSON.stringify(sprintLater));
+    assert(sprintLater.mode === 2 && sprintLater.screen === 4 && sprintLater.elapsed > sprintClock.elapsed + 1.0,
+      `sprint clock keeps advancing under play (elapsed ${sprintClock.elapsed} -> ${sprintLater.elapsed})`);
+    assert(sprintLater.miniFill > sprintClock.miniFill &&
+        Math.abs(sprintLater.miniFill - sprintLater.elapsed * 100 / sprintLater.limit) < 1,
+      `strip fill rises with the clock (fill ${sprintClock.miniFill}% -> ${sprintLater.miniFill}%)`);
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 1)`);
+    await waitFrames(13);
+    await waitFrames(framesFor(1.5));
+    const attackClock = await pollClock((s) => !s.clockHidden && s.miniClock === 1 && s.elapsed > 1.0, 150);
+    console.log('mode clock time-attack:', JSON.stringify(attackClock));
+    assert(attackClock.mode === 1 && attackClock.limit === 120 && attackClock.screen === 4 && attackClock.elapsed > 1.0,
+      'time-attack reset runs the limit clock while still playing, got: ' + JSON.stringify(attackClock));
+    const attackText = /^(\d+\.\d)s \/ 120s$/.exec(attackClock.clockText);
+    assert(!attackClock.clockHidden && attackText !== null &&
+        Math.abs(parseFloat(attackText[1]) - attackClock.elapsed) < 0.6,
+      `full HUD Clock row shows elapsed against the 120s limit (text ${attackClock.clockText}, elapsed ${attackClock.elapsed})`);
+    assert(attackClock.miniClock === 1 && attackClock.miniTint === 0 && attackClock.miniCount === 0 &&
+        /242, 234, 216/.test(attackClock.fillBg) &&
+        Math.abs(attackClock.miniFill - attackClock.elapsed * 100 / attackClock.limit) < 1,
+      `strip fill mirrors elapsed/limit in ink (fill ${attackClock.miniFill}%, bg ${attackClock.fillBg})`);
+    assert(Math.abs(attackClock.canvasH - clockBase[0]) < 1 && Math.abs(attackClock.miniH - clockBase[1]) < 1,
+      `time-attack clock does not resize the strip or the board (strip ${clockBase[1]} -> ${attackClock.miniH}, canvas ${clockBase[0]} -> ${attackClock.canvasH})`);
+    // The Clock row makes the side HUD one row taller in timed modes:
+    // pin it inside the shortest landscape viewport, where the HUD
+    // sits beside the board, then hand the later sections their
+    // classic run back (the stacked-strip invariants below assume no
+    // groove fill is owed).
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 2, mobile: true });
+    await sleep(500);
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 2)`);
+    await waitFrames(13);
+    const landscapeClock = await pollClock((s) => !s.clockHidden && s.mode === 2 && s.screen === 4, 150);
+    const landscapeRow = await evalJs(ws, `(() => {
+      const c = document.getElementById('hud-clock');
+      const r = c.getBoundingClientRect();
+      const h = document.getElementById('hud').getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return [r.top, r.bottom, h.top, h.bottom, innerHeight, hit === c ? 1 : 0, c.textContent];
+    })()`);
+    console.log('mode clock landscape 568x320:', JSON.stringify(landscapeClock), JSON.stringify(landscapeRow));
+    assert(!landscapeClock.clockHidden && landscapeRow[0] >= 0 && landscapeRow[1] <= landscapeRow[4] && landscapeRow[5] === 1,
+      `Clock row is inside 568x320 and hit-testable beside the board (row ${landscapeRow[0]}..${landscapeRow[1]} of ${landscapeRow[4]}, text ${landscapeRow[6]})`);
+    assert(landscapeRow[2] >= 0 && landscapeRow[3] <= landscapeRow[4],
+      `HUD including the Clock row stays inside 568x320 (hud ${landscapeRow[2]}..${landscapeRow[3]} of ${landscapeRow[4]})`);
+    await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    await evalJs(ws, `window.__mazeExports.mc_reset(12345, 0, 1, 0)`);
+    await waitFrames(13);
+    const classicRestored = await pollClock((s) => s.clockHidden && s.miniClock === 0, 150);
+    assert(classicRestored.mode === 0 && classicRestored.clockHidden && classicRestored.miniClock === 0,
+      'classic reset after the clock drives hides the row and clears the strip duty again, got: ' + JSON.stringify(classicRestored));
     await evalJs(ws, `window.__mcRestoreNow && window.__mcRestoreNow()`);
   }
 
@@ -1305,12 +1436,21 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     const both = [getComputedStyle(mEl).backgroundColor, getComputedStyle(mEl).boxShadow,
       mEl.getBoundingClientRect().height];
     const bothFillBg = getComputedStyle(fillEl).backgroundColor;
+    mEl.classList.remove('fright');
+    mEl.classList.remove('relish-count');
+    mEl.classList.add('mode-clock');
+    const clockBg = getComputedStyle(fillEl).backgroundColor;
+    const clockH = mEl.getBoundingClientRect().height;
+    mEl.classList.add('fright');
+    const clockFrightBg = getComputedStyle(fillEl).backgroundColor;
+    mEl.classList.remove('mode-clock');
     mEl.classList.remove('relish');
     mEl.classList.remove('relish-count');
     mEl.classList.remove('fright');
     return [fits, Math.abs(m.height - before) < 1 ? 1 : 0, ring, both,
       Math.abs(both[2] - before) < 1 ? 1 : 0, countBg,
-      Math.abs(countH - before) < 1 ? 1 : 0, bothFillBg];
+      Math.abs(countH - before) < 1 ? 1 : 0, bothFillBg, clockBg, clockFrightBg,
+      Math.abs(clockH - before) < 1 ? 1 : 0];
   })()`);
   console.log(`worst-case relish ring 320x568: fits=${worstRing[0]} sameH=${worstRing[1]} ring=${worstRing[2]} both=${JSON.stringify(worstRing[3])} countBg=${worstRing[5]} bothFillBg=${worstRing[7]}`);
   assert(worstRing[0] === 1 && worstRing[1] === 1 && /79, 209, 197/.test(worstRing[2]),
@@ -1321,6 +1461,10 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     `countdown drain paints the right groove teal at worst-case digits without resizing (bg ${worstRing[5]})`);
   assert(/17, 17, 17/.test(worstRing[7]),
     `fright fill colour wins over the countdown teal while a turn runs (bg ${worstRing[7]})`);
+  assert(/242, 234, 216/.test(worstRing[8]) && worstRing[10] === 1,
+    `mode-clock fill paints in ink at worst-case digits without resizing (bg ${worstRing[8]})`);
+  assert(/17, 17, 17/.test(worstRing[9]),
+    `fright fill colour wins over the mode-clock ink while a turn runs (bg ${worstRing[9]})`);
   await sleep(800);
   const worstSettled = await evalJs(ws, `(() => {
     const c = document.getElementById('game-canvas').getBoundingClientRect();

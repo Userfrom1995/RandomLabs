@@ -245,6 +245,22 @@ pub extern "C" fn mc_relish_window_left() -> f32 {
     session().relish_window_left()
 }
 
+/// Elapsed seconds on the mode clock (0 in untimed modes). The harness
+/// shows it as the HUD Clock row (tenths, like the terminal) beside
+/// `mc_mode_limit`; the limit/par constants stay in the engine tuning
+/// table.
+#[no_mangle]
+pub extern "C" fn mc_mode_elapsed() -> f32 {
+    session().mode_elapsed()
+}
+
+/// Mode-clock budget in seconds: the time-attack time-up limit or the
+/// sprint par (0 in untimed modes).
+#[no_mangle]
+pub extern "C" fn mc_mode_limit() -> f32 {
+    session().mode_limit()
+}
+
 /// Render frame counter, low word (drives harness fps math).
 #[no_mangle]
 pub extern "C" fn mc_frame_no() -> u32 {
@@ -766,6 +782,20 @@ mod tests {
         mc_reset(1, 2, 1, 0);
         assert_eq!(mc_relish_active(), 0);
         assert_eq!(mc_relish_window_left(), 0.0);
+    }
+
+    #[test]
+    fn mode_clock_reads_zero_in_classic_and_par_in_sprint() {
+        // The HUD Clock row hides on a zero budget (the session test
+        // pins the advancing side of the contract).
+        mc_reset(1, 2, 1, 0);
+        assert_eq!(mc_mode_elapsed(), 0.0);
+        assert_eq!(mc_mode_limit(), 0.0);
+        mc_reset(1, 2, 1, 2);
+        assert_eq!(mc_mode_elapsed(), 0.0, "fresh sprint clock");
+        assert_eq!(mc_mode_limit(), 300.0, "sprint par from the tuning table");
+        mc_reset(1, 2, 1, 1);
+        assert_eq!(mc_mode_limit(), 120.0, "time-attack limit from tuning");
     }
 
     #[test]

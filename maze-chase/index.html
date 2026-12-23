@@ -83,6 +83,15 @@
   }
   #mini-dots-fill { display: block; height: 100%; width: 0; background: var(--accent); }
   #mini-fright-fill { display: block; height: 100%; width: 0; background: var(--accent); }
+  /* While a timed mode runs (time-attack limit, sprint par) and neither
+     a turn nor a ripe relish owns the right track, its fill rises in the
+     ink colour by elapsed/budget: the track is always laid out, so the
+     clock never resizes the strip. Duty priority is fright first, then
+     the relish countdown below, then this clock (the harness toggles
+     them exclusively; this order keeps the same ties in CSS). The exact
+     elapsed/budget seconds ride in the full HUD Clock row; this bar
+     only says how far through the budget the run is. */
+  #mini-hud.mode-clock #mini-fright-fill { background: var(--ink); }
   /* While a relish is ripe and no turn runs, the right track drains in
      the relish teal by the fraction of its window left: the track is
      always laid out, so draining never resizes the strip, and the
@@ -346,6 +355,7 @@
         <dt>Wicks</dt><dd id="hud-wicks">3</dd>
         <dt>Level</dt><dd id="hud-level">1</dd>
         <dt>Mode</dt><dd id="hud-mode">Classic</dd>
+        <dt class="diag" id="hud-clock-label" hidden>Clock</dt><dd class="diag" id="hud-clock" hidden>0.0s</dd>
         <dt>Pickups</dt><dd id="hud-dots">0</dd>
         <dt class="diag" id="hud-fps-label" hidden>FPS</dt><dd class="diag" id="hud-fps" hidden>0</dd>
         <dt>Tune</dt><dd id="hud-tune">OFF</dd>
@@ -399,7 +409,11 @@
       its two thin bars show pickups cleared (left) and a sunseed turn (right).
       A teal ring around that strip means a bonus relish is ripe on the
       board: grab it before it fades. While it waits and no turn is running,
-      the right bar drains teal as its time runs out.</p>
+      the right bar drains teal as its time runs out. In the timed modes
+      (Time Attack and Sprint) the HUD gains a Clock row showing elapsed
+      seconds against the limit or par, and on narrow screens the right
+      bar instead rises in pale ink as the budget runs down: a turn or a
+      ripe relish borrows that bar first.</p>
       <p class="note">Modes: Classic, Time Attack, Sprint, Fright Frenzy. Difficulty
       presets (Cozy, Standard, Harsh) pick the start level and mode.</p>
     </div>

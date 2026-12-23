@@ -15,7 +15,8 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
 - `tester-regression.js [path-to-wasm]`: pins review-found fixes at the
   shipped-artifact level (warden-chain wire domain plus single Rust-side
   pitch doubling, scores getter names plus push/getter round-trip plus
-  clear, hostile boundaries, determinism). Same default path rule as
+  clear, mode-clock exports (sprint par and time-attack limit with
+  elapsed advancing, 0/0 untimed), hostile boundaries, determinism). Same default path rule as
   `wasm-smoke.js`.
 - `boot-gate-e2e.js [page-url] [debug-port]`: serves hand-built stale
   wasm through a page-level `fetch` override and asserts the error card
@@ -49,7 +50,11 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   the full HUD relish badge, fitting worst-case digits beside the
   fright tint, strip and board unchanged, plus the teal countdown
   drain in the right groove mirroring the exported ripe-window
-  fraction and draining over further cycle legs), the
+  fraction and draining over further cycle legs, plus the mode
+  clock under deterministic sprint and time-attack resets (full HUD
+  Clock row reading elapsed against the 300 s par and 120 s limit,
+  strip fill rising in ink by elapsed/budget, untimed classic hiding
+  both, strip and board unchanged)), the
   summed-output limiter at 100/100, gameplay screenshots to
   the system temp directory (`os.tmpdir()`, `mc-e2e-*.png`).
 - `tester-rebind-lifecycle.js [page-url] [debug-port]`: pins the rebind

@@ -89,3 +89,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: mc_relish_window_left is a small clamped, finite-guarded read of the engine relish timer (RELISH_EXPIRE_S stays in tuning), and updateHud settles the right groove track in one place with fright priority and JS-side clamping, backed by CSS order in index.html. Independently verified locally
 - Commit: 219d71baa
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51129780331
+
+## e0009 · 2026-12-23 11:36 UTC · accepted
+
+**Show mode clock in browser HUD and phone strip**
+
+- Hypothesis: A timed-mode player in the browser cannot see the budget they play against (Sprint par or Time Attack limit), so an exported elapsed/budget pair shown as a HUD Clock row plus a zero-layout strip groove fill will make the budget visible at every width with no board resize.
+- Change: Rust bridge exports mc_mode_elapsed and mc_mode_limit from the engine tuning table (wasm rebuilt, 213544 bytes, sha256 3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb); the browser HUD gains a Clock row hidden in untimed modes, and on phones the strip right groove rises in ink by elapsed/budget behind fright and relish-countdown duty; E2E, node regression, docs and notes updated.
+- Next: Give the desktop GUI HUD the same elapsed/budget clock (it has none today), mirroring the terminal CLOCK row.
+- Critic: Accepted: mc_mode_elapsed/mc_mode_limit read engine mode_t and the tuning-table budgets actually used for time-up (120s) and sprint spare bonus (300s), finite/clamped in Rust and re-guarded in JS, with no JS-side constants, no engine change, and no test weakened (badge and worst-case assertions stre
+- Commit: fadcd9257
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51304863145

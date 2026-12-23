@@ -18,7 +18,12 @@
 //      and drains from near-full while a relish waits (the harness calls
 //      it from updateHud to drain the phone strip groove; a missing
 //      export silently freezes the strip inside the swallowing try/catch).
-//   6. Hostile probes never trap: zero/huge frames are null, unknown
+//   6. Mode clock wire contract: mc_mode_elapsed / mc_mode_limit are
+//      exported, report the sprint par and time-attack limit from the
+//      tuning table with elapsed advancing under stepping, and report
+//      0/0 in untimed modes (the harness Clock row and strip groove
+//      read them; a missing export silently hides the timed budget).
+//   7. Hostile probes never trap: zero/huge frames are null, unknown
 //      press/goto/key codes are ignored, fresh instances stay deterministic.
 //
 // Usage: node web/e2e/tester-regression.js [path-to-wasm]
@@ -170,6 +175,45 @@ if (!fs.existsSync(wasmPath)) {
   const fracLate = re.mc_relish_window_left();
   assert(fracLate > 0.05 && fracLate < fracEarly - 0.35,
     `window drains by about half in 5.5 s (early ${fracEarly}, late ${fracLate})`);
+
+  // 5b. Mode clock wire contract: sprint and time-attack are timed
+  // modes whose budget the browser HUD never showed (only the
+  // terminal CLOCK row publishes it). The harness reads elapsed and
+  // limit from updateHud for the Clock row and the strip groove, so
+  // a missing export would silently hide the budget. Fresh instances
+  // at 62.5 Hz stepping: untimed modes report 0/0, sprint the 300 s
+  // par and time-attack the 120 s limit, elapsed near 1 s after 1 s
+  // of steps (measured on the shipped wasm: 0.9917 in both modes).
+  const clockInst = await WebAssembly.instantiate(mod, {});
+  const ce = clockInst.exports;
+  assert(typeof ce.mc_mode_elapsed === 'function' && typeof ce.mc_mode_limit === 'function',
+    'mode clock exports present (HUD clock), got ' + typeof ce.mc_mode_elapsed + '/' + typeof ce.mc_mode_limit);
+  assert(harness.includes('exp.mc_mode_elapsed()') && harness.includes('exp.mc_mode_limit()'),
+    'harness updateHud calls the mode clock exports');
+  let ct = 1000;
+  const cadv = (s) => { for (let i = 0; i < Math.round(s * 62.5); i++) { ct += 16; ce.mc_step(ct); } };
+  ce.mc_reset(12345, 0, 1, 0);
+  cadv(1);
+  assert(ce.mc_mode_elapsed() === 0 && ce.mc_mode_limit() === 0,
+    'classic reports no clock (elapsed 0, limit 0), got ' + ce.mc_mode_elapsed() + '/' + ce.mc_mode_limit());
+  ce.mc_reset(12345, 0, 1, 2);
+  assert((ce.mc_mode() >>> 0) === 2 && ce.mc_mode_limit() === 300 && ce.mc_mode_elapsed() === 0,
+    'fresh sprint reports mode 2, par 300, elapsed 0, got ' + ce.mc_mode() + '/' + ce.mc_mode_limit() + '/' + ce.mc_mode_elapsed());
+  cadv(1);
+  const sprintElapsed = ce.mc_mode_elapsed();
+  assert(sprintElapsed > 0.5 && sprintElapsed < 1.5,
+    'sprint clock advances about 1 s in 1 s of steps, got ' + sprintElapsed);
+  ce.mc_reset(12345, 0, 1, 1);
+  assert((ce.mc_mode() >>> 0) === 1 && ce.mc_mode_limit() === 120 && ce.mc_mode_elapsed() === 0,
+    'fresh time-attack reports mode 1, limit 120, elapsed 0, got ' + ce.mc_mode() + '/' + ce.mc_mode_limit() + '/' + ce.mc_mode_elapsed());
+  cadv(1);
+  const attackElapsed = ce.mc_mode_elapsed();
+  assert(attackElapsed > 0.5 && attackElapsed < 1.5,
+    'time-attack clock advances about 1 s in 1 s of steps, got ' + attackElapsed);
+  ce.mc_reset(12345, 0, 1, 3);
+  cadv(0.5);
+  assert(ce.mc_mode_elapsed() === 0 && ce.mc_mode_limit() === 0,
+    'fright-frenzy reports no clock, got ' + ce.mc_mode_elapsed() + '/' + ce.mc_mode_limit());
 
   // 6. Hostile boundary probes.
   assert(e.mc_frame(0, 0) === 0, 'zero-size frame is null');

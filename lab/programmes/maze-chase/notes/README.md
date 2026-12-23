@@ -413,6 +413,95 @@ mode Sprint) and banks 10 points per spare second against a
 only the terminal side panel shows the elapsed CLOCK for
 Time Attack/Sprint.
 
+## Done (2026-12-23 session): mode clock in the browser HUD and strip
+
+Probe before (headless Chrome CDP plus a Node wasm exports audit,
+same methods as prior sessions): the HUD rows are Score, Best,
+Wicks, Level, Mode, Pickups, FPS (diagnostic), Tune - no clock
+element at any width - and the shipped wasm exports no
+clock/elapsed-shaped name (only `mc_mode`). `mc_set_difficulty(2)`
+plus a preset reset reads mode Sprint (probe: mode 2, HUD Mode
+"Sprint" after 1.2 s of play) and `mc_reset(...,1,1)` reads Time
+Attack, both with their budgets (300 s par banking 10 points per
+spare second, 120 s time-up) entirely invisible in the browser;
+only the terminal side panel and compact top bar show CLOCK.
+Candidate strip clock texts measured at 320x568 worst-case digits
+(Score 123456 99.2 px, Wicks 53.1, Level 12 59.1, strip 283.5 px
+wide, 42.4 px tall): a bare "0.0s" span measures 32.2 px and a
+labelled "Clock 0.0s" 73.5 px, and trial-inserting either (or
+"300.0s" at 51.1 px, or "42.3/120s" at 75 px) wrapped the strip
+from 42.4 to 62.8 px, so text in the strip is ruled out by the
+same measurement that ruled out the relish value. Fix:
+
+- Rust `mc_mode_elapsed` / `mc_mode_limit` (session methods
+  `mode_elapsed` / `mode_limit`): elapsed `mode_t` clamped finite
+  and non-negative for TimeAttack/Sprint only, budget from the
+  tuning table (120 s time-up limit, 300 s sprint par, 0 untimed),
+  so neither constant is duplicated in JS. The wasm rebuilt with
+  Rust 1.99.0: 213,544 bytes, sha256
+  3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb
+  (docs updated in web/release/scoreboard/feature-matrix and
+  releases.html, HTML regenerated).
+- JS `updateHud` reads both exports behind a `typeof` guard (not
+  the boot `need` list, following the relish precedent, so a stale
+  wasm hides the clock instead of breaking the HUD tick): the
+  full HUD gains a Clock row (tenths, "2.2s / 300s" form, hidden
+  when the budget is 0, following the FPS diag-row pattern), and
+  the strip's right groove track settles in one place with duty
+  priority fright, then relish countdown, then clock: while a
+  timed mode runs and neither a turn nor a ripe relish owns the
+  track, it rises in ink (`--ink`, a new `mode-clock` class) by
+  elapsed/budget. CSS order encodes the same priority (clock rule
+  first, then relish-count, then fright at equal specificity).
+  The Help panel names both.
+- First attempt caught by the E2E: the clock rule sat after the
+  relish-count rule, so forced classes let ink beat teal at
+  worst-case digits, and the clock drive left a Time Attack run
+  playing into the stacked-strip section, whose tint/fill
+  agreement invariant failed at all four sizes (fill about 9
+  percent, no tint). Fixed by ordering the CSS clock-first and by
+  restoring a classic run (plus a short-landscape pin) at the end
+  of the clock drive.
+
+Measured after (headless Chrome CDP, `browser-e2e.js`, 390x844
+fake clock): classic hides the row and carries no clock duty
+(fill 0). Sprint sample: elapsed 2.2167 s, HUD text "2.0s / 300s"
+(one 4 Hz tick stale), fill 0.664 percent in rgb(242, 234, 216)
+against elapsed/par 0.739 percent, strip 42.390625 px and canvas
+385 px as baseline, strip y134.8..177.2; a later sample at
+4.2167 s reads fill 1.386 percent, still rising. Time Attack:
+elapsed 1.725 s, text "1.6s / 120s", fill 1.340 percent against
+1.437 percent. Short landscape 568x320 under Sprint: Clock row
+y198..222 and the whole HUD y58..296 inside the 320 px viewport,
+row hit-testable, so the extra row fits beside the board. Node
+on the shipped wasm: classic 0/0 after 1 s, sprint fresh 0/300
+then 0.9917 after 1 s of 62.5 Hz steps, time-attack 0/120 then
+0.9917, frenzy 0/0, Harsh preset reset reads Sprint/300. Rust
+session and bridge tests pin the same contract (web crate 58
+tests). Full check green (649 tests, verify 19/19, wasm
+byte-identical at 213,544 bytes) and all five browser E2E suites
+green (site-e2e 680 assertions), plus the node suites
+(wasm-smoke, tester-regression, macos-case-audit 576 targets,
+e2e tests 29/29).
+
+Ruled out by measurement: any text clock in the strip (above);
+a JS-side budget table duplicating 120/300 (the exports keep one
+source, as with the relish window); appending the clock to the
+Mode value instead of a row (a dedicated row matches the FPS
+diag pattern and the terminal CLOCK line, and the landscape pin
+above shows the extra row fits). Tradeoff accepted: early in a
+Sprint the strip fill is under a percent (about 1 px of the
+156 px track at 2.2 s), so the strip bar only gains visible
+width as the budget is consumed; the exact seconds always ride
+in the full HUD row, and a turn or ripe relish still borrows the
+track first (Sprint has no fright windows, so there only a ripe
+relish's 9.5 s teal drain preempts the clock, ring intact).
+
+Also probed this session (no change made): the desktop GUI still
+has no clock anywhere (`Clock`/`mode_t` grep over
+`crates/desktop/src` is empty), so Sprint and Time Attack hide
+their budgets there too; only the terminal shows CLOCK.
+
 ## Next steps
 
 1. The relish value still lives only in the full HUD below the
@@ -423,12 +512,10 @@ Time Attack/Sprint.
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-2. No mode clock exists in the browser (or desktop GUI) HUD:
-   Sprint (reachable via Harsh) hides its par clock entirely,
-   and Time Attack hides its 120 s limit. Candidate: a
-   bridge-exported elapsed clock (tenths, like the terminal
-   CLOCK row) in the full HUD, with a zero-layout strip form on
-   phones while a timed mode runs.
+2. The desktop GUI HUD has no mode clock (grep-confirmed): the
+   same elapsed/budget pair the web bridge now exports could
+   ride its HUD for Sprint/Time Attack, mirroring the terminal
+   CLOCK row the web row now follows.
 3. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.

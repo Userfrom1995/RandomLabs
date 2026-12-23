@@ -59,7 +59,14 @@
  *   the ripe window left, so the expiry constant stays in Rust);
  *   the track is always laid out, so the drain cannot resize the
  *   strip either, and during a turn the track keeps its fright
- *   duty while the ring still marks the relish.
+ *   duty while the ring still marks the relish. In the timed modes
+ *   the full HUD gains a Clock row (elapsed seconds against the
+ *   exported mc_mode_limit budget: the time-attack limit or the
+ *   sprint par, untimed modes hide it), and on the strip the same
+ *   right track rises in ink by elapsed/budget while no turn or
+ *   ripe relish owns it: fright first, then the relish countdown,
+ *   then the clock, so a timed phone run still carries its budget
+ *   above the board with no layout change.
  * - file:// note: browsers block fetch() of .wasm from file://, so this page
  *   must be served over http (e.g. `python3 -m http.server`, or
  *   `python -m http.server` on Windows, in maze-chase/).
@@ -514,6 +521,28 @@
       txt('mini-level', levelText);
       var m = exp.mc_mode() >>> 0;
       txt('hud-mode', MODE_NAMES[m] || ('Mode ' + m));
+      // Mode clock (timed modes only, like the terminal CLOCK row):
+      // elapsed seconds against the exported budget (time-attack
+      // limit, sprint par), both read from Rust so the tuning
+      // constants stay there; a zero budget hides the row. Guarded by
+      // typeof like the relish countdown (not in the boot need list),
+      // so a stale wasm hides the clock instead of breaking the HUD.
+      var modeElapsed = 0, modeLimit = 0;
+      if (typeof exp.mc_mode_elapsed === 'function' && typeof exp.mc_mode_limit === 'function') {
+        modeElapsed = exp.mc_mode_elapsed();
+        if (!(modeElapsed >= 0) || !isFinite(modeElapsed)) modeElapsed = 0;
+        modeLimit = exp.mc_mode_limit();
+        if (!(modeLimit > 0) || !isFinite(modeLimit)) modeLimit = 0;
+      }
+      var clockLabel = $('hud-clock-label');
+      var clockValue = $('hud-clock');
+      if (clockLabel) clockLabel.hidden = !modeLimit;
+      if (clockValue) clockValue.hidden = !modeLimit;
+      if (modeLimit && clockValue) {
+        var limitText = (Math.round(modeLimit) === modeLimit
+          ? String(Math.round(modeLimit)) : modeLimit.toFixed(1)) + 's';
+        txt('hud-clock', modeElapsed.toFixed(1) + 's / ' + limitText);
+      }
       var left = exp.mc_dots_left() >>> 0;
       var total = exp.mc_dots_total() >>> 0;
       txt('hud-dots', String(left));
@@ -578,18 +607,25 @@
         // and it composes with the fright tint set above.
         if (miniHudEl) miniHudEl.classList.toggle('relish', !!ra);
       }
-      // Right groove duty, settled in one place after both flags are
-      // known: a running turn owns the track (full early, draining in
-      // the tail, dark on the tint); with no turn running and a relish
-      // ripe, the track drains teal by the exported fraction of the
-      // ripe window left. The track is always laid out, so neither
-      // state (nor the switch between them) resizes the strip.
+      // Right groove duty, settled in one place after every flag is
+      // known, in priority order: a running turn owns the track (full
+      // early, draining in the tail, dark on the tint); with no turn
+      // running and a relish ripe, the track drains teal by the
+      // exported fraction of the ripe window left; otherwise, in a
+      // timed mode, the track rises in ink by elapsed/budget toward
+      // the time-attack limit or sprint par. The track is always laid
+      // out, so no state (nor any switch between them) resizes the
+      // strip; CSS order gives the same ties (fright rules last).
+      var clockFrac = modeLimit > 0 ? Math.min(1, modeElapsed / modeLimit) : 0;
+      if (!isFinite(clockFrac) || clockFrac < 0) clockFrac = 0;
       if (miniHudEl) miniHudEl.classList.toggle('relish-count', !!ra && !fr && relFrac > 0);
+      if (miniHudEl) miniHudEl.classList.toggle('mode-clock', !fr && !(ra && relFrac > 0) && clockFrac >= 0 && modeLimit > 0);
       var miniFill = $('mini-fright-fill');
       if (miniFill) {
         miniFill.style.width = fr
           ? (segs > 0 ? (segs * 100 / FRIGHT_SEGMENTS) : 100) + '%'
-          : (relFrac > 0 ? (relFrac * 100) + '%' : '0%');
+          : (relFrac > 0 ? (relFrac * 100) + '%'
+            : (modeLimit > 0 ? (clockFrac * 100) + '%' : '0%'));
       }
       var showFps = (exp.mc_show_fps() >>> 0) !== 0;
       txt('hud-fps', String(fpsShown));

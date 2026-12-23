@@ -25,7 +25,7 @@ On GitHub Pages the game opens directly at the project URL:
 `maze-chase/index.html` is the playable page, and the site subpages carry
 installation, downloads, compatibility, releases, and documentation. The
 shipped artifact is
-`maze-chase/web/maze-chase.wasm` (about 208 KiB / 213,020 bytes, zero
+`maze-chase/web/maze-chase.wasm` (about 208 KiB / 213,544 bytes, zero
 imports, fully
 self-contained), built reproducibly (see below); `web/maze-chase.js` is
 the harness (plain script, no bundler, no external resources, works
@@ -152,10 +152,19 @@ the fraction of the ripe window left, exported by the bridge
 engine tuning table): the track is always laid out, so the drain
 never resizes the strip or the board either, and while a turn runs
 the track keeps its fright duty (dark fill on the tint) with the ring
-still marking the relish. The strip is visual only
+still marking the relish. In the timed modes the full HUD also gains
+a Clock row: elapsed seconds in tenths against the exported budget
+(`mc_mode_elapsed` / `mc_mode_limit`, so the 120 s time-up limit and
+the 300 s sprint par stay in the engine tuning table), hidden in
+untimed modes. On the strip the same right track then rises in pale
+ink by elapsed/budget while no turn or ripe relish owns it (fright
+first, then the relish countdown, then the clock), so the budget
+stays visible above the board on short phones with the strip and
+board sizes unchanged; the exact seconds ride in the full HUD row
+below the board. The strip is visual only
 (`aria-hidden`): the full HUD carries the same values for assistive
 technology. HUD text (score,
-best, wicks, level, mode, pickups with a completion bar, tune,
+best, wicks, level, mode, clock in timed modes, pickups with a completion bar, tune,
 fright/relish badges) is DOM, updated at 4 Hz; frame diagnostics
 stay hidden until enabled in Settings.
 
@@ -167,7 +176,7 @@ the HUD previews that state until you press Start.
 
 ## Verification
 
-- `cargo test -p maze-chase-web`: 54 tests (board composition and
+- `cargo test -p maze-chase-web`: 58 tests (board composition and
   determinism, canvas fit/blit math, keyboard/touch mapping, rebind
   steal rules, score table, cue/SFX/tune routing, session flow,
   hostile bridge probes, engine-clock sampling, reduced-motion floater
@@ -198,7 +207,11 @@ the HUD previews that state until you press Start.
   tint with strip and board sizes unchanged, and the teal countdown
   drain in the right groove mirroring the exported ripe-window
   fraction and draining over further cycle legs with strip and board
-  sizes unchanged). A boot-gate E2E
+  sizes unchanged, and the mode clock under deterministic sprint and
+  time-attack resets (the full HUD Clock row reading elapsed against
+  the 300 s par and 120 s limit in agreement with the exports, the
+  strip fill rising in ink by elapsed/budget and advancing with play,
+  untimed classic hiding both, strip and board sizes unchanged)). A boot-gate E2E
   serves hand-built stale modules
   through a page-level `fetch` override and proves an ABI version skew
   plus a missing export from each first-frame group (fright, HUD flash,
@@ -240,9 +253,9 @@ cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web
 cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm
 ```
 
-The committed `web/maze-chase.wasm` is that exact artifact: 213,020
+The committed `web/maze-chase.wasm` is that exact artifact: 213,544
 bytes, sha256
-`2154ae21f322a61811e21205a6e63e2423326545e7cc6629dc090e75588bd9e3`,
+`3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb`,
 built with Rust 1.99.0 (rustc commit
 `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`, embedded in the artifact);
 a second clean build reproduces the same bytes, while a different

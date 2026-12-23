@@ -257,6 +257,34 @@ impl WebSession {
         (relish.timer / tuning::RELISH_EXPIRE_S).clamp(0.0, 1.0)
     }
 
+    /// Elapsed seconds on the mode clock (time-attack limit clock and
+    /// sprint par clock), or 0 in modes that run no clock. The browser
+    /// HUD shows no clock at all today, so a sprint or time-attack
+    /// player cannot see the budget they are playing against; the
+    /// harness formats this value (tenths, like the terminal CLOCK row)
+    /// beside the exported limit instead of re-deriving mode timing.
+    pub fn mode_elapsed(&self) -> f32 {
+        match self.game.mode {
+            GameMode::TimeAttack | GameMode::Sprint if self.game.mode_t.is_finite() => {
+                self.game.mode_t.max(0.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Seconds budget the mode clock runs against: the time-attack
+    /// time-up limit, or the sprint par (spare seconds bank bonus), or
+    /// 0 in modes that run no clock. Keeping the values here means the
+    /// tuning constants stay in the engine table on this side of the
+    /// wire.
+    pub fn mode_limit(&self) -> f32 {
+        match self.game.mode {
+            GameMode::TimeAttack => tuning::TIME_ATTACK_S,
+            GameMode::Sprint => tuning::SPRINT_PAR_S,
+            _ => 0.0,
+        }
+    }
+
     /// Settings plus keymap (harness sliders and rebind display).
     pub fn settings(&self) -> &Settings {
         &self.settings
@@ -1072,6 +1100,58 @@ mod tests {
         assert!(
             late > 0.1 && late < early - 0.35,
             "window drains by about half in 5.5 s (early {early}, late {late})"
+        );
+    }
+
+    #[test]
+    fn mode_clock_reads_timed_modes_only_and_advances() {
+        // The browser HUD clock reads this pair, so pin the wire
+        // contract instance-locally: untimed modes report no clock at
+        // all (the HUD row hides), sprint reports the 300 s par, and
+        // time-attack the 120 s limit, with elapsed advancing under
+        // the same 62.5 Hz stepping the node harness drives.
+        let drive = |s: &mut WebSession, secs: f32| {
+            let mut t: u32 = 1000;
+            for _ in 0..(secs * 62.5).round() as u32 {
+                t += 16;
+                s.step(t);
+            }
+        };
+        let mut classic = session();
+        classic.reset(12345, 1, 0);
+        drive(&mut classic, 0.5);
+        assert_eq!(classic.mode_elapsed(), 0.0, "classic runs no clock");
+        assert_eq!(classic.mode_limit(), 0.0, "classic has no budget");
+
+        let mut frenzy = session();
+        frenzy.reset(12345, 1, 3);
+        drive(&mut frenzy, 0.5);
+        assert_eq!(frenzy.mode_elapsed(), 0.0, "fright-frenzy runs no clock");
+        assert_eq!(frenzy.mode_limit(), 0.0, "fright-frenzy has no budget");
+
+        let mut sprint = session();
+        sprint.reset(12345, 1, 2);
+        assert_eq!(sprint.mode_limit(), tuning::SPRINT_PAR_S, "sprint par");
+        assert_eq!(sprint.mode_elapsed(), 0.0, "fresh sprint clock");
+        drive(&mut sprint, 1.0);
+        let sprint_t = sprint.mode_elapsed();
+        assert!(
+            sprint_t > 0.5 && sprint_t < 1.5,
+            "sprint clock advances about 1 s in 1 s of steps, got {sprint_t}"
+        );
+
+        let mut attack = session();
+        attack.reset(12345, 1, 1);
+        assert_eq!(
+            attack.mode_limit(),
+            tuning::TIME_ATTACK_S,
+            "time-attack limit"
+        );
+        drive(&mut attack, 1.0);
+        let attack_t = attack.mode_elapsed();
+        assert!(
+            attack_t > 0.5 && attack_t < 1.5,
+            "time-attack clock advances about 1 s in 1 s of steps, got {attack_t}"
         );
     }
 }

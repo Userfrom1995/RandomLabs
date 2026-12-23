@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- generated from docs/release.md; source-bytes: 22014; source-fnv: c080d18b145ce69c; output-fnv: 824ce59a68b7ef7f -->
+<!-- generated from docs/release.md; source-bytes: 22014; source-fnv: 97ceb9e79e12ff5c; output-fnv: 367858a8a2f75d71 -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -87,7 +87,7 @@ cargo build --release --locked -p maze-chase-terminal   # terminal game
 cargo build --release --locked -p maze-chase-desktop     # desktop GUI
 cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web
 cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm</code></pre>
-<p>The committed <code>web/maze-chase.wasm</code> is byte-reproducible from that exact command with the recorded toolchain (Rust 1.99.0, rustc commit <code>b940084d7eb6a299eb4bfeb8e34901bc051e7ac4</code>, which the artifact embeds; no <code>wasm-bindgen</code>, zero imports). It is 213,020 bytes with sha256 <code>2154ae21f322a61811e21205a6e63e2423326545e7cc6629dc090e75588bd9e3</code>, and a second clean build reproduces the same bytes. <code>packaging/release/check-wasm.sh</code> rebuilds it in a scratch target directory and fails closed if the committed bytes differ. A different stable release may produce different bytes. The page gates on the bridge ABI version and fails loudly on the error card instead of misbehaving on a mismatch. Play it by serving the directory over http (<code>python3 -m http.server 8931</code>, or <code>python -m http.server 8931</code> on Windows, inside <code>maze-chase/</code>, then open <code>index.html</code>); browsers refuse <code>.wasm</code> over <code>file://</code>.</p>
+<p>The committed <code>web/maze-chase.wasm</code> is byte-reproducible from that exact command with the recorded toolchain (Rust 1.99.0, rustc commit <code>b940084d7eb6a299eb4bfeb8e34901bc051e7ac4</code>, which the artifact embeds; no <code>wasm-bindgen</code>, zero imports). It is 213,544 bytes with sha256 <code>3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb</code>, and a second clean build reproduces the same bytes. <code>packaging/release/check-wasm.sh</code> rebuilds it in a scratch target directory and fails closed if the committed bytes differ. A different stable release may produce different bytes. The page gates on the bridge ABI version and fails loudly on the error card instead of misbehaving on a mismatch. Play it by serving the directory over http (<code>python3 -m http.server 8931</code>, or <code>python -m http.server 8931</code> on Windows, inside <code>maze-chase/</code>, then open <code>index.html</code>); browsers refuse <code>.wasm</code> over <code>file://</code>.</p>
 <p>Smoke each binary:</p>
 <pre><code class="language-sh">./target/release/maze-chase-terminal --version
 ./target/release/maze-chase-desktop --version
