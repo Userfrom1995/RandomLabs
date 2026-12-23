@@ -88,6 +88,7 @@ int g_coarse_wq = 0;   // coarse-mix weight numerator over 256 (0 = off)
 int g_coarse_num = 0;  // 0 = follow the fine EMA rate
 int g_coarse_key = 0;  // coarse context variant (0/1/2)
 int g_coarse_wq_sym[3] = {-1, -1, -1}; // per-symtype override, -1 = follow base
+int g_coarse_num_sym[3] = {-1, -1, -1}; // per-symtype rate override, -1 = follow base
 int g_coarse_gate = 0; // count-gate pseudocount K (0 = off)
 }
 
@@ -114,6 +115,16 @@ void learned_set_coarse_wq_sym(int sym, int v) {
 int learned_coarse_wq_for_sym(int sym) {
     int s = learned_coarse_wq_sym(sym);
     return s >= 0 ? s : g_coarse_wq;
+}
+int learned_coarse_num_sym(int sym) {
+    return (sym >= 0 && sym < 3) ? g_coarse_num_sym[sym] : -1;
+}
+void learned_set_coarse_num_sym(int sym, int v) {
+    if (sym >= 0 && sym < 3) g_coarse_num_sym[sym] = v;
+}
+int learned_coarse_num_for_sym(int sym) {
+    int s = learned_coarse_num_sym(sym);
+    return s >= 0 ? s : -1;
 }
 bool learned_coarse_active() {
     if (g_coarse_wq > 0) return true;

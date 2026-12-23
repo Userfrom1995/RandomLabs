@@ -184,3 +184,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (f92440e00) and the parent prism tree (34920139b) in /tmp and reproduced bench.json exactly on 8 sampled images at --effort 3, all pixel-exact: kodim01 500714 B vs 500931 B (-217, code 178 vs 146), kodim02 447202 vs 447473 (-271, largest claimed gain), kodim20 371978 vs 37
 - Commit: f92440e00
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51201782552
+
+## e0017 · 2026-12-23 19:16 UTC · accepted
+
+**Trial per-symtype coarse-rate code 194 at winning colour**
+
+- Hypothesis: Significance, sign and refinement bits want very different coarse-EMA adaptation speeds (fast for significance calibration, very slow for the persistent per-subband sign bias), so per-symtype coarse rates will beat the single-rate coarse codes 146/162/178 on every image.
+- Change: Added per-symtype coarse EMA rate overrides (learned_coarse_num_sym, -1 = follow base) to LearnedModel, saved/restored/reset by LearnedCodeGuard, probed via bench-subband --coarse-num0/1/2, and shipped the winning point as learned code 194 (pseudo 160, base coarse wq 51, sign wq 208, coarse rates sig 12 / sign 1 / ref 3 over 128) trialled at the winning colour in the effort>=3 mux (never-expand).
+- Next: Per-symtype fine EMA rates, or a second coarse EMA at a different granularity mixed in alongside code 194's rates; the coarse weight/rate grid around code 194 is a flat plateau (all-config oracle only ~700 B above the shipped config).
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.1436 (best before: 3.14822)
+- Critic: Independently rebuilt HEAD and the parent prism tree in /tmp and reproduced everything at --effort 3 on all Kodak-24: totals 11,141,377 B to 11,125,017 B (-16,360 B), every per-image size matching bench.json (mean 3.1436), all 24 new streams pixel-exact, all 24 parent streams also decode pixel-exact
+- Commit: 2b674fa8d
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51399962037

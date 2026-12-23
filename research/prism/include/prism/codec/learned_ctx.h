@@ -156,6 +156,12 @@ void learned_set_coarse_num(int v);
 // 2 = + parent_sig + (fc+dg > 0). Other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
+// Optional per-symtype coarse EMA rates (num over 128). Stored value -1
+// (default) means "follow learned_coarse_num"; any value >= 0 overrides the
+// base rate for that symtype only.
+int learned_coarse_num_sym(int sym);
+void learned_set_coarse_num_sym(int sym, int v);
+int learned_coarse_num_for_sym(int sym);
 // Optional per-symtype coarse weights (symtype 0 = significance, 1 = sign,
 // 2 = refinement). Stored value -1 (default) means "follow learned_coarse_wq";
 // any value >= 0 overrides the base weight for that symtype only. Sign bits
@@ -332,8 +338,10 @@ struct LearnedModel {
         if (learned_coarse_active()) {
             uint32_t cctx = coarse_ctx(f);
             uint16_t& cp0 = cema_[cctx];
-            const int cnum = learned_coarse_num() > 0 ? learned_coarse_num()
-                                                      : num;
+            const int cnum_sym = learned_coarse_num_for_sym((int)(f.symtype % 3u));
+            const int cnum = cnum_sym >= 0 ? cnum_sym
+                             : (learned_coarse_num() > 0 ? learned_coarse_num()
+                                                         : num);
             if (bit == 0)
                 cp0 += (uint16_t)(((uint32_t)(M - cp0) * (uint32_t)cnum) >> 7);
             else

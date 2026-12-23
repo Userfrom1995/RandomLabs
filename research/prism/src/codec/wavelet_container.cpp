@@ -67,6 +67,7 @@ struct LearnedCodeGuard {
     int prev_coarse_num_;
     int prev_coarse_key_;
     int prev_coarse_wq_sym_[3];
+    int prev_coarse_num_sym_[3];
     int prev_coarse_gate_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
@@ -77,6 +78,8 @@ struct LearnedCodeGuard {
           prev_coarse_key_(learned_coarse_key()),
           prev_coarse_wq_sym_{learned_coarse_wq_sym(0), learned_coarse_wq_sym(1),
                               learned_coarse_wq_sym(2)},
+          prev_coarse_num_sym_{learned_coarse_num_sym(0), learned_coarse_num_sym(1),
+                               learned_coarse_num_sym(2)},
           prev_coarse_gate_(learned_coarse_gate()),
           active_(code != 0) {
         if (!active_) return;
@@ -88,6 +91,9 @@ struct LearnedCodeGuard {
         learned_set_coarse_wq_sym(0, -1);
         learned_set_coarse_wq_sym(1, -1);
         learned_set_coarse_wq_sym(2, -1);
+        learned_set_coarse_num_sym(0, -1);
+        learned_set_coarse_num_sym(1, -1);
+        learned_set_coarse_num_sym(2, -1);
         learned_set_coarse_gate(0);
         if (code < 32) {
             int sh = (int)code;
@@ -122,6 +128,16 @@ struct LearnedCodeGuard {
                     learned_set_coarse_key(0);
                     learned_set_coarse_wq_sym(1, 90);
                     break;
+                case 10: // coarse wq 51/256 (sign 208/256), per-symtype coarse
+                         // rates over 128: sig 12, sign 1, refinement 3
+                    learned_set_pseudo(160.0f); learned_set_blend(0.0f);
+                    learned_set_coarse_wq(51); learned_set_coarse_num(6);
+                    learned_set_coarse_key(0);
+                    learned_set_coarse_wq_sym(1, 208);
+                    learned_set_coarse_num_sym(0, 12);
+                    learned_set_coarse_num_sym(1, 1);
+                    learned_set_coarse_num_sym(2, 3);
+                    break;
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;
             }
         }
@@ -138,6 +154,9 @@ struct LearnedCodeGuard {
         learned_set_coarse_wq_sym(0, prev_coarse_wq_sym_[0]);
         learned_set_coarse_wq_sym(1, prev_coarse_wq_sym_[1]);
         learned_set_coarse_wq_sym(2, prev_coarse_wq_sym_[2]);
+        learned_set_coarse_num_sym(0, prev_coarse_num_sym_[0]);
+        learned_set_coarse_num_sym(1, prev_coarse_num_sym_[1]);
+        learned_set_coarse_num_sym(2, prev_coarse_num_sym_[2]);
         learned_set_coarse_gate(prev_coarse_gate_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;

@@ -327,6 +327,34 @@ The best summaries are `research-complete-negative-ledger.md` and
   this runner is about 2x slower single-core than the runner quoted in
   the 2026-12-22 entry). check.sh 270/270 (ResidualRoundtripLearnedCode
   extended to code 178 + per-symtype/gate leak checks) + fuzz 300 PASS.
+- 2026-12-23 (per-symtype coarse EMA rates, code 194): the single coarse
+  rate forces one adaptation speed on three very different symbol kinds.
+  Added per-symtype coarse rate overrides (learned_coarse_num_sym, -1 =
+  follow base; bench-subband gained --coarse-num0/1/2) and probed at the
+  production winning colours on all 24 images (baseline binary reproduced
+  the accepted 11141377 B / 3.14822 exactly). Direction found by
+  coordinate sweeps (~130 configs): significance wants a FAST coarse EMA
+  (12/128), sign bits a very SLOW one (1/128: the per-subband sign bias is
+  a persistent long-run average, and it tolerates a huge weight 208/256),
+  refinement 3/128, with pseudo 160 and base weight 51. Sign rate 0 (frozen
+  0.5 coarse prior at high weight) was catastrophic (+71556 B). Extra
+  coarse key variants probed and not shipped: key +ppos (bitplane position)
+  was worse than key 0 at every base tried, key +ownmag was within noise
+  of key 0 at the winning point (13200 vs 13168 B gain), so neither was
+  kept. Shipped: pseudo_idx 10 (code 194: rate 2/128, pseudo 160, blend 0,
+  coarse wq 51, sign wq 208, coarse rates sig 12 / sign 1 / ref 3 over 128,
+  key 0; LearnedCodeGuard installs/restores the per-symtype rates and
+  resets them to -1 for every other code). The effort>=3 mux trials code
+  194 at the winning colour, keeping it only if smaller (never-expand).
+  Full-24 production encodes: -16360 B exactly as probed (11141377 to
+  11125017 B; kodim01 -492 B, largest kodim18 -1121 B; all 24 images win,
+  smallest kodim01), all 24 streams decode pixel-exact (cmp), all 24
+  pre-change baseline streams also decode pixel-exact with the new binary,
+  deterministic re-encode (identical sha256 on kodim07), CRC rejects a
+  corrupted stream. Sequential kodim01 encode 19.4 s vs 18.1 s baseline
+  on this runner (30 s limit). check.sh 270/270
+  (ResidualRoundtripLearnedCode extended to code 194 + per-symtype-rate
+  leak checks) + fuzz 300 PASS. Expected harness metric 3.1436.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -363,8 +391,15 @@ The best summaries are `research-complete-negative-ledger.md` and
    Update 2026-12-23: per-symtype weights probed: down-weighting any
    symtype hurts, count-gate is neutral-to-worse; sign weight 90 (base
    57, cnum10, pseudo96) shipped as code 178 (-3817 B full-24 oracle).
-   Left here: per-symtype coarse RATES, and a sign-tuned variant for the
-   code-162 images (kodim03/15/24 reject code 178);
+   Update 2026-12-23 (later): per-symtype coarse RATES shipped as code
+   194 (sig 12/128, sign 1/128 at wq 208, ref 3/128, pseudo 160, base wq
+   51; -16360 B, wins 24/24 including the old code-162 images kodim03/15/
+   24, so the sign-tuned-for-162 idea is superseded). Coarse keys +ppos
+   and +ownmag probed: ppos worse everywhere, ownmag within noise; not
+   shipped. Left here: finer per-symtype rate/weight picks around code
+   194 (coordinate plateau is flat to a few hundred bytes per step; the
+   full ~130-config oracle top was only ~700 B above the shipped single
+   config), and per-symtype FINE EMA rates;
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.
