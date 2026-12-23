@@ -172,3 +172,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (321653467) and parent (c475c7772) binaries in /tmp and reproduced the claims at --effort 3: kodim01 500931 B vs parent 502541 B (-1610), kodim03 -2208 B, kodim05 -864 B and kodim06 -2616 B (exactly the claimed smallest/largest gains), kodim20 -2417 B, plus kodim13 571017 
 - Commit: 321653467
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51031818875
+
+## e0016 · 2026-12-23 00:56 UTC · accepted
+
+**Trial sign-weight coarse-EMA code 178 at winning colour**
+
+- Hypothesis: Sign bits benefit from a stronger coarse-EMA mix than significance/refinement bits, because sign bias per subband is a persistent per-image calibration the fine starved contexts miss; a per-symtype sign weight (90/256 vs base 57/256) should therefore beat the single-weight coarse codes 146/162.
+- Change: Added optional per-symtype coarse weights and a count-gate to LearnedModel (default off, byte-identical when unused), probed them with bench-subband flags, and shipped the winning point (rate 2, pseudo 96, base coarse wq57 at rate 10/128, sign wq90) as learned code 178 (pseudo_idx 9), trial-encoded at the winning colour in the effort>=3 mux under LEARNED_EMA_FLAG with never-expand selection. Learn
+- Next: Probe per-symtype coarse rates (sign rate separately from significance/refinement) and a sign-tuned variant for the code-162 images kodim03/15/24, which reject code 178; also coarse-mix trialled at every mux colour remains untested.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14822 (best before: 3.1493)
+- Critic: Independently rebuilt HEAD (f92440e00) and the parent prism tree (34920139b) in /tmp and reproduced bench.json exactly on 8 sampled images at --effort 3, all pixel-exact: kodim01 500714 B vs 500931 B (-217, code 178 vs 146), kodim02 447202 vs 447473 (-271, largest claimed gain), kodim20 371978 vs 37
+- Commit: f92440e00
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51201782552

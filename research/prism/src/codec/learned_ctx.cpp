@@ -87,6 +87,8 @@ int g_ema_num = 0; // 0 = derive rate numerator from g_ema_shift (legacy)
 int g_coarse_wq = 0;   // coarse-mix weight numerator over 256 (0 = off)
 int g_coarse_num = 0;  // 0 = follow the fine EMA rate
 int g_coarse_key = 0;  // coarse context variant (0/1/2)
+int g_coarse_wq_sym[3] = {-1, -1, -1}; // per-symtype override, -1 = follow base
+int g_coarse_gate = 0; // count-gate pseudocount K (0 = off)
 }
 
 float learned_blend() { return g_blend; }
@@ -103,6 +105,23 @@ int learned_coarse_num() { return g_coarse_num; }
 void learned_set_coarse_num(int v) { g_coarse_num = v; }
 int learned_coarse_key() { return g_coarse_key; }
 void learned_set_coarse_key(int v) { g_coarse_key = v; }
+int learned_coarse_wq_sym(int sym) {
+    return (sym >= 0 && sym < 3) ? g_coarse_wq_sym[sym] : -1;
+}
+void learned_set_coarse_wq_sym(int sym, int v) {
+    if (sym >= 0 && sym < 3) g_coarse_wq_sym[sym] = v;
+}
+int learned_coarse_wq_for_sym(int sym) {
+    int s = learned_coarse_wq_sym(sym);
+    return s >= 0 ? s : g_coarse_wq;
+}
+bool learned_coarse_active() {
+    if (g_coarse_wq > 0) return true;
+    return g_coarse_wq_sym[0] > 0 || g_coarse_wq_sym[1] > 0 ||
+           g_coarse_wq_sym[2] > 0;
+}
+int learned_coarse_gate() { return g_coarse_gate; }
+void learned_set_coarse_gate(int v) { g_coarse_gate = v; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9

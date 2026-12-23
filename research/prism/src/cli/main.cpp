@@ -4686,13 +4686,20 @@ int main(int argc, char* argv[]) {
                         // production stream on 24/24 images (-44071 B incl.
                         // the flag byte) and the pair oracle is -44785 B.
                         // Each trial is kept only if the total stream
-                        // (incl. the 1 signalling byte) is smaller.
+                        // (incl. the 1 signalling byte) is smaller. Code 178
+                        // adds a per-symtype sign weight (wq 90 for sign
+                        // bits, 57 otherwise, coarse rate 10/128, pseudo
+                        // 96): probed on all 24 winning colours it beat the
+                        // pre-trial production stream on 21/24 images
+                        // (-3817 B never-expand oracle incl. the flag byte);
+                        // a pseudo-64 sibling added only -101 B, not shipped.
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                             LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
                             LEARNED_CODE_S6_P96_B02,
                             LEARNED_CODE_R2_P64_C57_12,
-                            LEARNED_CODE_R2_P96_C51_16};
+                            LEARNED_CODE_R2_P96_C51_16,
+                            LEARNED_CODE_R2_P96_C57_10_S90};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -6141,6 +6148,8 @@ int main(int argc, char* argv[]) {
             int coarse_wq_override = -1;   // --coarse-wq <n>: coarse EMA mix weight numerator over 256
             int coarse_num_override = -1;  // --coarse-num <n>: coarse EMA rate numerator over 128
             int coarse_key_override = -1;  // --coarse-key <0|1|2>: coarse context variant
+            int coarse_wq_sym_override[3] = {-1, -1, -1}; // --coarse-wq0/1/2 <n>
+            int coarse_gate_override = -1; // --coarse-gate <K>: count-gate pseudocount
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6166,6 +6175,10 @@ int main(int argc, char* argv[]) {
                 else if (a == "--coarse-wq" && i + 1 < argc) coarse_wq_override = std::stoi(argv[++i]);
                 else if (a == "--coarse-num" && i + 1 < argc) coarse_num_override = std::stoi(argv[++i]);
                 else if (a == "--coarse-key" && i + 1 < argc) coarse_key_override = std::stoi(argv[++i]);
+                else if (a == "--coarse-wq0" && i + 1 < argc) coarse_wq_sym_override[0] = std::stoi(argv[++i]);
+                else if (a == "--coarse-wq1" && i + 1 < argc) coarse_wq_sym_override[1] = std::stoi(argv[++i]);
+                else if (a == "--coarse-wq2" && i + 1 < argc) coarse_wq_sym_override[2] = std::stoi(argv[++i]);
+                else if (a == "--coarse-gate" && i + 1 < argc) coarse_gate_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6192,6 +6205,9 @@ int main(int argc, char* argv[]) {
             if (coarse_wq_override >= 0) learned_set_coarse_wq(coarse_wq_override);
             if (coarse_num_override >= 0) learned_set_coarse_num(coarse_num_override);
             if (coarse_key_override >= 0) learned_set_coarse_key(coarse_key_override);
+            for (int s = 0; s < 3; ++s)
+                if (coarse_wq_sym_override[s] >= 0) learned_set_coarse_wq_sym(s, coarse_wq_sym_override[s]);
+            if (coarse_gate_override >= 0) learned_set_coarse_gate(coarse_gate_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

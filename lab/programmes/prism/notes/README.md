@@ -298,6 +298,35 @@ The best summaries are `research-complete-negative-ledger.md` and
   (ResidualRoundtripLearnedCode extended to the new codes + coarse
   restore + interleave decode) + fuzz 300 PASS; deterministic re-encode
   (identical sha256 on kodim07), CRC rejects corruption.
+- 2026-12-23 (per-symtype sign-weight coarse code 178): probed per-symtype
+  coarse weights and a coarse count-gate (bench-subband gained
+  --coarse-wq0/1/2 and --coarse-gate; sample-8 at winning colours, then
+  full-24). Down-weighting any symtype hurts (sign off +4357 B, sign half
+  +1652 B, refinement off +668 B, significance off +11673 B on sample-8 vs
+  code 146), gate K=8 was neutral (+2 B) and K=32 worse (+109 B), and
+  up-weighting significance (76) or refinement (90) also hurt. The one
+  consistent direction was sign UP: wq1=90 at base wq57/cnum12 won -471 B
+  sample-8 (7/8), and the refined point pseudo96, base wq57, cnum10,
+  sign wq90 (rate 2) was best. Full-24 probe at winning colours (+1
+  signalling byte): that setting alone is a never-expand oracle of
+  -3817 B (21/24 images gain, -13 to -271 B; kodim03/15/24 keep code 162),
+  its pseudo-64 sibling -2545 B with combined oracle -3918 B, so only the
+  pseudo-96 form shipped as pseudo_idx 9 (code 178:
+  LEARNED_CODE_R2_P96_C57_10_S90; LearnedCodeGuard installs/restores the
+  per-symtype weights and gate, defaulting them off for every other code).
+  The effort>=3 mux trials code 178 at the winning colour after the
+  existing codes, keeping it only if the total stream is smaller
+  (never-expand). Pre-change streams decode pixel-exact with the new
+  binary (all 24 baseline streams cmp-verified). Full-24 production
+  encodes with the new binary: -3817 B exactly as probed (11145194 to
+  11141377 B; kodim01 -217 B, largest kodim02 -271 B; kodim03/15/24
+  byte-identical, code 162 kept), all 24 new streams decode pixel-exact
+  (cmp), deterministic re-encode (identical sha256 on kodim07), CRC
+  rejects corruption. Sequential kodim01 encode on the session runner
+  51.6 s vs 48.5 s for a baseline-equivalent binary (+1 trial encode;
+  this runner is about 2x slower single-core than the runner quoted in
+  the 2026-12-22 entry). check.sh 270/270 (ResidualRoundtripLearnedCode
+  extended to code 178 + per-symtype/gate leak checks) + fuzz 300 PASS.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -328,9 +357,14 @@ The best summaries are `research-complete-negative-ledger.md` and
    (-44785 B full-24). Coarse-key variants +parent_sig and
    +neighbour-present measured worse on sample-8; coarse rates 24-32/128
    and weight 90/256 fall off the plateau. Left in this family:
-   per-symtype coarse weights, coarse mix trialled at every mux colour
+   coarse mix trialled at every mux colour
    (untested; the EMA6 analogue measured 0), and finer per-image
-   weight/rate picks (the plateau is flat to a few hundred bytes);
+   weight/rate picks (the plateau is flat to a few hundred bytes).
+   Update 2026-12-23: per-symtype weights probed: down-weighting any
+   symtype hurts, count-gate is neutral-to-worse; sign weight 90 (base
+   57, cnum10, pseudo96) shipped as code 178 (-3817 B full-24 oracle).
+   Left here: per-symtype coarse RATES, and a sign-tuned variant for the
+   code-162 images (kodim03/15/24 reject code 178);
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

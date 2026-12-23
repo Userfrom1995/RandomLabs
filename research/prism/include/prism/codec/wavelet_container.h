@@ -55,7 +55,9 @@ static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FL
 // the integer coarse-EMA mix (see LearnedModel::coarse_ctx in learned_ctx.h;
 // key variant 0, coarse rate numerator over 128, weight numerator over 256):
 // 7 -> pseudo 64 blend 0, coarse wq 57 cnum 12; 8 -> pseudo 96 blend 0, coarse
-// wq 51 cnum 16. Values < 32 keep the legacy meaning (the byte IS the EMA
+// wq 51 cnum 16. pseudo_idx 9 is the coarse mix with a per-symtype sign
+// weight: pseudo 96 blend 0, coarse wq 57 cnum 10, but wq 90 for sign bits.
+// Values < 32 keep the legacy meaning (the byte IS the EMA
 // shift, pseudo 64 blend 0), so streams written with code 6 decode unchanged.
 constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
 constexpr uint8_t LEARNED_CODE_S6_P96 = 50;   // rate 2/128 (shift 6), pseudo 96
@@ -64,6 +66,7 @@ constexpr uint8_t LEARNED_CODE_S6_P64_B02 = 82; // rate 2/128 (shift 6), pseudo 
 constexpr uint8_t LEARNED_CODE_S6_P96_B02 = 98; // rate 2/128 (shift 6), pseudo 96, blend 0.02
 constexpr uint8_t LEARNED_CODE_R2_P64_C57_12 = 146; // rate 2, pseudo 64, integer coarse wq57 cnum12
 constexpr uint8_t LEARNED_CODE_R2_P96_C51_16 = 162; // rate 2, pseudo 96, integer coarse wq51 cnum16
+constexpr uint8_t LEARNED_CODE_R2_P96_C57_10_S90 = 178; // rate 2, pseudo 96, coarse wq57 cnum10, sign wq90
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

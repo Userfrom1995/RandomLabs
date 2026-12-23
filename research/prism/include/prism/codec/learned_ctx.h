@@ -156,6 +156,22 @@ void learned_set_coarse_num(int v);
 // 2 = + parent_sig + (fc+dg > 0). Other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
+// Optional per-symtype coarse weights (symtype 0 = significance, 1 = sign,
+// 2 = refinement). Stored value -1 (default) means "follow learned_coarse_wq";
+// any value >= 0 overrides the base weight for that symtype only. Sign bits
+// are near-balanced, so their coarse calibration may want a much smaller
+// weight than significance bits.
+int learned_coarse_wq_sym(int sym);
+void learned_set_coarse_wq_sym(int sym, int v);
+int learned_coarse_wq_for_sym(int sym);
+// True when any coarse weight (base or per-symtype) is positive.
+bool learned_coarse_active();
+// Optional count gate on the coarse weight: when K > 0 the effective weight
+// is scaled by n/(n+K) where n is the number of symbols already seen in that
+// coarse context, so early symbols in a subband (coarse EMA still near its
+// neutral start) are barely pulled toward 0.5. 0 (default) = off.
+int learned_coarse_gate();
+void learned_set_coarse_gate(int v);
 
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
@@ -220,6 +236,7 @@ struct LearnedModel {
         ema_.assign(FINE_POOL, M / 2);
         count_.assign(FINE_POOL, 0);
         cema_.assign(COARSE_POOL, M / 2);
+        ccount_.assign(COARSE_POOL, 0);
     }
 
     static uint32_t fine_ctx(const LCFeat& f) {
@@ -286,10 +303,17 @@ struct LearnedModel {
     // Integer linear blend with the coarse EMA (see learned_coarse_wq).
     // cw == 0 (the default) returns the fine prediction unchanged.
     int mix_coarse(int fine_p0, const LCFeat& f) const {
-        int cw = learned_coarse_wq();
+        int cw = learned_coarse_wq_for_sym((int)f.symtype);
         if (cw <= 0) return fine_p0;
         if (cw > 256) cw = 256;
-        int cp = cema_[coarse_ctx(f)];
+        uint32_t ctx = coarse_ctx(f);
+        int gate = learned_coarse_gate();
+        if (gate > 0) {
+            int n = (int)ccount_[ctx];
+            cw = cw * n / (n + gate);
+            if (cw <= 0) return fine_p0;
+        }
+        int cp = cema_[ctx];
         return ((256 - cw) * fine_p0 + cw * cp + 128) >> 8;
     }
 
@@ -305,8 +329,9 @@ struct LearnedModel {
         if (p0 < 1) p0 = 1;
         if (p0 > M - 1) p0 = (uint16_t)(M - 1);
         if (count_[c] < 0xFFFFu) ++count_[c];
-        if (learned_coarse_wq() > 0) {
-            uint16_t& cp0 = cema_[coarse_ctx(f)];
+        if (learned_coarse_active()) {
+            uint32_t cctx = coarse_ctx(f);
+            uint16_t& cp0 = cema_[cctx];
             const int cnum = learned_coarse_num() > 0 ? learned_coarse_num()
                                                       : num;
             if (bit == 0)
@@ -315,6 +340,7 @@ struct LearnedModel {
                 cp0 -= (uint16_t)(((uint32_t)cp0 * (uint32_t)cnum) >> 7);
             if (cp0 < 1) cp0 = 1;
             if (cp0 > M - 1) cp0 = (uint16_t)(M - 1);
+            if (ccount_[cctx] < 0xFFFFFFu) ++ccount_[cctx];
         }
     }
 
@@ -351,6 +377,7 @@ private:
     std::vector<uint16_t> ema_;
     std::vector<uint32_t> count_;
     std::vector<uint16_t> cema_; // coarse-mix EMA (see COARSE_POOL)
+    std::vector<uint32_t> ccount_; // coarse-mix sample counts (gate)
 };
 
 // R9 global switch + runtime setter (default OFF so existing paths are unchanged).
