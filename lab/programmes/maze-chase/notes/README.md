@@ -502,6 +502,57 @@ has no clock anywhere (`Clock`/`mode_t` grep over
 `crates/desktop/src` is empty), so Sprint and Time Attack hide
 their budgets there too; only the terminal shows CLOCK.
 
+## Done (2026-12-24 session): mode clock in the desktop HUD
+
+Probe before (temporary desktop pixel probe, since removed; same
+render path as `tester_hud_floor`): a Sprint frame at 1100x760 with
+`mode_t` 0 and one with `mode_t` 42.3 were pixel-identical (the
+desktop HUD had no clock at any size, as noted last session), and
+the tallest HUD stack (flashing fright, ripe relish, game over,
+FPS) put its lowest ink at row 251 at the 492x296 minimum (hint
+bar at 277, slack 26) and row 345 at the 365 px full-stack switch
+(hint at 346, slack 1), so a plain extra row at the full step
+would paint through the hint bar at 365. Fix, desktop layer only
+(no engine or wasm change):
+
+- `crates/desktop/src/render.rs`: a `mode_clock` helper reads
+  `mode_t` against the tuning-table budgets (120 s time attack,
+  300 s sprint par; untimed modes return none, non-finite or
+  negative elapsed reads as 0) and `render_hud` paints
+  `CLOCK 42.3S / 300S` in text colour directly under MODE, at
+  compact and full sizes alike. When a clock row is present the
+  full step tightens from 22 px to 19 px per row, so the existing
+  365 px switch still clears for timed modes with every row shown;
+  untimed modes keep the old step and paint byte-identical frames.
+- Docs: `docs/desktop.md` and the extra-modes row of
+  `docs/feature-matrix.md`, HTML regenerated.
+
+Measured after (same pixel probe): Sprint frames at `mode_t` 0
+and 42.3 now differ; the tallest timed stack puts lowest ink at
+row 268 at 296 px (slack 9) and row 328 at 365 px and 760 px
+(hint at 346 and 741), classic unchanged at 251/345. The clock
+string measures 214 px at HUD scale 2 for `42.3S / 300S` (226 px
+at 999.9S), inside the 232 px HUD panel. Three new render tests
+pin the helper (timed only, budgets, hostile values), the pixels
+(mode_t changes timed frames only inside the HUD panel, classic
+frames identical), and the tallest timed stack clearing the hint
+bar at both 296 and 365 with the full stack active at 365. The
+committed `tester_hud_floor` suite still passes unchanged. Full
+check green (652 tests, verify 19/19, wasm byte-identical at
+213,544 bytes); one manual workspace rerun between check runs hit
+the unrelated terminal resize-race flake, which passes standalone
+(5/5) and in the check run.
+
+Ruled out: raising `FULL_HUD_MIN_H` to fit the row (that would
+delay FPS/TUNE for every mode at 365..386 px to fit a timed-only
+row, and move the switch `tester_hud_floor` pins); a same-line
+`TIME ATTACK 42.3S / 120S` form (25 cells at 298 px, past the
+232 px panel). Tradeoff accepted: timed full stacks space rows
+19 px instead of 22 px; an elapsed past 999.9 s widens past the
+panel but frame text is clip-safe, and Time Attack ends at 120 s
+(the sprint clock only advances in Play, so a stalled sprint is
+the only way there).
+
 ## Next steps
 
 1. The relish value still lives only in the full HUD below the
@@ -512,10 +563,12 @@ their budgets there too; only the terminal shows CLOCK.
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-2. The desktop GUI HUD has no mode clock (grep-confirmed): the
-   same elapsed/budget pair the web bridge now exports could
-   ride its HUD for Sprint/Time Attack, mirroring the terminal
-   CLOCK row the web row now follows.
+2. The terminal CLOCK line shows elapsed only (side panel and
+   compact top bar in `crates/terminal/src/chrome.rs`): appending
+   the tuning budget, as the web and desktop rows now show, would
+   make the terminal the last layer hiding the par/time-up limit,
+   subject to the compact bar width and the CLOCK-token parsers in
+   the terminal tester suites.
 3. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.

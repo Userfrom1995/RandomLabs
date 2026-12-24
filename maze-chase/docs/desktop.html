@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- generated from docs/desktop.md; source-bytes: 12468; source-fnv: 8ca45d882e73f356; output-fnv: 072ea894ec01e20e -->
+<!-- generated from docs/desktop.md; source-bytes: 12836; source-fnv: 5f6f26ad38eee538; output-fnv: c56aac36ace938ee -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -94,7 +94,7 @@ Options:
   --dir &lt;path&gt;                 config/scores directory (default ~/.maze-chase)
   --probe &lt;frames&gt; &lt;shot.ppm&gt;  render N frames, save a screenshot, exit
   --help / --version</code></pre>
-<p>The window opens at 1100x760 and rescales live: the board renders at an integer magnification with a side HUD, and windows too small for scale 1 show a too-small card instead of a clipped game. <code>F</code> toggles borderless fullscreen at runtime.</p>
+<p>The window opens at 1100x760 and rescales live: the board renders at an integer magnification with a side HUD, and windows too small for scale 1 show a too-small card instead of a clipped game. <code>F</code> toggles borderless fullscreen at runtime. In the timed modes (Sprint and Time Attack) the HUD also shows a CLOCK row under MODE: elapsed seconds in tenths against the budget from the engine tuning table (the 300 s sprint par, the 120 s time-up limit), at every window size that fits play. Untimed modes show no clock row. The terminal CLOCK row and the browser HUD Clock row show the same elapsed/budget pair.</p>
 <p>Window sizing is in physical pixels, so a HiDPI display renders at its real density instead of at the logical size, and a display change re-reads the scale factor and repaints. Frames stay bounded: a window larger than the 16.7M-pixel software budget renders at the largest proportional size inside it and is scaled up on presentation, with a one-time stderr reason and a <code>(scaled render)</code> title suffix rather than a silent freeze. The event loop only runs continuous frames while playing (or while <code>--probe</code> counts down); menus, help, scores, settings, pause, and game-over schedule no continuous frames, and a bounded 16 ms gamepad poll redraws only on input, so an idle window does no continuous rendering.</p>
 <h2 id="controls">Controls</h2>
 <p>Keyboard (physical codes, layout-independent; remappable in Settings/Keybinds): arrows or WASD steer, <code>P</code> pauses, <code>M</code> mutes, <code>F</code> fullscreen, <code>Esc</code> menus/back.</p>

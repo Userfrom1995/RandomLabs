@@ -35,7 +35,9 @@ pub const HUD_SCALE: u32 = 2;
 /// Smallest window height where the full HUD stack (including the
 /// optional FPS and TUNE rows and a game-over row) clears the hint bar.
 /// At the old 363 px switch the TUNE row's face reached the hint line;
-/// the tallest stack needs 365.
+/// the tallest stack needs 365. Timed modes add the CLOCK row under
+/// MODE and tighten the full step (see [`render_hud`]), so the same
+/// switch clears for them too.
 const FULL_HUD_MIN_H: u32 = 365;
 
 /// Fitted play layout for a `w`x`h` window.
@@ -331,14 +333,53 @@ fn render_small(f: &mut Frame, theme: &Theme) -> Frame {
     out
 }
 
+/// Timed-mode clock line for the HUD: elapsed tenths against the mode
+/// budget from the engine tuning table (the 120 s time-up limit, the
+/// 300 s sprint par), mirroring the terminal CLOCK row's tenths and
+/// the browser HUD Clock row's elapsed/budget form. Untimed modes run
+/// no clock and return `None`. A non-finite or negative elapsed reads
+/// as 0, so a hostile `mode_t` can never paint garbage or panic.
+fn mode_clock(game: &Game) -> Option<String> {
+    use maze_chase_engine::modes::GameMode;
+    use maze_chase_engine::tuning;
+    let limit = match game.mode {
+        GameMode::TimeAttack => tuning::TIME_ATTACK_S,
+        GameMode::Sprint => tuning::SPRINT_PAR_S,
+        _ => return None,
+    };
+    let elapsed = if game.mode_t.is_finite() && game.mode_t > 0.0 {
+        game.mode_t
+    } else {
+        0.0
+    };
+    let limit_text = if limit.fract() == 0.0 {
+        format!("{limit:.0}")
+    } else {
+        format!("{limit:.1}")
+    };
+    Some(format!("CLOCK {elapsed:.1}S / {limit_text}S"))
+}
+
 fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Layout) -> i32 {
     let s = HUD_SCALE;
     let mut y = lay.hy;
     let x = lay.hx;
     // Compact windows use a tighter line step and omit the optional
     // diagnostics rows; the full stack does not fit at the 492x296 floor.
+    // A timed mode adds the CLOCK row under MODE, so its full stack
+    // tightens the step by 3 px per row: at the 365 px switch the
+    // tallest timed stack (fright flash, relish, game over, FPS,
+    // TUNE) then clears the hint bar with the same switch untimed
+    // modes use at their looser step.
+    let clock = mode_clock(game);
     let compact = f.h < FULL_HUD_MIN_H;
-    let step_add = if compact { 1 } else { 6 };
+    let step_add = if compact {
+        1
+    } else if clock.is_some() {
+        3
+    } else {
+        6
+    };
     let step = |y: &mut i32| {
         *y += font::LINE as i32 * s as i32 + step_add;
     };
@@ -403,6 +444,10 @@ fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Lay
     };
     f.text(mode, x, y, s, theme.dim_text, None);
     step(&mut y);
+    if let Some(clock) = &clock {
+        f.text(clock, x, y, s, theme.text, None);
+        step(&mut y);
+    }
     if game.wardens.fright_flashing() {
         let lit = anim::fright_bar_segments(game.wardens.fright_t).min(30) as u32;
         if hud.flash && !hud.reduced_motion {
@@ -649,6 +694,120 @@ mod tests {
                     f.get(x, y),
                     Some(bg),
                     "HUD paints below the hint bar at ({x},{y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mode_clock_line_is_timed_only_and_guarded() {
+        use maze_chase_engine::modes::GameMode;
+        let mut sprint = Game::with_mode(7, 1, GameMode::Sprint);
+        assert_eq!(
+            mode_clock(&sprint).as_deref(),
+            Some("CLOCK 0.0S / 300S"),
+            "fresh sprint reads zero against the par"
+        );
+        sprint.mode_t = 42.3;
+        assert_eq!(
+            mode_clock(&sprint).as_deref(),
+            Some("CLOCK 42.3S / 300S"),
+            "sprint budget is the tuning-table par"
+        );
+        let mut attack = Game::with_mode(7, 1, GameMode::TimeAttack);
+        attack.mode_t = 42.3;
+        assert_eq!(
+            mode_clock(&attack).as_deref(),
+            Some("CLOCK 42.3S / 120S"),
+            "time-attack budget is the tuning-table limit"
+        );
+        for mode in [GameMode::Classic, GameMode::FrightFrenzy] {
+            let mut game = Game::with_mode(7, 1, mode);
+            game.mode_t = 42.3;
+            assert_eq!(mode_clock(&game), None, "{mode:?} runs no clock");
+        }
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0] {
+            sprint.mode_t = bad;
+            assert_eq!(
+                mode_clock(&sprint).as_deref(),
+                Some("CLOCK 0.0S / 300S"),
+                "hostile mode_t {bad} reads as zero"
+            );
+        }
+    }
+
+    #[test]
+    fn mode_clock_paints_from_mode_t_in_timed_modes_only() {
+        use maze_chase_engine::modes::GameMode;
+        for mode in [GameMode::Sprint, GameMode::TimeAttack] {
+            let lay = layout(1100, 760);
+            let mut game = Game::with_mode(7, 1, mode);
+            game.mode_t = 0.0;
+            let fresh = render_play(&game, theme(), hud(), 1100, 760).unwrap();
+            game.mode_t = 42.3;
+            let played = render_play(&game, theme(), hud(), 1100, 760).unwrap();
+            assert_ne!(
+                fresh.px, played.px,
+                "{mode:?} clock must paint from mode_t"
+            );
+            for y in 0..760i32 {
+                for x in 0..1100i32 {
+                    if fresh.get(x, y) != played.get(x, y) {
+                        assert!(
+                            x >= lay.hx,
+                            "{mode:?} mode_t change painted outside the HUD panel at ({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+        // Untimed modes: mode_t never reaches the frame.
+        let mut classic = Game::new(7, 1);
+        let fresh = render_play(&classic, theme(), hud(), 1100, 760).unwrap();
+        classic.mode_t = 42.3;
+        let played = render_play(&classic, theme(), hud(), 1100, 760).unwrap();
+        assert_eq!(fresh.px, played.px, "classic paints no clock from mode_t");
+    }
+
+    #[test]
+    fn timed_tallest_hud_clears_the_hint_bar_at_min_and_switch() {
+        use maze_chase_engine::modes::GameMode;
+        // Tallest timed stack: flashing fright, ripe relish, game over,
+        // plus the FPS/TUNE diagnostics the full stack carries.
+        let mut game = Game::with_mode(7, 1, GameMode::TimeAttack);
+        game.mode_t = 42.3;
+        game.wardens.start_fright(6.0);
+        game.wardens.fright_t = 1.2;
+        game.relish.active = true;
+        game.relish.value = 1000;
+        game.state = GameState::Over;
+        let hud = Hud {
+            fps: Some(60.0),
+            ticker: Some(""),
+            ..hud()
+        };
+        let bg = crate::frame::pack(theme().bg);
+        for h in [MIN_H, FULL_HUD_MIN_H] {
+            let lay = layout(MIN_W, h);
+            let f = render_play(&game, theme(), hud, MIN_W, h).unwrap();
+            let mut lowest = -1i32;
+            for y in 0..h as i32 {
+                for x in lay.hx..MIN_W as i32 - PAD {
+                    if f.get(x, y) != Some(bg) {
+                        lowest = y;
+                    }
+                }
+            }
+            let hint_top = h as i32 - PAD - font::text_height(1, 1) as i32;
+            assert!(lowest >= 0, "timed HUD paints no ink at {h}px");
+            assert!(
+                lowest < hint_top,
+                "timed HUD ink reaches {lowest} but the hint bar starts at {hint_top} ({h}px)"
+            );
+            if h == FULL_HUD_MIN_H {
+                assert!(
+                    lowest > 300,
+                    "full timed stack must be active at {h}px (lowest ink {lowest})"
                 );
             }
         }

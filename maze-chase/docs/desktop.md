@@ -111,7 +111,12 @@ Options:
 The window opens at 1100x760 and rescales live: the board renders at an
 integer magnification with a side HUD, and windows too small for scale 1
 show a too-small card instead of a clipped game. `F` toggles
-borderless fullscreen at runtime.
+borderless fullscreen at runtime. In the timed modes (Sprint and Time
+Attack) the HUD also shows a CLOCK row under MODE: elapsed seconds in
+tenths against the budget from the engine tuning table (the 300 s
+sprint par, the 120 s time-up limit), at every window size that fits
+play. Untimed modes show no clock row. The terminal CLOCK row and the
+browser HUD Clock row show the same elapsed/budget pair.
 
 Window sizing is in physical pixels, so a HiDPI display renders at its
 real density instead of at the logical size, and a display change
