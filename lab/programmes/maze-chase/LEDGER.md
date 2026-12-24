@@ -100,3 +100,13 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: mc_mode_elapsed/mc_mode_limit read engine mode_t and the tuning-table budgets actually used for time-up (120s) and sprint spare bonus (300s), finite/clamped in Rust and re-guarded in JS, with no JS-side constants, no engine change, and no test weakened (badge and worst-case assertions stre
 - Commit: fadcd9257
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51304863145
+
+## e0010 · 2026-12-24 17:55 UTC · rejected-check
+
+**Show mode clock in desktop HUD**
+
+- Hypothesis: A Sprint or Time Attack player on desktop cannot see the budget they play against, because the desktop HUD shows MODE but no clock; adding a CLOCK row under MODE, reading elapsed tenths against the tuning-table budget, will make the par and time-up limit visible at every play size without moving the 365 px full-stack switch or changing untimed frames.
+- Change: Desktop render only (crates/desktop/src/render.rs): a guarded mode_clock helper formats CLOCK elapsed/budget from mode_t and the tuning constants (120 s time attack, 300 s sprint par, none untimed, hostile elapsed reads as 0), painted under MODE at compact and full sizes; timed full stacks tighten the row step from 22 px to 19 px so the tallest stack still clears the hint bar at the 365 px switch.
+- Next: The terminal CLOCK line shows elapsed only: appending the tuning budget there (as web and desktop now show) would make the terminal the last layer hiding the par/time-up limit, subject to compact bar width and the CLOCK-token tester parsers.
+- Attempt kept on branch `lab/attempts/maze-chase/20261224-1746`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51637311283
