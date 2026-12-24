@@ -4703,6 +4703,18 @@ int main(int argc, char* argv[]) {
                         // flag byte): significance calibration wants a fast
                         // coarse EMA while the near-balanced sign bias is a
                         // slow, persistent per-subband average.
+                        // Per-symtype fine-pseudocount trial (code 210) on
+                        // the code-194 coarse base: sign bits take weight
+                        // from their fine EMA after a handful of samples
+                        // (pseudo 8), refinement bits lean harder on the MLP
+                        // prior (pseudo 384), significance keeps 160, the
+                        // coarse sign weight drops to 160 and the coarse
+                        // significance rate rises to 16/128. Per-symtype fine
+                        // EMA rates were swept first and were flat (best
+                        // -121 B on an 8-image sample); the pseudocounts
+                        // won on all 24 winning colours (-3449 B vs the
+                        // code-194 stream, smallest kodim02 -10 B), so only
+                        // this point ships.
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                             LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
@@ -4710,7 +4722,8 @@ int main(int argc, char* argv[]) {
                             LEARNED_CODE_R2_P64_C57_12,
                             LEARNED_CODE_R2_P96_C51_16,
                             LEARNED_CODE_R2_P96_C57_10_S90,
-                            LEARNED_CODE_R2_P160_C51_SYMRATES};
+                            LEARNED_CODE_R2_P160_C51_SYMRATES,
+                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -6162,6 +6175,8 @@ int main(int argc, char* argv[]) {
             int coarse_wq_sym_override[3] = {-1, -1, -1}; // --coarse-wq0/1/2 <n>
             int coarse_num_sym_override[3] = {-1, -1, -1}; // --coarse-num0/1/2 <n>
             int coarse_gate_override = -1; // --coarse-gate <K>: count-gate pseudocount
+            int ema_num_sym_override[3] = {-1, -1, -1}; // --ema-num0/1/2 <n>: per-symtype fine EMA rate
+            float pseudo_sym_override[3] = {-1.0f, -1.0f, -1.0f}; // --pseudo0/1/2 <K>
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6194,6 +6209,12 @@ int main(int argc, char* argv[]) {
                 else if (a == "--coarse-num1" && i + 1 < argc) coarse_num_sym_override[1] = std::stoi(argv[++i]);
                 else if (a == "--coarse-num2" && i + 1 < argc) coarse_num_sym_override[2] = std::stoi(argv[++i]);
                 else if (a == "--coarse-gate" && i + 1 < argc) coarse_gate_override = std::stoi(argv[++i]);
+                else if (a == "--ema-num0" && i + 1 < argc) ema_num_sym_override[0] = std::stoi(argv[++i]);
+                else if (a == "--ema-num1" && i + 1 < argc) ema_num_sym_override[1] = std::stoi(argv[++i]);
+                else if (a == "--ema-num2" && i + 1 < argc) ema_num_sym_override[2] = std::stoi(argv[++i]);
+                else if (a == "--pseudo0" && i + 1 < argc) pseudo_sym_override[0] = std::stof(argv[++i]);
+                else if (a == "--pseudo1" && i + 1 < argc) pseudo_sym_override[1] = std::stof(argv[++i]);
+                else if (a == "--pseudo2" && i + 1 < argc) pseudo_sym_override[2] = std::stof(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6225,6 +6246,10 @@ int main(int argc, char* argv[]) {
             for (int s = 0; s < 3; ++s)
                 if (coarse_num_sym_override[s] >= 0) learned_set_coarse_num_sym(s, coarse_num_sym_override[s]);
             if (coarse_gate_override >= 0) learned_set_coarse_gate(coarse_gate_override);
+            for (int s = 0; s < 3; ++s)
+                if (ema_num_sym_override[s] >= 0) learned_set_ema_num_sym(s, ema_num_sym_override[s]);
+            for (int s = 0; s < 3; ++s)
+                if (pseudo_sym_override[s] >= 0.0f) learned_set_pseudo_sym(s, pseudo_sym_override[s]);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

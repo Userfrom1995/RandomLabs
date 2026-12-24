@@ -196,3 +196,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and the parent prism tree in /tmp and reproduced everything at --effort 3 on all Kodak-24: totals 11,141,377 B to 11,125,017 B (-16,360 B), every per-image size matching bench.json (mean 3.1436), all 24 new streams pixel-exact, all 24 parent streams also decode pixel-exact
 - Commit: 2b674fa8d
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51399962037
+
+## e0018 · 2026-12-24 11:26 UTC · accepted
+
+**Trial per-symtype fine pseudocount code 210 at winning colour**
+
+- Hypothesis: Significance, sign and refinement bits differ in fine-context sample counts and MLP reliability, so per-symtype fine pseudocounts on the code-194 coarse mix (sign 8, refinement 384, significance 160) will beat the single global pseudocount 160, mirroring why per-symtype coarse rates won in e0017.
+- Change: Added per-symtype fine pseudocount (and fine EMA rate) overrides to LearnedModel, shipped as learned code 210 (pseudo sig160/sign8/ref384, coarse wq51 sign160, coarse rates sig16/sign1/ref3) trialled at the winning colour in the effort>=3 mux, never-expand, with LearnedCodeGuard install/restore and bench-subband probe flags.
+- Next: Probe per-symtype blend and finer sign-pseudocount picks around code 210 on the winner-colour sample, then validate any point full-24 before shipping; structurally, the remaining listed lever is the self-correcting weighted predictor.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14262 (best before: 3.1436)
+- Critic: Independently rebuilt HEAD and parent (e0466a326) in /tmp and reproduced the claims at --effort 3 on kodim01/02/03/06/20/24: head sizes and bpp match bench.json exactly (e.g. kodim01 500222 to 500155 B, kodim02 446607 to 446597 B smallest, kodim24 497148 to 496722 B largest), all new streams pixel-e
+- Commit: 8400ded9b
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51565269149

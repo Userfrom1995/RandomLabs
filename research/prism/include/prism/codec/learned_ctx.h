@@ -178,6 +178,18 @@ bool learned_coarse_active();
 // neutral start) are barely pulled toward 0.5. 0 (default) = off.
 int learned_coarse_gate();
 void learned_set_coarse_gate(int v);
+// Optional per-symtype FINE EMA rates (num over 128) and MLP-prior
+// pseudocounts. Stored value -1 (the default) means "follow the base fine
+// rate / pseudocount", so every existing path is byte-identical unless a
+// caller explicitly installs an override. The three symbol kinds differ in
+// fine-context sample counts and in how much the MLP prior can be trusted,
+// so they may want different fine adaptation than the single global setting.
+int learned_ema_num_sym(int sym);
+void learned_set_ema_num_sym(int sym, int v);
+int learned_ema_num_for_sym(int sym);
+float learned_pseudo_sym(int sym);
+void learned_set_pseudo_sym(int sym, float v);
+float learned_pseudo_for_sym(int sym);
 
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
@@ -277,7 +289,7 @@ struct LearnedModel {
         uint32_t c = fine_ctx(f);
         uint16_t ema = ema_[c];
         uint32_t n = count_[c];
-        float alpha = (float)n / (float)(n + learned_pseudo());
+        float alpha = (float)n / (float)(n + learned_pseudo_for_sym((int)f.symtype));
         uint16_t mlp = learned_predict_p0(f);
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
@@ -296,7 +308,7 @@ struct LearnedModel {
         uint32_t c = fine_ctx(f);
         uint16_t ema = ema_[c];
         uint32_t n = count_[c];
-        float alpha = (float)n / (float)(n + learned_pseudo());
+        float alpha = (float)n / (float)(n + learned_pseudo_for_sym((int)f.symtype));
         float w_ema = alpha * (1.0f - learned_blend());
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0);
@@ -327,7 +339,9 @@ struct LearnedModel {
     void update(const LCFeat& f, uint8_t bit) {
         uint32_t c = fine_ctx(f);
         uint16_t& p0 = ema_[c];
-        const int num = learned_ema_rate_num();
+        const int base_num = learned_ema_rate_num();
+        const int sym_num = learned_ema_num_for_sym((int)(f.symtype % 3u));
+        const int num = sym_num >= 0 ? sym_num : base_num;
         if (bit == 0)
             p0 += (uint16_t)(((uint32_t)(M - p0) * (uint32_t)num) >> 7);
         else
@@ -341,7 +355,7 @@ struct LearnedModel {
             const int cnum_sym = learned_coarse_num_for_sym((int)(f.symtype % 3u));
             const int cnum = cnum_sym >= 0 ? cnum_sym
                              : (learned_coarse_num() > 0 ? learned_coarse_num()
-                                                         : num);
+                                                         : base_num);
             if (bit == 0)
                 cp0 += (uint16_t)(((uint32_t)(M - cp0) * (uint32_t)cnum) >> 7);
             else

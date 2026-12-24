@@ -355,6 +355,39 @@ The best summaries are `research-complete-negative-ledger.md` and
   on this runner (30 s limit). check.sh 270/270
   (ResidualRoundtripLearnedCode extended to code 194 + per-symtype-rate
   leak checks) + fuzz 300 PASS. Expected harness metric 3.1436.
+- 2026-12-24 (per-symtype fine pseudocounts, code 210): added per-symtype
+  FINE overrides (learned_ema_num_sym, learned_pseudo_sym; -1 = follow the
+  base setting, so existing paths are unchanged) and probed them at the
+  production winning colours on top of code 194 (baseline binary settings
+  reproduced via bench-subband flags: 11124993 B + 24 flag bytes =
+  11125017 B). Per-symtype FINE EMA rates were flat (best single step
+  refinement num 3 at -121 B on sample-8; every significance change worse),
+  and the coarse count-gate re-probed at code-194 settings was neutral
+  (best -7 B). Trial-encoding code 194 at every mux colour was also probed
+  full-24: oracle only -799 B for five extra encodes per image, not
+  shipped. The one consistent direction was per-symtype pseudocounts:
+  sign bits want a much lower pseudo (their fine EMA should take weight
+  after a handful of samples instead of leaning on the MLP prior) and
+  refinement a higher one. Coordinate descent on sample-8, then validated
+  full-24: pseudo sig 160 (global) / sign 8 / refinement 384, with the
+  induced coarse retune (sign wq 208 to 160, coarse sig rate 12 to 16/128;
+  at the new point coarse sig num 20 and sign wq 144/176/192 all lost).
+  Shipped as pseudo_idx 11 (code 210:
+  LEARNED_CODE_R2_P160_C51_SYMPSEUDO; LearnedCodeGuard installs/restores
+  the per-symtype fine overrides and resets them to -1 for every other
+  code). The effort>=3 mux trials code 210 at the winning colour, keeping
+  it only if smaller (never-expand). Full-24 production encodes with the
+  new binary matched the probe on all 24 images: -3449 B exactly
+  (11125017 to 11121568 B; largest kodim24 -426 B, smallest kodim02
+  -10 B; all 24 win), all 24 new streams decode pixel-exact (cmp),
+  parent-binary kodim01/02/20/24 streams decode pixel-exact with the new
+  binary, deterministic re-encode (identical sha256 on kodim01), CRC
+  rejects corruption. Sequential kodim01 encode 34.4 s vs 32.5 s for the
+  parent binary on this loaded runner (one extra trial encode of 17;
+  this runner is well below the speed quoted in the 2026-12-23 entry).
+  check.sh 270/270 (ResidualRoundtripLearnedCode extended to code 210 +
+  per-symtype fine leak checks + interleave decode) + fuzz 300 PASS.
+  Expected harness metric 3.14262.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -386,7 +419,8 @@ The best summaries are `research-complete-negative-ledger.md` and
    +neighbour-present measured worse on sample-8; coarse rates 24-32/128
    and weight 90/256 fall off the plateau. Left in this family:
    coarse mix trialled at every mux colour
-   (untested; the EMA6 analogue measured 0), and finer per-image
+   (measured 2026-12-24 at code-194 settings: full-24 oracle -799 B,
+   not shipped on encode-time grounds), and finer per-image
    weight/rate picks (the plateau is flat to a few hundred bytes).
    Update 2026-12-23: per-symtype weights probed: down-weighting any
    symtype hurts, count-gate is neutral-to-worse; sign weight 90 (base
@@ -400,6 +434,16 @@ The best summaries are `research-complete-negative-ledger.md` and
    194 (coordinate plateau is flat to a few hundred bytes per step; the
    full ~130-config oracle top was only ~700 B above the shipped single
    config), and per-symtype FINE EMA rates;
+   Update 2026-12-24: per-symtype FINE EMA rates probed flat (best
+   -121 B sample-8) and are closed; per-symtype fine PSEUDOCONTS shipped
+   as code 210 (sig 160, sign 8, ref 384, coarse sign wq 160, coarse sig
+   rate 16; -3449 B full-24, wins 24/24). Count-gate re-probed at code-194
+   settings: neutral (best -7 B sample-8). Code-194 (and by extension
+   code-210) trialled at every mux colour: full-24 oracle only -799 B for
+   five extra encodes per image, not worth the encode-time risk.
+   Left here: finer per-symtype pseudocount picks around code 210 (the
+   sign plateau 2-16 is within ~25 B on sample-8, so expected remaining
+   gain is at most a few hundred bytes), and per-symtype blend;
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

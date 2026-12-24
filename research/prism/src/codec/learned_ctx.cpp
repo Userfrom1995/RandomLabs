@@ -90,6 +90,8 @@ int g_coarse_key = 0;  // coarse context variant (0/1/2)
 int g_coarse_wq_sym[3] = {-1, -1, -1}; // per-symtype override, -1 = follow base
 int g_coarse_num_sym[3] = {-1, -1, -1}; // per-symtype rate override, -1 = follow base
 int g_coarse_gate = 0; // count-gate pseudocount K (0 = off)
+int g_ema_num_sym[3] = {-1, -1, -1}; // per-symtype fine EMA rate override
+float g_pseudo_sym[3] = {-1.0f, -1.0f, -1.0f}; // per-symtype pseudocount override
 }
 
 float learned_blend() { return g_blend; }
@@ -133,6 +135,25 @@ bool learned_coarse_active() {
 }
 int learned_coarse_gate() { return g_coarse_gate; }
 void learned_set_coarse_gate(int v) { g_coarse_gate = v; }
+int learned_ema_num_sym(int sym) {
+    return (sym >= 0 && sym < 3) ? g_ema_num_sym[sym] : -1;
+}
+void learned_set_ema_num_sym(int sym, int v) {
+    if (sym >= 0 && sym < 3) g_ema_num_sym[sym] = v;
+}
+int learned_ema_num_for_sym(int sym) {
+    return learned_ema_num_sym(sym);
+}
+float learned_pseudo_sym(int sym) {
+    return (sym >= 0 && sym < 3) ? g_pseudo_sym[sym] : -1.0f;
+}
+void learned_set_pseudo_sym(int sym, float v) {
+    if (sym >= 0 && sym < 3) g_pseudo_sym[sym] = v;
+}
+float learned_pseudo_for_sym(int sym) {
+    float s = learned_pseudo_sym(sym);
+    return s >= 0.0f ? s : learned_pseudo();
+}
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9

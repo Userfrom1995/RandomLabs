@@ -243,10 +243,11 @@ TEST(X6Predictor, ResidualRoundtripLearnedEma) {
 // LEARNED_EMA_FLAG codes >= 32: fractional EMA rate (num 3 = 3/128, pseudo
 // 64), shift-6 rate with pseudo 96, rate 3/128 with pseudo 44, the two
 // blend-0.02 codes, the two integer coarse-mix codes, the
-// per-symtype-sign-weight coarse code, and the per-symtype coarse-rate
-// code signal in the same header byte, round-trip pixel-exact, and leak
-// no LearnedModel setting (shift, rate numerator, pseudocount, blend, or
-// coarse mix) into the process globals.
+// per-symtype-sign-weight coarse code, the per-symtype coarse-rate
+// code, and the per-symtype fine-pseudocount code signal in the same
+// header byte, round-trip pixel-exact, and leak no LearnedModel setting
+// (shift, rate numerator, pseudocount, blend, coarse mix, or per-symtype
+// fine overrides) into the process globals.
 TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     std::mt19937 rng(70707);
     Raster r = make_raster(64, 48, 3, 8, rng);
@@ -262,6 +263,9 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     const int legacy_coarse_num_sym1 = learned_coarse_num_sym(1);
     const int legacy_coarse_num_sym2 = learned_coarse_num_sym(2);
     const int legacy_coarse_gate = learned_coarse_gate();
+    const int legacy_ema_num_sym1 = learned_ema_num_sym(1);
+    const float legacy_pseudo_sym1 = learned_pseudo_sym(1);
+    const float legacy_pseudo_sym2 = learned_pseudo_sym(2);
     size_t net = 0;
     const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                              LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
@@ -269,7 +273,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P64_C57_12,
                              LEARNED_CODE_R2_P96_C51_16,
                              LEARNED_CODE_R2_P96_C57_10_S90,
-                             LEARNED_CODE_R2_P160_C51_SYMRATES};
+                             LEARNED_CODE_R2_P160_C51_SYMRATES,
+                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -286,6 +291,9 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_coarse_num_sym(1), legacy_coarse_num_sym1);
         EXPECT_EQ(learned_coarse_num_sym(2), legacy_coarse_num_sym2);
         EXPECT_EQ(learned_coarse_gate(), legacy_coarse_gate);
+        EXPECT_EQ(learned_ema_num_sym(1), legacy_ema_num_sym1);
+        EXPECT_EQ(learned_pseudo_sym(1), legacy_pseudo_sym1);
+        EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
         WaveletFrame frame = wavelet_container_decode(bytes);
         EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
         EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
@@ -303,6 +311,9 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_coarse_num_sym(1), legacy_coarse_num_sym1);
         EXPECT_EQ(learned_coarse_num_sym(2), legacy_coarse_num_sym2);
         EXPECT_EQ(learned_coarse_gate(), legacy_coarse_gate);
+        EXPECT_EQ(learned_ema_num_sym(1), legacy_ema_num_sym1);
+        EXPECT_EQ(learned_pseudo_sym(1), legacy_pseudo_sym1);
+        EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
     }
     // Interleave: a coarse-mix stream must still decode pixel-exact after an
     // unrelated code has run in between (the guard must not let coarse
@@ -313,8 +324,12 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     auto plain = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                ColorTransform::YCoCgR, 0, 6,
                                                LEARNED_CODE_S6_P64_B02);
+    auto sympseudo = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
+                                                   ColorTransform::YCoCgR, 0, 6,
+                                                   LEARNED_CODE_R2_P160_C51_SYMPSEUDO);
     EXPECT_EQ(frame_wavelet_decode(coarse), r);
     EXPECT_EQ(frame_wavelet_decode(plain), r);
+    EXPECT_EQ(frame_wavelet_decode(sympseudo), r);
     EXPECT_EQ(frame_wavelet_decode(coarse), r);
 }
 
