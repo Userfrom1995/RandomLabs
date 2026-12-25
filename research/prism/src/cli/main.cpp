@@ -4714,7 +4714,17 @@ int main(int argc, char* argv[]) {
                         // -121 B on an 8-image sample); the pseudocounts
                         // won on all 24 winning colours (-3449 B vs the
                         // code-194 stream, smallest kodim02 -10 B), so only
-                        // this point ships.
+                        // this point ships. Code 226 refines that point:
+                        // sign pseudocount 1 (the 0.5-1 plateau; exactly 0
+                        // is catastrophic) and refinement fine EMA rate
+                        // 3/128. Probed full-24 at the winning colours on
+                        // top of code 210 (bench-subband --pseudo1 /
+                        // --ema-num2): -483 B raw, -508 B as a never-expand
+                        // oracle (kodim01/13 reject it and keep code 210).
+                        // Per-symtype blend was swept in the same session
+                        // and measured dead (positive blend hurts
+                        // significance/sign monotonically, refinement is
+                        // neutral), so no blend code ships.
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                             LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
@@ -4723,7 +4733,8 @@ int main(int argc, char* argv[]) {
                             LEARNED_CODE_R2_P96_C51_16,
                             LEARNED_CODE_R2_P96_C57_10_S90,
                             LEARNED_CODE_R2_P160_C51_SYMRATES,
-                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO};
+                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO,
+                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -6177,6 +6188,7 @@ int main(int argc, char* argv[]) {
             int coarse_gate_override = -1; // --coarse-gate <K>: count-gate pseudocount
             int ema_num_sym_override[3] = {-1, -1, -1}; // --ema-num0/1/2 <n>: per-symtype fine EMA rate
             float pseudo_sym_override[3] = {-1.0f, -1.0f, -1.0f}; // --pseudo0/1/2 <K>
+            float blend_sym_override[3] = {-999.0f, -999.0f, -999.0f}; // --blend0/1/2 <B>: per-symtype blend (negative probes allowed)
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6215,6 +6227,9 @@ int main(int argc, char* argv[]) {
                 else if (a == "--pseudo0" && i + 1 < argc) pseudo_sym_override[0] = std::stof(argv[++i]);
                 else if (a == "--pseudo1" && i + 1 < argc) pseudo_sym_override[1] = std::stof(argv[++i]);
                 else if (a == "--pseudo2" && i + 1 < argc) pseudo_sym_override[2] = std::stof(argv[++i]);
+                else if (a == "--blend0" && i + 1 < argc) blend_sym_override[0] = std::stof(argv[++i]);
+                else if (a == "--blend1" && i + 1 < argc) blend_sym_override[1] = std::stof(argv[++i]);
+                else if (a == "--blend2" && i + 1 < argc) blend_sym_override[2] = std::stof(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6250,6 +6265,8 @@ int main(int argc, char* argv[]) {
                 if (ema_num_sym_override[s] >= 0) learned_set_ema_num_sym(s, ema_num_sym_override[s]);
             for (int s = 0; s < 3; ++s)
                 if (pseudo_sym_override[s] >= 0.0f) learned_set_pseudo_sym(s, pseudo_sym_override[s]);
+            for (int s = 0; s < 3; ++s)
+                if (blend_sym_override[s] > -100.0f) learned_set_blend_sym(s, blend_sym_override[s]);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";

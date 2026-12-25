@@ -208,3 +208,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and parent (e0466a326) in /tmp and reproduced the claims at --effort 3 on kodim01/02/03/06/20/24: head sizes and bpp match bench.json exactly (e.g. kodim01 500222 to 500155 B, kodim02 446607 to 446597 B smallest, kodim24 497148 to 496722 B largest), all new streams pixel-e
 - Commit: 8400ded9b
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51565269149
+
+## e0019 · 2026-12-25 00:37 UTC · accepted
+
+**Trial sign pseudo 1 + refinement rate 3 code 226**
+
+- Hypothesis: On top of code 210, sign bits want the fine EMA to dominate after about one sample (pseudocount 1 instead of 8, since the MLP sign prior is weak), and refinement bits want a slightly faster fine EMA (3/128 instead of 2/128); per-symtype blend was also expected to help but measured dead in both directions.
+- Change: Added per-symtype blend overrides to LearnedModel (probe tooling, default-off), probed them plus finer pseudocounts/rates at the winning colours on top of code 210, and shipped the winning point as learned code 226 (code-210 settings with sign pseudocount 1 and refinement fine EMA rate 3/128), trial-encoded never-expand at the winning colour in the effort>=3 mux.
+- Next: Audit which of the eleven trialled learned codes ever win in production; dropping never-winning pre-coarse trials would fund encode time at zero size cost, then try the self-correcting weighted predictor.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14248 (best before: 3.14262)
+- Critic: Independently rebuilt HEAD (1f11e9769) and parent (d2cd8bf64) in /tmp and reproduced bench.json exactly at --effort 3 on kodim01/02/03/06/13/20/24, all pixel-exact: header learned_code is 226 on the improved images (kodim02 446574 B vs parent 446597, kodim03 398888 vs 398916, kodim06 462653 vs 46268
+- Commit: 1f11e9769
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51686319858

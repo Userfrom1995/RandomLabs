@@ -388,6 +388,41 @@ The best summaries are `research-complete-negative-ledger.md` and
   check.sh 270/270 (ResidualRoundtripLearnedCode extended to code 210 +
   per-symtype fine leak checks + interleave decode) + fuzz 300 PASS.
   Expected harness metric 3.14262.
+- 2026-12-25 (per-symtype blend probed dead; sign pseudo 1 + refinement
+  fine rate 3, code 226): added per-symtype blend overrides
+  (learned_blend_sym, -999 = follow global so negative probes are
+  expressible; LearnedCodeGuard saves/restores/resets them, bench-subband
+  gained --blend0/1/2) and probed on top of code 210 at the production
+  winning colours (probe base reproduced the accepted stream exactly:
+  11121544 B bench + 24 flag bytes = 11121568 B). Per-symtype blend is
+  dead in both directions: positive blend hurts significance
+  monotonically (+306/+1298/+3653 B sample-8 at 0.02/0.05/0.1) and sign
+  (+41/+138/+381 B), refinement is neutral (best -11 B at 0.05); negative
+  blend hurts significance (+518 B at -0.02) and is neutral for
+  refinement (sign -45 B at -0.05 alone, +7 B at the refined point, not
+  shipped; the override stays as probe tooling only, no code uses it).
+  The one consistent direction was finer sign pseudocounts: pseudo1
+  8->4/3/2/1/0.5 scored -82/-100/-124/-137/-142 B on sample-8 (exactly 0
+  is catastrophic, +1958 B: alpha = 0/0 on the first symbol), and at
+  pseudo1=1 a refinement fine EMA rate of 3/128 added -61 B sample-8
+  (significance/sign fine rates and all coarse-rate tweaks lost).
+  Full-24 at winning colours: pseudo1=1 alone -347 B (23/24 win, never
+  worse); pseudo1=1 + refinement rate 3 -483 B raw, -508 B as a
+  never-expand oracle (kodim01 +6 B and kodim13 +19 B keep code 210);
+  pseudo1=0.5 variant within 11 B of that, not shipped. Shipped as
+  pseudo_idx 12 (code 226: code-210 settings with sign pseudo 1 and
+  learned_ema_num_sym(2)=3; LearnedCodeGuard already saves/restores the
+  fine-rate overrides). The effort>=3 mux trials code 226 at the winning
+  colour, keeping it only if smaller (never-expand). Full-24 production
+  encodes with the new binary matched the probe on all 24 images:
+  11121568 to 11121060 B (-508 B), all 24 streams decode pixel-exact,
+  deterministic re-encode (identical sha256 on kodim01), CRC rejects a
+  corrupted stream. Sequential kodim01 encode 48.0 s on this slow
+  session runner (one extra trial encode; earlier entries measured the
+  accepted stream at 32-52 s here depending on load, so the 30 s budget
+  is a CI-runner statement, not this runner). check.sh 270/270
+  (ResidualRoundtripLearnedCode extended to code 226 + blend-sym leak
+  checks) + fuzz 300 PASS. Expected harness metric 3.14248.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -441,9 +476,18 @@ The best summaries are `research-complete-negative-ledger.md` and
    settings: neutral (best -7 B sample-8). Code-194 (and by extension
    code-210) trialled at every mux colour: full-24 oracle only -799 B for
    five extra encodes per image, not worth the encode-time risk.
-   Left here: finer per-symtype pseudocount picks around code 210 (the
-   sign plateau 2-16 is within ~25 B on sample-8, so expected remaining
-   gain is at most a few hundred bytes), and per-symtype blend;
+   Update 2026-12-25: per-symtype blend probed dead both directions
+   (positive hurts significance/sign monotonically, refinement neutral;
+   negative hurts significance) - closed, override kept as probe tooling
+   only. Finer sign pseudocounts shipped as code 226 (sign pseudo 1 on
+   the 0.5-1 plateau, refinement fine EMA rate 3/128; -508 B full-24
+   never-expand). Per-symtype fine EMA rates re-probed at that point:
+   only refinement num 3 won (shipped); significance/sign rates, coarse
+   keys 1/2, and coarse weight 38/64 all lost. Left in this family:
+   auditing which of the eleven trialled learned codes ever win in
+   production (the pre-coarse codes may now be dominated; dropping
+   never-winning trials would fund encode time at zero size cost), and
+   the self-correcting weighted predictor (item 1);
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

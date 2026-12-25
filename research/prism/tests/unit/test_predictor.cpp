@@ -266,6 +266,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     const int legacy_ema_num_sym1 = learned_ema_num_sym(1);
     const float legacy_pseudo_sym1 = learned_pseudo_sym(1);
     const float legacy_pseudo_sym2 = learned_pseudo_sym(2);
+    const float legacy_blend_sym1 = learned_blend_sym(1);
     size_t net = 0;
     const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                              LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
@@ -274,7 +275,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P96_C51_16,
                              LEARNED_CODE_R2_P96_C57_10_S90,
                              LEARNED_CODE_R2_P160_C51_SYMRATES,
-                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO};
+                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO,
+                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -294,6 +296,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num_sym(1), legacy_ema_num_sym1);
         EXPECT_EQ(learned_pseudo_sym(1), legacy_pseudo_sym1);
         EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
+        EXPECT_EQ(learned_blend_sym(1), legacy_blend_sym1);
         WaveletFrame frame = wavelet_container_decode(bytes);
         EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
         EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
@@ -314,6 +317,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_ema_num_sym(1), legacy_ema_num_sym1);
         EXPECT_EQ(learned_pseudo_sym(1), legacy_pseudo_sym1);
         EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
+        EXPECT_EQ(learned_blend_sym(1), legacy_blend_sym1);
     }
     // Interleave: a coarse-mix stream must still decode pixel-exact after an
     // unrelated code has run in between (the guard must not let coarse

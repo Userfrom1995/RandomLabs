@@ -65,6 +65,9 @@ static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FL
 // take weight after a handful of samples instead of leaning on the MLP
 // prior) and 384 for refinement bits, with the coarse sign weight lowered
 // to 160 and the coarse significance rate raised to 16/128.
+// pseudo_idx 12 is that point with the sign pseudocount lowered further to
+// 1 (the fine sign EMA dominates after about one sample; the 0.5-1 plateau
+// measured flat) and the refinement FINE EMA rate raised to 3/128.
 // Values < 32 keep the legacy meaning (the byte IS the EMA
 // shift, pseudo 64 blend 0), so streams written with code 6 decode unchanged.
 constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
@@ -77,6 +80,7 @@ constexpr uint8_t LEARNED_CODE_R2_P96_C51_16 = 162; // rate 2, pseudo 96, intege
 constexpr uint8_t LEARNED_CODE_R2_P96_C57_10_S90 = 178; // rate 2, pseudo 96, coarse wq57 cnum10, sign wq90
 constexpr uint8_t LEARNED_CODE_R2_P160_C51_SYMRATES = 194; // rate 2, pseudo 160, coarse wq51 sign wq208, rates sig12/sign1/ref3
 constexpr uint8_t LEARNED_CODE_R2_P160_C51_SYMPSEUDO = 210; // rate 2, pseudo sig160/sign8/ref384, coarse wq51 sign wq160, rates sig16/sign1/ref3
+constexpr uint8_t LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3 = 226; // code 210 with sign pseudo 1 and refinement fine EMA rate 3/128
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

@@ -190,6 +190,15 @@ int learned_ema_num_for_sym(int sym);
 float learned_pseudo_sym(int sym);
 void learned_set_pseudo_sym(int sym, float v);
 float learned_pseudo_for_sym(int sym);
+// Optional per-symtype blend overrides (weight toward the MLP prior that
+// remains even for rich contexts, where the pseudocount no longer bites).
+// Stored value -999 (the default) means "follow learned_blend()", so every
+// existing path is byte-identical unless a caller installs an override;
+// small negative values are permitted (they sharpen the EMA estimate away
+// from the MLP prior instead of tilting toward it).
+float learned_blend_sym(int sym);
+void learned_set_blend_sym(int sym, float v);
+float learned_blend_for_sym(int sym);
 
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
@@ -291,7 +300,7 @@ struct LearnedModel {
         uint32_t n = count_[c];
         float alpha = (float)n / (float)(n + learned_pseudo_for_sym((int)f.symtype));
         uint16_t mlp = learned_predict_p0(f);
-        float w_ema = alpha * (1.0f - learned_blend());
+        float w_ema = alpha * (1.0f - learned_blend_for_sym((int)f.symtype));
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp);
         blended = mix_coarse(blended, f);
@@ -309,7 +318,7 @@ struct LearnedModel {
         uint16_t ema = ema_[c];
         uint32_t n = count_[c];
         float alpha = (float)n / (float)(n + learned_pseudo_for_sym((int)f.symtype));
-        float w_ema = alpha * (1.0f - learned_blend());
+        float w_ema = alpha * (1.0f - learned_blend_for_sym((int)f.symtype));
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0);
         blended = mix_coarse(blended, f);
