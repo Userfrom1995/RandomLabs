@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- generated from docs/feature-matrix.md; source-bytes: 13372; source-fnv: 6a615c448ebb0b10; output-fnv: bf4af6b5bc5fbd0b -->
+<!-- generated from docs/feature-matrix.md; source-bytes: 13541; source-fnv: 55f3add909b8c372; output-fnv: 3f8e97b2ec3d6d7d -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -68,7 +68,7 @@
 <tr><td>Scatter/chase wave clock with reversals</td><td><code>modes.rs</code></td><td>done</td><td>done</td><td>done</td><td><code>verify: wave-clock, fright-reversal</code> + <code>modes::*</code> (12-switch table walk, shave, chase-hold, pin)</td></tr>
 <tr><td>Fright with flash, chains, eyes return</td><td><code>ghosts.rs</code>, <code>game.rs</code></td><td>done</td><td>done</td><td>done</td><td><code>verify: fright-chain, fright-reversal, eyes-return</code> + <code>ghosts::eyes_drift_home_and_revive, fright_start_reverses_the_pack</code></td></tr>
 <tr><td>House exits, tunnel clamp, pursuer stages</td><td><code>ghosts.rs</code>, <code>tuning.rs</code></td><td>done</td><td>done</td><td>done</td><td><code>verify: house-exits, pursuer-stages</code> + <code>ghosts::pursuer_stages_enrage_bram_only</code></td></tr>
-<tr><td>Bonus items, difficulty ramp, extra modes</td><td><code>relish.rs</code>, <code>game.rs</code>, <code>modes.rs</code>, <code>tuning.rs</code></td><td>done</td><td>done</td><td>done</td><td><code>verify: relish-cycle, mode-rules</code> + <code>relish::*</code> + <code>game::sprint_*, time_attack_*, frenzy_*</code></td></tr>
+<tr><td>Bonus items, difficulty ramp, extra modes</td><td><code>relish.rs</code>, <code>game.rs</code>, <code>modes.rs</code>, <code>tuning.rs</code></td><td>done</td><td>done</td><td>done</td><td><code>verify: relish-cycle, mode-rules</code> + <code>relish::*</code> + <code>game::sprint_*, time_attack_*, frenzy_*</code> + <code>desktop::render::mode_clock_*</code> (timed-only CLOCK row from <code>mode_t</code> against the tuning budgets, guarded, clears the hint bar at the minimum and 365 px switch heights)</td></tr>
 </tbody></table></div>
 <h2 id="assets-audio-identity-config-done">Assets, audio, identity, config (done)</h2>
 <div class="table-scroll"><table><thead><tr><th>Mechanic</th><th>Engine module</th><th>Terminal</th><th>Desktop</th><th>WASM</th><th>Test proof</th></tr></thead><tbody>

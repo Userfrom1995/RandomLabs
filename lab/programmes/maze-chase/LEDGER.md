@@ -110,3 +110,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Next: The terminal CLOCK line shows elapsed only: appending the tuning budget there (as web and desktop now show) would make the terminal the last layer hiding the par/time-up limit, subject to compact bar width and the CLOCK-token tester parsers.
 - Attempt kept on branch `lab/attempts/maze-chase/20261224-1746`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51637311283
+
+## e0011 · 2026-12-25 10:45 UTC · accepted
+
+**Show mode clock in desktop HUD**
+
+- Hypothesis: A Sprint or Time Attack player on desktop cannot see the budget they play against because the desktop HUD shows MODE but no clock; a CLOCK row under MODE reading elapsed tenths against the tuning-table budget will make the par and time-up limit visible at every play size without moving the 365 px full-stack switch or changing untimed frames.
+- Change: Desktop render only (crates/desktop/src/render.rs): a guarded mode_clock helper formats CLOCK elapsed/budget from mode_t and the tuning constants (120 s time attack, 300 s sprint par, none untimed, hostile elapsed reads as 0), painted under MODE at compact and full sizes; timed full stacks tighten the row step from 22 px to 19 px so the tallest stack still clears the hint bar at the 365 px switch.
+- Next: Append the tuning budget to the terminal CLOCK line (side panel and compact top bar in crates/terminal/src/chrome.rs), which today shows elapsed only, subject to compact bar width and the CLOCK-token tester parsers.
+- Critic: Accepted: desktop-layer-only CLOCK row under MODE in render.rs, reading mode_t against tuning::TIME_ATTACK_S (120s, the engine time-up limit in game.rs) and tuning::SPRINT_PAR_S (300s, the spare-bonus par), with non-finite/negative elapsed guarded to 0 and untimed modes unchanged (step 6, classic fr
+- Commit: f11c5b17a
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51771579537
