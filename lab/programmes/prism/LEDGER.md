@@ -220,3 +220,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (1f11e9769) and parent (d2cd8bf64) in /tmp and reproduced bench.json exactly at --effort 3 on kodim01/02/03/06/13/20/24, all pixel-exact: header learned_code is 226 on the improved images (kodim02 446574 B vs parent 446597, kodim03 398888 vs 398916, kodim06 462653 vs 46268
 - Commit: 1f11e9769
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51686319858
+
+## e0020 · 2026-12-25 19:26 UTC · accepted
+
+**Add gated pseudo codes 242-244, drop dead learned trials**
+
+- Hypothesis: On top of code 226, significance bits want a higher pseudocount (192-256) plus a coarse count-gate of 8 so the coarse EMA ramps in per subband instead of applying at full strength from the first symbol, and some images want a slower coarse significance rate (8/128); also, most older learned trial codes no longer ever win in production, so dropping them funds the new trials at negative encode-time 
+- Change: Added learned codes 242 (pseudo 192 + gate 8), 243 (242 with coarse significance rate 8/128) and 244 (pseudo 256 + gate 8) on the code-226 base, encoded as pseudo_idx 13 distinguished by the rate digit with per-symtype fine rates pinned 2/2/3 in LearnedCodeGuard. Dropped the shift-6 trial and codes 35/50/67/82/98/146/162/178/194 from the effort>=3 mux trial list (decoder unchanged, older streams s
+- Next: Trial the winning learned code (243) at every mux colour instead of only the legacy-winning colour: at code-194 settings that oracle was -799 B for five extra encodes and was rejected on encode-time grounds, but the dead-trial audit just freed seven encodes per image.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14205 (best before: 3.14248)
+- Critic: Independently rebuilt HEAD and parent (0daad8c75 prism tree) in /tmp and reproduced the claims at --effort 3 on kodim01/02/03/06/07/13/15/18/20/24: all pixel-exact, header codes parsed as 243 (kodim01 -36 B, kodim02 -195 B, kodim13 -91 B), 244 (kodim03 -55 B, kodim07 -101 B, kodim24 -56 B), 242 (kod
+- Commit: 62d998487
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51824358391

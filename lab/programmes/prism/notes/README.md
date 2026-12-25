@@ -423,6 +423,36 @@ The best summaries are `research-complete-negative-ledger.md` and
   is a CI-runner statement, not this runner). check.sh 270/270
   (ResidualRoundtripLearnedCode extended to code 226 + blend-sym leak
   checks) + fuzz 300 PASS. Expected harness metric 3.14248.
+- 2026-12-25 (trial audit + gated significance-pseudo codes 242/243/244):
+  audited all 24 production streams (total 11121060 B, exactly the accepted
+  record): only codes 210 (kodim01/13) and 226 (22 images) ever win, so the
+  shift-6 trial and codes 35/50/67/82/98/146/162/178/194 are dropped from the
+  mux trial list (decoder still accepts them; guard unchanged for old codes).
+  A coordinate sweep on top of code 226 (sample-8 at winning colours, 34
+  configs: significance pseudo, per-symtype fine rates, coarse weights/rates,
+  gate, pseudo1/2, global fine rate) found no broad winner except two mild
+  directions: significance pseudo 192 with coarse gate 8, and coarse
+  significance rate 8/128. Probed full-24 at winning colours: pseudo192+gate8
+  oracle -494 B (19/24 wins), coarse-sig-rate-8 variant -1054 B (13/24),
+  pseudo256+gate8 -716 B (16/24); their combined never-expand oracle is
+  -1522 B. A coarse-sig-weight-38 variant (-360 B) and the plain coarse-rate-8
+  code without gate/pseudo changes were dropped as marginal over the shipped
+  set (-45 B and -11 B). Shipped as pseudo_idx 13 distinguished by the rate
+  digit (codes 242/243/244; the byte cannot hold pseudo_idx 14 at rate 2, and
+  the first attempt at 258/274 silently wrapped to 2/18 in uint8_t, caught by
+  a production-encode check before shipping): for 243/244 the guard pins
+  per-symtype fine rates to 2/2/3 so only the variant selection rides the
+  rate digit. Mux trials are now {210, 226, 242, 243, 244} (was 11 codes plus
+  the shift-6 trial), so encode does fewer candidate encodes than before
+  despite the new codes. Full-24 production encodes with the new binary:
+  11121060 to 11119538 B (-1522 B exactly as probed; codes 243x12, 244x8,
+  242x2, 226x2, 210x0), 0 regressions, all 24 new streams decode pixel-exact,
+  all 24 pre-change streams also decode pixel-exact with the new binary,
+  deterministic re-encode (identical sha256 on kodim07/15), CRC rejects a
+  corrupted stream. Sequential kodim01 encode 43.9 s vs 48.0 s pre-change on
+  this slow runner (fewer trials). check.sh 270/270
+  (ResidualRoundtripLearnedCode extended to codes 242/243/244) + fuzz 300
+  PASS. Expected harness metric 3.14205.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -483,11 +513,13 @@ The best summaries are `research-complete-negative-ledger.md` and
    the 0.5-1 plateau, refinement fine EMA rate 3/128; -508 B full-24
    never-expand). Per-symtype fine EMA rates re-probed at that point:
    only refinement num 3 won (shipped); significance/sign rates, coarse
-   keys 1/2, and coarse weight 38/64 all lost. Left in this family:
-   auditing which of the eleven trialled learned codes ever win in
-   production (the pre-coarse codes may now be dominated; dropping
-   never-winning trials would fund encode time at zero size cost), and
-   the self-correcting weighted predictor (item 1);
+   keys 1/2, and coarse weight 38/64 all lost. Left in this family: the
+   self-correcting weighted predictor (item 1). (Resolved 2026-12-25
+   later: the trial audit shipped, codes 242/243/244 added and the nine
+   never-winning codes plus the shift-6 trial dropped from the mux, see
+   the session entry above; code 210 now wins nowhere on Kodak-24 but is
+   kept as a trial. The code-226 coordinate neighbourhood is swept: no
+   broad winner beyond the shipped gate/pseudo points.)
    (b) per-image legacy mix_mode 0/1/3 trial beside mode 6 measured worse
    than mode 6 at fixed Learned settings on an 8-image sample (2026-12-20),
    so closed.

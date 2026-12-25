@@ -4637,104 +4637,36 @@ int main(int argc, char* argv[]) {
                             // Keep the best stream encoded so far.
                         }
                     }
-                    // EMA-shift trial at the winning colour: the LearnedModel
-                    // EMA adaptation shift was never swept before; on Kodak-24
-                    // at YCoCgR shift 6 (slower adaptation, 1/64) beat the
-                    // historical shift 5 on all 24 images (-28969 B total,
-                    // bench-subband --ema-shift 6) and transferred to the
-                    // production winning colours on a 6-image sample (same
-                    // winning colour under both shifts). Trial-encode shift 6
-                    // at the colour that just won and keep it only if the
-                    // total stream (including the 1 signalling header byte
-                    // under LEARNED_EMA_FLAG) is smaller: never-expand vs the
-                    // pre-trial stream by construction, at a cost of one
-                    // extra residual encode inside the 30 s budget.
+                    // Learned-code trials at the winning colour. Audit of
+                    // the pre-existing trial list on all 24 production
+                    // streams (2026-12-25): only codes 210 (kodim01/13) and
+                    // 226 (the other 22) ever win now; the shift-6 trial and
+                    // codes 35/50/67/82/98/146/162/178/194 never win on
+                    // Kodak-24, so those trial encodes are dropped here (the
+                    // decoder still accepts those codes, so older streams
+                    // decode unchanged). The freed encode budget funds three
+                    // new codes on the code-226 base, probed full-24 at the
+                    // winning colours (bench-subband --pseudo/--coarse-gate/
+                    // --coarse-num0): code 242 (significance pseudo 192,
+                    // coarse gate 8; oracle -494 B, wins 19/24), code 243
+                    // (242 with coarse significance rate 8/128; oracle
+                    // -1054 B alone), and code 244 (significance pseudo 256,
+                    // coarse gate 8; oracle -716 B). Combined never-expand
+                    // oracle vs the pre-trial production stream: -1522 B.
+                    // Each trial is kept only if the total stream (incl. the
+                    // 1 signalling byte) is smaller: never-expand.
                     if (mux_wavelet) {
-                        try {
-                            size_t net = 0;
-                            auto wbytes = frame_wavelet_encode_residual(
-                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
-                                net, best_wavelet_ct, 0, 6, (uint8_t)6);
-                            if (wbytes.size() < bytes.size()) {
-                                bytes = std::move(wbytes);
-                            }
-                        } catch (...) {
-                            // Keep the best stream encoded so far.
-                        }
-                        // Fractional-rate and pseudocount trials at the
-                        // winning colour, signalled in the same header byte
-                        // (codes >= 32, see LEARNED_CODE_*): rate 3/128 sits
-                        // between shifts 5 and 6 and won where shift 6 is
-                        // rejected (kodim20 probed -246 B vs the production
-                        // stream); pseudo 96 at shift 6 won on kodim01/03
-                        // at their winning colours (-67/-112 B probed). The
-                        // blend 0.02 and pseudo-44 trials were probed on all
-                        // 24 winning colours (bench-subband --blend 0.02 /
-                        // --ema-num / --pseudo): blend 0.02 at shift 6 won
-                        // 6 images at pseudo 64 and 8 at pseudo 96, pseudo 44
-                        // at rate 3 won kodim20 by a further 103 B over the
-                        // shipped code, a combined full-24 oracle of -656 B
-                        // vs the codes above. Each trial is kept only if the
-                        // total stream (incl. the 1 signalling byte) is
-                        // smaller: never-expand.
-                        // Integer coarse-EMA mix trials (codes 146/162): a
-                        // second EMA keyed by (symtype, orient, level) at
-                        // coarse rate 12-16/128 blended linearly (integer
-                        // arithmetic only) into the LearnedModel prediction.
-                        // Probed on all 24 winning colours (bench-subband
-                        // --coarse-wq/--coarse-num): code 146 alone beat the
-                        // production stream on 24/24 images (-44071 B incl.
-                        // the flag byte) and the pair oracle is -44785 B.
-                        // Each trial is kept only if the total stream
-                        // (incl. the 1 signalling byte) is smaller. Code 178
-                        // adds a per-symtype sign weight (wq 90 for sign
-                        // bits, 57 otherwise, coarse rate 10/128, pseudo
-                        // 96): probed on all 24 winning colours it beat the
-                        // pre-trial production stream on 21/24 images
-                        // (-3817 B never-expand oracle incl. the flag byte);
-                        // a pseudo-64 sibling added only -101 B, not shipped.
-                        // Per-symtype coarse-rate trial (code 194): coarse
-                        // EMA rates 12/128 (significance), 1/128 (sign) and
-                        // 3/128 (refinement) with sign weight 208/256, base
-                        // weight 51/256 and pseudo 160. Probed on all 24
-                        // winning colours (bench-subband --coarse-num0/1/2)
-                        // it beat the pre-trial production stream on 24/24
-                        // images (-16360 B never-expand oracle incl. the
-                        // flag byte): significance calibration wants a fast
-                        // coarse EMA while the near-balanced sign bias is a
-                        // slow, persistent per-subband average.
-                        // Per-symtype fine-pseudocount trial (code 210) on
-                        // the code-194 coarse base: sign bits take weight
-                        // from their fine EMA after a handful of samples
-                        // (pseudo 8), refinement bits lean harder on the MLP
-                        // prior (pseudo 384), significance keeps 160, the
-                        // coarse sign weight drops to 160 and the coarse
-                        // significance rate rises to 16/128. Per-symtype fine
-                        // EMA rates were swept first and were flat (best
-                        // -121 B on an 8-image sample); the pseudocounts
-                        // won on all 24 winning colours (-3449 B vs the
-                        // code-194 stream, smallest kodim02 -10 B), so only
-                        // this point ships. Code 226 refines that point:
-                        // sign pseudocount 1 (the 0.5-1 plateau; exactly 0
-                        // is catastrophic) and refinement fine EMA rate
-                        // 3/128. Probed full-24 at the winning colours on
-                        // top of code 210 (bench-subband --pseudo1 /
-                        // --ema-num2): -483 B raw, -508 B as a never-expand
-                        // oracle (kodim01/13 reject it and keep code 210).
-                        // Per-symtype blend was swept in the same session
-                        // and measured dead (positive blend hurts
-                        // significance/sign monotonically, refinement is
-                        // neutral), so no blend code ships.
+                        // (Earlier trial codes 35..226 and their probe
+                        // history are documented in the programme notes;
+                        // per-symtype blend was measured dead, so no blend
+                        // code ships. Code definitions: see LEARNED_CODE_*
+                        // in wavelet_container.h.)
                         const uint8_t kLearnedTrialCodes[] = {
-                            LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
-                            LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
-                            LEARNED_CODE_S6_P96_B02,
-                            LEARNED_CODE_R2_P64_C57_12,
-                            LEARNED_CODE_R2_P96_C51_16,
-                            LEARNED_CODE_R2_P96_C57_10_S90,
-                            LEARNED_CODE_R2_P160_C51_SYMRATES,
                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO,
-                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3};
+                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3,
+                            LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8,
+                            LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8,
+                            LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8};
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
