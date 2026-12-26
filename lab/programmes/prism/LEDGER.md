@@ -232,3 +232,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and parent (0daad8c75 prism tree) in /tmp and reproduced the claims at --effort 3 on kodim01/02/03/06/07/13/15/18/20/24: all pixel-exact, header codes parsed as 243 (kodim01 -36 B, kodim02 -195 B, kodim13 -91 B), 244 (kodim03 -55 B, kodim07 -101 B, kodim24 -56 B), 242 (kod
 - Commit: 62d998487
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51824358391
+
+## e0021 · 2026-12-26 11:11 UTC · rejected-critic
+
+**Merge per-plane rANS streams into one flush per plane**
+
+- Hypothesis: The residual frame pays a 4-byte rANS flush for each of 48 per-subband streams per image (16 subbands x 3 planes). Concatenating each plane's symbol sequence (identical probabilities, same coding order) into a single rANS stream should save most of those flushes (~180 B/image naive) at zero modelling risk.
+- Change: BitplaneCoder gained a merged encode/decode mode (one rANS stream per plane, stored at the first coding-order subband's sub_bytes slot, 0 elsewhere). frame_wavelet_encode_residual emits merged streams, signalled by container version 3 (all 16 residual_mode bits are allocated); version 1/2 streams decode unchanged. New unit test MergedRansRoundtripAndSaving.
+- Next: Probe coefficient-predictor scale trials (r = c - a*c_hat for a != 1, per image as a new learned code or per cell beside the direct/residual proxy); the proxy currently only chooses between a=0 and a=1 and no session has swept a on the production stream.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14098 (best before: 3.14205)
+- Attempt kept on branch `lab/attempts/prism/20261226-1002`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51931900512
