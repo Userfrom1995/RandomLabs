@@ -196,6 +196,16 @@ struct WaveletHeader {
     // trial codes 6 / LEARNED_CODE_* at the winning colour and signal the
     // smallest here at a cost of one byte.
     uint8_t learned_ema_shift_code = 0;
+    // Merged rANS payload: the bitplane coder emits ONE rANS stream per plane
+    // (all subbands concatenated in coding order) instead of one stream per
+    // subband, saving the 4-byte rANS flush of every eliminated stream. This
+    // is signalled by container version 3 (not a residual_mode bit: all 16
+    // bits are allocated), so version-1/2 streams keep their per-subband
+    // slicing and decode unchanged. In a version-3 frame the sub_bytes table
+    // carries the merged stream size at the plane's first subband in coding
+    // order (the LL band) and 0 elsewhere; the concatenation of a plane's
+    // slices is the merged stream.
+    bool merged_rans = false;
 };
 
 struct WaveletFrame {

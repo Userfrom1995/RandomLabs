@@ -453,6 +453,26 @@ The best summaries are `research-complete-negative-ledger.md` and
   this slow runner (fewer trials). check.sh 270/270
   (ResidualRoundtripLearnedCode extended to codes 242/243/244) + fuzz 300
   PASS. Expected harness metric 3.14205.
+- 2026-12-26 (merged rANS streams, container v3): the residual frame paid
+  one 4-byte rANS flush per subband stream (48/image). `BitplaneCoder::encode`
+  gained a `merged` mode that concatenates every subband's symbol sequence
+  (identical probabilities, coding order) into one stream per plane, saved
+  at the first coding-order subband's sub_bytes slot with 0 elsewhere;
+  `decode` walks it with a single decoder. Signalled by container version 3
+  (`WaveletHeader.merged_rans`), because all 16 residual_mode bits are
+  allocated; v1/v2 streams decode unchanged (verified: all 24 pre-change
+  streams decode pixel-exact with the new binary). Only
+  `frame_wavelet_encode_residual` emits merged streams; direct/R6/route5
+  paths are untouched. Full-24 production encodes vs the baseline binary
+  (which reproduced the accepted 11119538 B exactly): 11115746 B, -3792 B,
+  every image gains (kodim13 -153 B smallest, kodim16 -163 B largest; naive
+  flush accounting predicts 180 B/image, renorm boundary rounding eats the
+  rest). All 24 new streams decode pixel-exact, deterministic re-encode
+  (identical sha256 on kodim07), CRC rejects corruption. Sequential kodim01
+  effort-3 encode 14.9 s on this runner (trial count unchanged; the merged
+  encode walks the same symbols). check.sh 271/271 (new
+  `MergedRansRoundtripAndSaving`) + fuzz 300 PASS. Harness bench locally:
+  3.14098 vs 3.14205 accepted.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -541,5 +561,16 @@ over production choices on kodim01/kodim03 (probe, full-res trial bytes);
 per-plane predictor also tied the global pick there. Do not re-run without
 new evidence. Per-image colour search already exists (legacy set + D4c
 rotations in analyze()).
+
+Merged rANS shipped 2026-12-26 (see session entry): merging the three
+plane streams into one global stream would save only two more flushes per
+image (~8 B) and is not worth the container change. Unprobed structural
+candidates, in order: (a) coefficient-predictor scale trials (code
+r = c - a*c_hat for a != 1, per image via a new learned code, or per cell
+beside the existing direct/residual proxy): the proxy currently chooses
+only between a=0 and a=1, and no session has swept a on the production
+stream; (b) retraining the baked coefficient predictor on the six mux
+rotation colours (train-predictor still collects YCoCgR planes only, from
+before the rotations entered the mux).
 
 Update this list as sessions resolve ideas.

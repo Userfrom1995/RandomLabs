@@ -409,7 +409,8 @@ static inline uint32_t coarse_ctx(uint32_t base, int symtype) {
 BitplaneCoder::Result BitplaneCoder::encode(const std::vector<Subband>& subbands,
                                             int maxbits_override,
                                             const std::vector<std::vector<int32_t>>* luma_mag,
-                                            const std::vector<float>* sub_scale) const {
+                                            const std::vector<float>* sub_scale,
+                                            bool merged) const {
     int ml = 0;
     auto order = coding_order(subbands, ml);
     auto parent = build_parent_map(subbands, ml);
@@ -466,6 +467,10 @@ BitplaneCoder::Result BitplaneCoder::encode(const std::vector<Subband>& subbands
     }
 
     std::vector<std::vector<uint8_t>> streams(NS);
+    // Merged mode: plane-wide symbol concatenation (coding order), rANS-coded
+    // once after the loop so only one 4-byte flush is paid per plane.
+    std::vector<uint8_t> plane_bits;
+    std::vector<uint16_t> plane_p0;
     // One shared predictor across the whole plane so the EMA branch evolves the
     // same way it did during training (collect_samples walks all subbands of a
     // plane with a single persistent model). Encode and decode both share one
@@ -529,8 +534,17 @@ BitplaneCoder::Result BitplaneCoder::encode(const std::vector<Subband>& subbands
                 }
             }
         }
+        if (merged) {
+            plane_bits.insert(plane_bits.end(), bits.begin(), bits.end());
+            plane_p0.insert(plane_p0.end(), p0.begin(), p0.end());
+        } else {
+            BitplaneRans rans;
+            streams[oi] = rans.encode(bits, p0);
+        }
+    }
+    if (merged && !order.empty()) {
         BitplaneRans rans;
-        streams[oi] = rans.encode(bits, p0);
+        streams[order[0]] = rans.encode(plane_bits, plane_p0);
     }
 
     Result res;
@@ -546,7 +560,8 @@ std::vector<Subband> BitplaneCoder::decode(const std::vector<std::vector<uint8_t
                                             const std::vector<uint8_t>& sub_maxbits,
                                             uint32_t total_symbols,
                                             const std::vector<std::vector<int32_t>>* luma_mag,
-                                            const std::vector<float>* sub_scale) const {
+                                            const std::vector<float>* sub_scale,
+                                            bool merged) const {
     int ml = 0;
     auto order = coding_order(layout, ml);
     auto parent = build_parent_map(layout, ml);
@@ -567,6 +582,10 @@ std::vector<Subband> BitplaneCoder::decode(const std::vector<std::vector<uint8_t
     uint32_t idx = 0;
     // One shared predictor per plane (matches encode and training EMA evolution).
     LearnedModel model;
+    // Merged mode: a single rANS decoder over the plane-wide stream in
+    // streams[order[0]] walks every subband in coding order (mirrors encode).
+    BitplaneRans::Decoder merged_dec;
+    if (merged && !order.empty()) merged_dec.init(streams[order[0]]);
     for (size_t si = 0; si < order.size(); ++si) {
         size_t oi = order[si];
         const Subband& s = layout[oi];
@@ -579,7 +598,10 @@ std::vector<Subband> BitplaneCoder::decode(const std::vector<std::vector<uint8_t
         int sib_w = (si_idx >= 0) ? layout[si_idx].w : 0;
         int sib_h = (si_idx >= 0) ? layout[si_idx].h : 0;
         int B = sub_maxbits[oi];
-        BitplaneRans::Decoder d; d.init(streams[oi]);
+        BitplaneRans::Decoder d_local;
+        BitplaneRans::Decoder* dptr = &merged_dec;
+        if (!merged) { d_local.init(streams[oi]); dptr = &d_local; }
+        BitplaneRans::Decoder& d = *dptr;
         for (int p = B - 1; p >= 0; --p) {
             for (size_t ci = 0; ci < s.coeffs.size(); ++ci) {
                 int x = (int)(ci % w), y = (int)(ci / w);

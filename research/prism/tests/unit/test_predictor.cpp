@@ -14,6 +14,7 @@
 #include "prism/codec/color.h"
 #include "prism/codec/predictor.h"
 #include "prism/codec/learned_ctx.h"
+#include "prism/codec/bitplane.h"
 #include <random>
 #include <vector>
 
@@ -375,6 +376,62 @@ TEST(X6Predictor, PredictorDeterminism) {
             }
         }
     }
+}
+
+// Merged rANS (container v3): the residual frame emits one rANS stream per
+// plane (all subbands concatenated in coding order) instead of one stream per
+// subband. The per-symbol probabilities are identical, so merged coding must
+// decode to the same coefficients while never exceeding the summed
+// per-subband stream sizes (each eliminated stream saves its 4-byte flush).
+// Pre-change (per-subband) streams keep decoding through the flag-clear path.
+TEST(X6Predictor, MergedRansRoundtripAndSaving) {
+    std::mt19937 rng(20261226);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    size_t net = 0;
+    auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net);
+    EXPECT_EQ(bytes.size(), net);
+    EXPECT_EQ((int)bytes[4], 3); // container version 3 = merged rANS payload
+    WaveletFrame frame = wavelet_container_decode(bytes);
+    EXPECT_TRUE(frame.hdr.merged_rans);
+    // Exactly one nonzero sub_bytes entry per plane (the merged stream).
+    const size_t spp = frame.hdr.subbands_per_plane;
+    for (uint8_t pi = 0; pi < frame.hdr.num_planes; ++pi) {
+        int nonzero = 0;
+        for (size_t k = 0; k < spp; ++k)
+            if (frame.hdr.sub_bytes[(size_t)pi * spp + k] != 0) ++nonzero;
+        EXPECT_EQ(nonzero, 1) << "plane " << (int)pi;
+    }
+    EXPECT_EQ(frame_wavelet_decode(bytes), r);
+
+    // Coder level: merged vs per-subband on the same subbands.
+    WaveletLift lift;
+    WaveletParams p{WaveletFilter::LeGall53, 3};
+    Raster t = apply_color(r, ColorTransform::YCoCgR);
+    std::vector<int32_t> plane(t.planes[0].begin(), t.planes[0].end());
+    auto subs = lift.forward(plane, t.w, t.h, p);
+    BitplaneCoder coder;
+    auto unmerged = coder.encode(subs, 0, nullptr, nullptr, false);
+    auto merged = coder.encode(subs, 0, nullptr, nullptr, true);
+    size_t unmerged_total = 0, merged_total = 0;
+    for (auto& s : unmerged.streams) unmerged_total += s.size();
+    for (auto& s : merged.streams) merged_total += s.size();
+    EXPECT_LT(merged_total, unmerged_total);
+    auto dec_u = coder.decode(unmerged.streams, subs, unmerged.sub_maxbits,
+                              unmerged.total_symbols);
+    auto dec_m = coder.decode(merged.streams, subs, merged.sub_maxbits,
+                              merged.total_symbols, nullptr, nullptr, true);
+    ASSERT_EQ(dec_u.size(), subs.size());
+    ASSERT_EQ(dec_m.size(), subs.size());
+    for (size_t i = 0; i < subs.size(); ++i) {
+        EXPECT_EQ(dec_u[i].coeffs, subs[i].coeffs) << "subband " << i;
+        EXPECT_EQ(dec_m[i].coeffs, subs[i].coeffs) << "subband " << i;
+    }
+
+    // Legacy compatibility: the direct frame still writes per-subband streams
+    // (flag clear) and decodes pixel-exact with the merged-aware decoder.
+    auto dbytes = frame_wavelet_encode(r, WaveletFilter::LeGall53, 3, net);
+    EXPECT_NE((int)dbytes[4], 3);
+    EXPECT_EQ(frame_wavelet_decode(dbytes), r);
 }
 
 // VB-X-NET-AUDIT-RESIDUAL: the residual frame sets RESIDUAL_FLAG, round-trips,

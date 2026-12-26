@@ -381,8 +381,9 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
                                                const std::vector<uint8_t>& payload) {
     std::vector<uint8_t> out;
     out.push_back('P'); out.push_back('R'); out.push_back('S'); out.push_back('M');
-    // Version: v2 when residual_mode uses high-byte flags (Next-Gen spatial predictor)
-    uint8_t version = (hdr.residual_mode > 255) ? 2 : 1;
+    // Version: v2 when residual_mode uses high-byte flags (Next-Gen spatial predictor);
+    // v3 when the payload is one merged rANS stream per plane (see merged_rans).
+    uint8_t version = hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
     out.push_back(version);
     write_u32_le_vec(out, raster.w);
     write_u32_le_vec(out, raster.h);
@@ -517,7 +518,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (bytes[0] != 'P' || bytes[1] != 'R' || bytes[2] != 'S' || bytes[3] != 'M')
         throw std::runtime_error("wavelet container: bad magic");
     uint8_t version = bytes[4];
-    if (version != 1 && version != 2)
+    if (version != 1 && version != 2 && version != 3)
         throw std::runtime_error("wavelet container: unsupported version");
     size_t pos = 5;
     uint32_t w = read_u32_le_bytes(bytes.data() + pos); pos += 4;
@@ -529,6 +530,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (!(flags & WAVELET_FLAG)) throw std::runtime_error("wavelet container: flag not set");
     pos += 1; // effort
     WaveletHeader hdr;
+    hdr.merged_rans = (version == 3);
     hdr.color_id = ct;
     hdr.filter_id = bytes[pos++];
     hdr.levels = bytes[pos++];
@@ -880,7 +882,9 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         // transmitted (invariant I29): only a scalar multiplier per subband.
         uint8_t best_code = 0;
         std::vector<float> best_scale(R.size(), kX6cScaleTab[best_code]);
-        auto res = coder.encode(R, 0, nullptr, &best_scale);
+        // Merged rANS (container v3): one stream per plane instead of one per
+        // subband; identical per-symbol probabilities, saves 15 flushes/plane.
+        auto res = coder.encode(R, 0, nullptr, &best_scale, true);
         for (size_t oi = 0; oi < R.size(); ++oi) {
             global_maxbits = std::max(global_maxbits, res.sub_maxbits[oi]);
             all_sub_maxbits.push_back(res.sub_maxbits[oi]);
@@ -896,6 +900,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     }
 
     WaveletHeader hdr;
+    hdr.merged_rans = true; // container v3: one merged rANS stream per plane
     hdr.color_id = (uint8_t)ct;
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;
@@ -2007,7 +2012,8 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                                            0, hist);
             }
             return coder.decode(plane_streams, plane_layout, plane_maxbits, 0, luma_mag,
-                                plane_scale.empty() ? nullptr : &plane_scale);
+                                plane_scale.empty() ? nullptr : &plane_scale,
+                                hdr.merged_rans);
         }();
         decoded_all[pi] = plane_subs;
         // X6a (L1) reconstruction post-pass: the decoded subbands are residuals
