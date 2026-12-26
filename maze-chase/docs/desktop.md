@@ -115,9 +115,8 @@ borderless fullscreen at runtime. In the timed modes (Sprint and Time
 Attack) the HUD also shows a CLOCK row under MODE: elapsed seconds in
 tenths against the budget from the engine tuning table (the 300 s
 sprint par, the 120 s time-up limit), at every window size that fits
-play. Untimed modes show no clock row. The browser HUD Clock row shows
-the same elapsed/budget pair; the terminal CLOCK row shows the elapsed
-tenths on their own.
+play. Untimed modes show no clock row. The browser HUD Clock row and
+the terminal CLOCK row show the same elapsed/budget pair.
 
 Window sizing is in physical pixels, so a HiDPI display renders at its
 real density instead of at the logical size, and a display change

@@ -265,9 +265,9 @@ impl Session {
         }
     }
 
-    /// Wait for a full side-panel clock token (`CLOCK  X.Ys`) and return it
-    /// (draining through it) so the exact frozen value can be re-matched
-    /// after the resize round trip. A restarted run reads 0.0s.
+    /// Wait for a full side-panel clock token (`CLOCK  X.Ys / Zs`) and
+    /// return it (draining through it) so the exact frozen value can be
+    /// re-matched after the resize round trip. A restarted run reads 0.0s.
     fn wait_clock(&mut self, timeout: Duration) -> String {
         let deadline = Instant::now() + timeout;
         loop {
@@ -281,11 +281,19 @@ impl Session {
                         .take_while(|c| c.is_ascii_digit() || *c == '.')
                         .map(char::len_utf8)
                         .sum();
-                    if rest[digits..].starts_with('s') {
-                        let end = idx + 7 + digits + 1;
-                        let token = hay[idx..end].to_string();
-                        guard.drain(..end);
-                        return token;
+                    let after_elapsed = &rest[digits..];
+                    if let Some(budget) = after_elapsed.strip_prefix("s / ") {
+                        let budget_digits: usize = budget
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .map(char::len_utf8)
+                            .sum();
+                        if budget[budget_digits..].starts_with('s') {
+                            let end = idx + 7 + digits + 4 + budget_digits + 1;
+                            let token = hay[idx..end].to_string();
+                            guard.drain(..end);
+                            return token;
+                        }
                     }
                 }
             }
@@ -455,12 +463,16 @@ fn live_resize_too_small_card_recovers_mid_play() {
     // frozen run must survive the round trip and continue from there.
     let clock_deadline = Instant::now() + Duration::from_secs(5);
     let mut clock = s.wait_clock(Duration::from_secs(5));
-    while clock == "CLOCK  0.0s" && Instant::now() < clock_deadline {
+    while clock == "CLOCK  0.0s / 300s" && Instant::now() < clock_deadline {
         clock = s.wait_clock(Duration::from_secs(5));
     }
     assert_ne!(
-        clock, "CLOCK  0.0s",
+        clock, "CLOCK  0.0s / 300s",
         "the Sprint clock must have advanced before the trip"
+    );
+    assert!(
+        clock.ends_with(" / 300s"),
+        "the Sprint clock must show the par budget: {clock}"
     );
     s.send(b"p");
     assert!(
@@ -511,6 +523,9 @@ fn live_resize_too_small_card_recovers_mid_play() {
         token
             .trim_start_matches("CLOCK")
             .trim()
+            .split(" / ")
+            .next()
+            .expect("clock token elapsed part")
             .trim_end_matches('s')
             .parse()
             .expect("clock token seconds")

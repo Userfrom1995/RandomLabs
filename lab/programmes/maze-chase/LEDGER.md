@@ -121,3 +121,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: desktop-layer-only CLOCK row under MODE in render.rs, reading mode_t against tuning::TIME_ATTACK_S (120s, the engine time-up limit in game.rs) and tuning::SPRINT_PAR_S (300s, the spare-bonus par), with non-finite/negative elapsed guarded to 0 and untimed modes unchanged (step 6, classic fr
 - Commit: f11c5b17a
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51771579537
+
+## e0012 · 2026-12-26 17:00 UTC · accepted
+
+**Show mode clock budget in terminal HUD**
+
+- Hypothesis: A Sprint or Time Attack player in the terminal cannot see the budget they play against because CLOCK shows elapsed only; showing elapsed tenths against the tuning-table budget in both terminal surfaces will make the par and time-up limit visible at every terminal size with no layout change.
+- Change: Terminal layer only: mode_clock in crates/terminal/src/chrome.rs now returns elapsed/budget from the tuning constants (120 s time-attack limit, 300 s sprint par), guarded so non-finite or negative elapsed reads as 0, and feeds both the side-panel CLOCK row and the compact MODE line. The PTY e2e clock parser now requires the full budget token, and terminal/desktop/feature-matrix docs were regenerat
+- Next: Surface the ripe relish value on short stacked phones, where it still lives only in the full HUD below the fold: revisit only with a text form that fits beside Score/Wicks/Level at 320 px worst-case digits with margin, a zero-layout tier encoding, or a strip spacing redesign that frees over 22 px without shrinking text.
+- Critic: Accepted: terminal-only elapsed/budget clock. mode_clock in chrome.rs reads tuning::TIME_ATTACK_S (120s, the engine time-up limit in game.rs) and tuning::SPRINT_PAR_S (300s, the sprint spare-bonus par), guards non-finite/negative elapsed to 0 exactly like the desktop helper, and leaves untimed modes
+- Commit: 832e1b94c
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51978251639

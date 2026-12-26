@@ -192,12 +192,30 @@ pub fn side_panel(
     lines
 }
 
+/// Timed-mode clock text: elapsed tenths against the mode budget from
+/// the engine tuning table (the 120 s time-up limit, the 300 s sprint
+/// par), matching the browser and desktop HUD clocks. Untimed modes
+/// run no clock and return an empty string. A non-finite or negative
+/// elapsed reads as 0, so a hostile `mode_t` can never paint garbage.
 fn mode_clock(game: &Game) -> String {
     use maze_chase_engine::modes::GameMode;
-    match game.mode {
-        GameMode::TimeAttack | GameMode::Sprint => format!("{:.1}s", game.mode_t),
-        _ => String::new(),
-    }
+    use maze_chase_engine::tuning;
+    let limit = match game.mode {
+        GameMode::TimeAttack => tuning::TIME_ATTACK_S,
+        GameMode::Sprint => tuning::SPRINT_PAR_S,
+        _ => return String::new(),
+    };
+    let elapsed = if game.mode_t.is_finite() && game.mode_t > 0.0 {
+        game.mode_t
+    } else {
+        0.0
+    };
+    let limit_text = if limit.fract() == 0.0 {
+        format!("{limit:.0}")
+    } else {
+        format!("{limit:.1}")
+    };
+    format!("{elapsed:.1}s / {limit_text}s")
 }
 
 /// Bottom hint line by surface.
@@ -472,6 +490,74 @@ mod tests {
         let lines = rebind_list(&map, 0, Some(Action::Up), None);
         assert!(lines.iter().any(|l| l.contains("press a key")));
         let _ = SettingsRow::Back;
+    }
+
+    #[test]
+    fn mode_clock_shows_the_budget_in_panel_and_top_bar() {
+        use maze_chase_engine::modes::GameMode;
+
+        let mut sprint = Game::with_mode(7, 1, GameMode::Sprint);
+        sprint.mode_t = 42.3;
+        let panel = side_panel(&sprint, 0, "off", "truecolor-cells", false);
+        assert!(
+            panel.iter().any(|l| l == "CLOCK  42.3s / 300s"),
+            "sprint side panel must show elapsed against the par: {panel:?}"
+        );
+        assert!(
+            panel.iter().all(|l| l.chars().count() <= 26),
+            "side panel lines must fit SIDE_PANEL_COLS: {panel:?}"
+        );
+        let bar = top_bar(&sprint, 0, false, 56);
+        assert_eq!(bar[2], "MODE SPRINT 42.3s / 300s", "got {:?}", bar[2]);
+        assert!(
+            bar.iter().all(|l| l.chars().count() <= 56),
+            "compact top bar lines must fit a 56-column band: {bar:?}"
+        );
+
+        let mut attack = Game::with_mode(7, 1, GameMode::TimeAttack);
+        attack.mode_t = 42.3;
+        let panel = side_panel(&attack, 0, "off", "truecolor-cells", false);
+        assert!(
+            panel.iter().any(|l| l == "CLOCK  42.3s / 120s"),
+            "time-attack side panel must show elapsed against the limit: {panel:?}"
+        );
+        let bar = top_bar(&attack, 0, false, 56);
+        assert_eq!(bar[2], "MODE TIME-ATTACK 42.3s / 120s", "got {:?}", bar[2]);
+
+        for mode in [GameMode::Classic, GameMode::FrightFrenzy] {
+            let mut game = Game::with_mode(7, 1, mode);
+            game.mode_t = 42.3;
+            let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
+            assert!(
+                !panel.iter().any(|l| l.starts_with("CLOCK")),
+                "{mode:?} runs no clock: {panel:?}"
+            );
+            let bar = top_bar(&game, 0, false, 56);
+            assert!(
+                !bar[2].contains("42.3s"),
+                "{mode:?} top bar runs no clock: {:?}",
+                bar[2]
+            );
+        }
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0] {
+            sprint.mode_t = bad;
+            let panel = side_panel(&sprint, 0, "off", "truecolor-cells", false);
+            assert!(
+                panel.iter().any(|l| l == "CLOCK  0.0s / 300s"),
+                "hostile mode_t {bad} reads as zero: {panel:?}"
+            );
+        }
+
+        // Long sprint elapsed values still fit the 26-column panel.
+        for elapsed in [999.9, 1234.5] {
+            sprint.mode_t = elapsed;
+            let panel = side_panel(&sprint, 0, "off", "truecolor-cells", false);
+            assert!(
+                panel.iter().all(|l| l.chars().count() <= 26),
+                "sprint clock at {elapsed}s must fit SIDE_PANEL_COLS: {panel:?}"
+            );
+        }
     }
 
     #[test]

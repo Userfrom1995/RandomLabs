@@ -29,7 +29,7 @@ layout ever pretends a `planned` row works.
 | Scatter/chase wave clock with reversals | `modes.rs` | done | done | done | `verify: wave-clock, fright-reversal` + `modes::*` (12-switch table walk, shave, chase-hold, pin) |
 | Fright with flash, chains, eyes return | `ghosts.rs`, `game.rs` | done | done | done | `verify: fright-chain, fright-reversal, eyes-return` + `ghosts::eyes_drift_home_and_revive, fright_start_reverses_the_pack` |
 | House exits, tunnel clamp, pursuer stages | `ghosts.rs`, `tuning.rs` | done | done | done | `verify: house-exits, pursuer-stages` + `ghosts::pursuer_stages_enrage_bram_only` |
-| Bonus items, difficulty ramp, extra modes | `relish.rs`, `game.rs`, `modes.rs`, `tuning.rs` | done | done | done | `verify: relish-cycle, mode-rules` + `relish::*` + `game::sprint_*, time_attack_*, frenzy_*` + `desktop::render::mode_clock_*` (timed-only CLOCK row from `mode_t` against the tuning budgets, guarded, clears the hint bar at the minimum and 365 px switch heights) |
+| Bonus items, difficulty ramp, extra modes | `relish.rs`, `game.rs`, `modes.rs`, `tuning.rs` | done | done | done | `verify: relish-cycle, mode-rules` + `relish::*` + `game::sprint_*, time_attack_*, frenzy_*` + `desktop::render::mode_clock_*` (timed-only CLOCK row from `mode_t` against the tuning budgets, guarded, clears the hint bar at the minimum and 365 px switch heights) + `terminal::chrome::mode_clock_shows_the_budget_in_panel_and_top_bar` (timed-only elapsed/budget clock in the side panel and compact MODE line from the tuning budgets, guarded, fits the 26-column panel and 56-column band) |
 
 ## Assets, audio, identity, config (done)
 

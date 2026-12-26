@@ -554,6 +554,59 @@ panel but frame text is clip-safe, and Time Attack ends at
 120 s (the sprint clock only advances in Play, so only a very
 long sprint gets there).
 
+## Done (2026-12-26 session): mode clock budget in the terminal HUD
+
+Probe before (string lengths against the layout caps, plus a read of
+the CLOCK-token parser in `tester_macos_e2e.rs`): the terminal was the
+last layer showing elapsed only. The side panel CLOCK row and the
+compact top-bar MODE line both came from `mode_clock` in
+`crates/terminal/src/chrome.rs`, which formatted `mode_t` raw in
+tenths with no budget and no finite or negative guard. Proposed
+elapsed/budget lines measure 18 to 21 cells in the 26-column side
+panel (`CLOCK  0.0s / 300s` at the short end, `CLOCK  1234.5s / 300s`
+for a very long sprint) and 24 to 30 cells in the 56-column compact
+band at the 62x35 minimum (`MODE TIME-ATTACK 119.9s / 120s` is the
+longest realistic form), so both surfaces fit with slack. The PTY
+e2e parser captured a clock token only up to the first `s`, so it
+would have kept passing on elapsed alone and could not catch a
+budget regression. Fix, terminal layer only (no engine or wasm
+change):
+
+- `crates/terminal/src/chrome.rs`: `mode_clock` now reads the budget
+  from the engine tuning table (120 s time-attack limit, 300 s sprint
+  par, fraction-aware formatting like the desktop helper) and returns
+  `42.3s / 300s` style text for timed modes only, with a non-finite
+  or negative elapsed reading as 0. Both surfaces share the helper:
+  the side panel CLOCK row and the compact MODE line. Untimed modes
+  return no clock, and untimed frames are unchanged.
+- `crates/terminal/tests/tester_macos_e2e.rs`: `wait_clock` now
+  requires the full `CLOCK  X.Ys / Zs` token, the resize test asserts
+  the Sprint token ends in ` / 300s`, and the seconds parser splits
+  the elapsed part off the budget. This is a strengthening: the old
+  token stops at the first `s`.
+- Docs: `docs/terminal.md` (side panel and compact MODE line),
+  `docs/desktop.md` (terminal row now shows the same pair), and the
+  extra-modes row of `docs/feature-matrix.md`, HTML regenerated
+  (15 docs current, 425 internal links verified).
+
+Measured after: the new `mode_clock_shows_the_budget_in_panel_and_top_bar`
+test pins Sprint `42.3s / 300s` and Time Attack `42.3s / 120s` in both
+the side panel and the compact bar, no clock for Classic or Fright
+Frenzy, hostile `mode_t` (NaN, infinities, -5.0) reading `0.0s / 300s`,
+and sprint elapsed 999.9 and 1234.5 fitting the 26-column panel. The
+PTY `live_resize_too_small_card_recovers_mid_play` test passes with
+the budget token and still proves the frozen Sprint clock survives
+the resize round trip. Full check green (653 tests, verify 19/19,
+wasm byte-identical at 213,544 bytes, sha256 3c7e160a...fdb).
+
+Ruled out: appending the budget to the side panel only and leaving
+the compact MODE line elapsed-only (the shared helper fits the
+56-column band at 30 cells worst realistic, so there is no width
+reason to diverge). Tradeoff accepted, unchanged from before: in the
+compact band a fright badge still takes the MODE row, hiding the
+clock during a turn there (the side panel shows CLOCK and fright
+together, and the compact band has only three rows).
+
 ## Next steps
 
 1. The relish value still lives only in the full HUD below the
@@ -564,13 +617,7 @@ long sprint gets there).
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-2. The terminal CLOCK line shows elapsed only (side panel and
-   compact top bar in `crates/terminal/src/chrome.rs`):
-   appending the tuning budget, as the web and desktop rows now
-   show, would make the terminal the last layer hiding the
-   par/time-up limit, subject to the compact bar width and the
-   CLOCK-token parsers in the terminal tester suites.
-3. Best, Mode and Tune also remain full-HUD only on short stacked
+2. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.
-4. Add levels with distinct layouts once the core loop feels right.
+3. Add levels with distinct layouts once the core loop feels right.
