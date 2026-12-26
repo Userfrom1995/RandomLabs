@@ -243,3 +243,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14098 (best before: 3.14205)
 - Attempt kept on branch `lab/attempts/prism/20261226-1002`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51931900512
+
+## e0022 · 2026-12-26 23:38 UTC · accepted
+
+**Merge per-plane rANS streams into one flush per plane**
+
+- Hypothesis: The residual frame pays a 4-byte rANS flush for each of 48 per-subband streams per image (16 subbands x 3 planes). Concatenating each plane's symbol sequence (identical probabilities, same coding order) into a single rANS stream should save most of those flushes (~180 B/image naive) at zero modelling risk. This is a retry of e0021, rejected-critic with an empty critic text and no recorded blocking
+- Change: BitplaneCoder gained a merged encode/decode mode (one rANS stream per plane, stored at the first coding-order subband's sub_bytes slot, 0 elsewhere). frame_wavelet_encode_residual emits merged streams, signalled by container version 3 (all 16 residual_mode bits are allocated); version 1/2 streams decode unchanged. New unit test MergedRansRoundtripAndSaving. Also kept a probe-only coefficient-predi
+- Next: Trial the winning learned code (243) at every mux colour instead of only the legacy-winning colour: the full-24 oracle was -799 B at code-194 settings and was rejected then on encode-time grounds; the dead-trial audit freed encodes, but five extra colour trials still need a sequential encode-time check against the 30 s budget.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.14098 (best before: 3.14205)
+- Critic: Independently rebuilt HEAD and parent fa8394299 in /tmp and reproduced bench.json at --effort 3 on kodim01/02/03/07/13/16/20/24: head sizes match the harness values within 1 B rounding, parent-to-head deltas are -153 B (kodim13) to -163 B (kodim16) exactly as claimed, all streams pixel-exact both wa
+- Commit: 98c26da2f
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52020475251

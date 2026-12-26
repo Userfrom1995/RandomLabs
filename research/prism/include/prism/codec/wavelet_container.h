@@ -196,6 +196,16 @@ struct WaveletHeader {
     // trial codes 6 / LEARNED_CODE_* at the winning colour and signal the
     // smallest here at a cost of one byte.
     uint8_t learned_ema_shift_code = 0;
+    // Merged rANS payload: the bitplane coder emits ONE rANS stream per plane
+    // (all subbands concatenated in coding order) instead of one stream per
+    // subband, saving the 4-byte rANS flush of every eliminated stream. This
+    // is signalled by container version 3 (not a residual_mode bit: all 16
+    // bits are allocated), so version-1/2 streams keep their per-subband
+    // slicing and decode unchanged. In a version-3 frame the sub_bytes table
+    // carries the merged stream size at the plane's first subband in coding
+    // order (the LL band) and 0 elsewhere; the concatenation of a plane's
+    // slices is the merged stream.
+    bool merged_rans = false;
 };
 
 struct WaveletFrame {
@@ -229,6 +239,12 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster,
                                                     ColorTransform color = ColorTransform::YCoCgR,
                                                     int lh5_mode = 0, int mix_mode = 6,
                                                     uint8_t ema_shift_code = 0);
+
+// Coefficient-predictor scale probe: residual r = c - scaled_hat(c_hat) with
+// scaled_hat(h) = round(h * q8 / 256). Default 256 (identity, historical).
+// Probe tooling for bench-subband --pred-scale-q8 (symmetric encode/decode).
+void wavelet_set_pred_scale_q8(int q8);
+int wavelet_pred_scale_q8();
 
 // FRAME-WAVELET-ROUTE5 (issue #130): the autoregressive learned rANS frontend.
 // Codes the predictor residual r = c - c_hat through the Route5Coder (hybrid-uint

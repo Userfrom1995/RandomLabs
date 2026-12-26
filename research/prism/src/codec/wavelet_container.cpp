@@ -46,6 +46,19 @@ static inline uint8_t pred_scale_to_code(float s) {
     return best;
 }
 
+// Coefficient-predictor scale probe (2026-12-26): the residual frame codes
+// r = c - c_hat (scale 1) or r = c (scale 0, the per-cell direct choice).
+// This global (q8, 256 = identity) lets bench-subband sweep intermediate /
+// overshooting scales a != 1 symmetrically at encode and decode. Default
+// 256 is bit-identical to the historical behaviour.
+static thread_local int g_pred_scale_q8 = 256;
+static inline int32_t scaled_hat(int32_t h) {
+    const int q = g_pred_scale_q8;
+    if (q == 256) return h;
+    const int64_t n = (int64_t)h * (int64_t)q;
+    return (int32_t)(n >= 0 ? (n + 128) / 256 : -((-n + 128) / 256));
+}
+
 // RAII LearnedModel learned-code override (LEARNED_EMA_FLAG): installs the
 // signalled (EMA rate, pseudocount, blend, integer coarse mix) for one
 // encode/decode and restores
@@ -376,13 +389,17 @@ WaveletFilter id_to_filter(uint8_t id) {
 }
 } // namespace
 
+void wavelet_set_pred_scale_q8(int q8) { g_pred_scale_q8 = q8; }
+int wavelet_pred_scale_q8() { return g_pred_scale_q8; }
+
 std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
                                                const WaveletHeader& hdr,
                                                const std::vector<uint8_t>& payload) {
     std::vector<uint8_t> out;
     out.push_back('P'); out.push_back('R'); out.push_back('S'); out.push_back('M');
-    // Version: v2 when residual_mode uses high-byte flags (Next-Gen spatial predictor)
-    uint8_t version = (hdr.residual_mode > 255) ? 2 : 1;
+    // Version: v2 when residual_mode uses high-byte flags (Next-Gen spatial predictor);
+    // v3 when the payload is one merged rANS stream per plane (see merged_rans).
+    uint8_t version = hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
     out.push_back(version);
     write_u32_le_vec(out, raster.w);
     write_u32_le_vec(out, raster.h);
@@ -517,7 +534,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (bytes[0] != 'P' || bytes[1] != 'R' || bytes[2] != 'S' || bytes[3] != 'M')
         throw std::runtime_error("wavelet container: bad magic");
     uint8_t version = bytes[4];
-    if (version != 1 && version != 2)
+    if (version != 1 && version != 2 && version != 3)
         throw std::runtime_error("wavelet container: unsupported version");
     size_t pos = 5;
     uint32_t w = read_u32_le_bytes(bytes.data() + pos); pos += 4;
@@ -529,6 +546,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (!(flags & WAVELET_FLAG)) throw std::runtime_error("wavelet container: flag not set");
     pos += 1; // effort
     WaveletHeader hdr;
+    hdr.merged_rans = (version == 3);
     hdr.color_id = ct;
     hdr.filter_id = bytes[pos++];
     hdr.levels = bytes[pos++];
@@ -829,7 +847,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
                     for (int x = 0; x < s.w; ++x) {
                         size_t idx = (size_t)y * s.w + x;
                         res[idx] = s.coeffs[idx] -
-                                   pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
+                                   scaled_hat(pred.predict(recon, subs, parent, sib1, sib2, si, x, y));
                     }
                 bool choose_residual = marginal_entropy_bits(res) <
                                        marginal_entropy_bits(s.coeffs);
@@ -847,7 +865,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
                     for (int x = 0; x < s.w; ++x) {
                         size_t idx = (size_t)y * s.w + x;
                         res[idx] = s.coeffs[idx] -
-                                   pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
+                                   scaled_hat(pred.predict(recon, subs, parent, sib1, sib2, si, x, y));
                     }
                 bool choose_residual = (lh5_mode == 2) ||
                                        (marginal_entropy_bits(res) <
@@ -865,7 +883,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
             for (int y = 0; y < s.h; ++y)
                 for (int x = 0; x < s.w; ++x) {
                     int32_t c = s.coeffs[(size_t)y * s.w + x];
-                    int32_t c_hat = direct ? 0 : pred.predict(recon, subs, parent, sib1, sib2, si, x, y);
+                    int32_t c_hat = direct ? 0 : scaled_hat(pred.predict(recon, subs, parent, sib1, sib2, si, x, y));
                     R[si].coeffs[(size_t)y * s.w + x] = c - c_hat;
                 }
         }
@@ -880,7 +898,9 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         // transmitted (invariant I29): only a scalar multiplier per subband.
         uint8_t best_code = 0;
         std::vector<float> best_scale(R.size(), kX6cScaleTab[best_code]);
-        auto res = coder.encode(R, 0, nullptr, &best_scale);
+        // Merged rANS (container v3): one stream per plane instead of one per
+        // subband; identical per-symbol probabilities, saves 15 flushes/plane.
+        auto res = coder.encode(R, 0, nullptr, &best_scale, true);
         for (size_t oi = 0; oi < R.size(); ++oi) {
             global_maxbits = std::max(global_maxbits, res.sub_maxbits[oi]);
             all_sub_maxbits.push_back(res.sub_maxbits[oi]);
@@ -896,6 +916,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     }
 
     WaveletHeader hdr;
+    hdr.merged_rans = true; // container v3: one merged rANS stream per plane
     hdr.color_id = (uint8_t)ct;
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;
@@ -2007,7 +2028,8 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                                            0, hist);
             }
             return coder.decode(plane_streams, plane_layout, plane_maxbits, 0, luma_mag,
-                                plane_scale.empty() ? nullptr : &plane_scale);
+                                plane_scale.empty() ? nullptr : &plane_scale,
+                                hdr.merged_rans);
         }();
         decoded_all[pi] = plane_subs;
         // X6a (L1) reconstruction post-pass: the decoded subbands are residuals
@@ -2071,7 +2093,7 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                     }
                     for (int y = 0; y < s.h; ++y)
                         for (int x = 0; x < s.w; ++x) {
-                            int32_t c_hat = pred.predict(recon, plane_subs, parent, sib1, sib2, si, x, y);
+                            int32_t c_hat = scaled_hat(pred.predict(recon, plane_subs, parent, sib1, sib2, si, x, y));
                             int32_t r = plane_subs[si].coeffs[(size_t)y * s.w + x];
                             recon[si][(size_t)y * s.w + x] = c_hat + r;
                         }

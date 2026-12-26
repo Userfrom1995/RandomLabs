@@ -453,6 +453,47 @@ The best summaries are `research-complete-negative-ledger.md` and
   this slow runner (fewer trials). check.sh 270/270
   (ResidualRoundtripLearnedCode extended to codes 242/243/244) + fuzz 300
   PASS. Expected harness metric 3.14205.
+- 2026-12-26 (predictor scale sweep, negative; then merged rANS retry):
+  first probed the e0021-next idea (scale trials r = c - a*c_hat, a != 1)
+  with a probe-only q8 global (`wavelet_set_pred_scale_q8`, bench-subband
+  `--pred-scale-q8`, default 256 = identity, applied symmetrically in the
+  residual encode pre-pass and the decode post-pass). At YCoCgR/mix6 with
+  code-243-equivalent Learned flags: kodim01 q8 192/224/240/272/288/320 all
+  lost to 256 except 272 (-10 B, noise); sample-8 q8 272 totalled +279 B
+  and q8 240 +581 B vs 256. Per-cell CSVs show why: the chroma LL cells
+  (orient 0, level 0) want exactly scale 1 (+346 B at 272, +275 B at 240
+  over sample-8; luma LL is direct-coded so scale-invariant, a clean
+  consistency check), and every detail cell class is within noise
+  (detail-only delta at 272 is -67 B over 8 images). Global predictor
+  scale is closed; the probe global stays as tooling only.
+  Then re-shipped merged rANS (container v3), the e0021 attempt the critic
+  rejected with an empty critic text and no recorded blocking issue.
+  Concrete reason to retry: the ledger records no objection, and a fresh
+  inspection of the attempt diff found no flaw (all container writers
+  slice payloads generically by sub_bytes, no other PRSM-version consumer
+  exists in src/, decode entry points route by filter id so v3 residual
+  streams only reach the merged-aware decoder, and the harness bench
+  itself had measured the improvement with pixel-exact round trips on
+  all 24). This retry adds the coverage the attempt lacked: odd-size
+  (37x29) and BD16 merged round-trips in the new test. Form (unchanged
+  from e0021): `BitplaneCoder::encode/decode` gained a `merged` mode (one
+  rANS stream per plane in coding order, stored at the first coding-order
+  subband's sub_bytes slot, 0 elsewhere); only
+  `frame_wavelet_encode_residual` emits it, signalled by container
+  version 3; v1/v2 streams decode unchanged. Parent binary (built from
+  git archive of fa8394299 in /tmp) reproduced the accepted 11119538 B
+  exactly; new binary full-24 effort-3 encodes (4 workers): 11115746 B,
+  -3792 B vs parent, every image gains (kodim13 -153 B smallest, kodim16
+  -163 B largest), mean 3.14098 vs 3.14205. All 24 new streams decode
+  pixel-exact with the new binary (cmp-equal PPMs vs parent-binary
+  decodes of the parent streams); parent-encoded kodim01/07/20 streams
+  decode pixel-exact with the new binary; deterministic re-encode
+  (identical sha256 on kodim07); CRC rejects a corrupted stream.
+  Sequential kodim01 effort-3 encode 19.5 s vs 20.0 s for the parent
+  binary back-to-back on this runner (30 s limit; trial count unchanged).
+  check.sh 271/271 (new `MergedRansRoundtripAndSaving`) + fuzz 300 PASS.
+  Local sequential `bench.sh` afterwards: 3.14098, all round trips
+  pixel-exact (503 s on this runner).
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -541,5 +582,22 @@ over production choices on kodim01/kodim03 (probe, full-res trial bytes);
 per-plane predictor also tied the global pick there. Do not re-run without
 new evidence. Per-image colour search already exists (legacy set + D4c
 rotations in analyze()).
+
+Resolved 2026-12-26: merged per-plane rANS streams shipped (container
+v3, -3792 B full-24; see session entry). Merging the three plane streams
+into one global stream would save only two more flushes per image
+(~8 B) and is not worth another container change. Coefficient-predictor
+scale (r = c - a*c_hat, a != 1) probed dead as a global lever the same
+session (chroma LL wants a = 1 exactly; detail cells within noise);
+per-cell scale beside the direct/residual proxy would chase at most
+~10 B/image and is not recommended. Next candidates in order: (a) trial
+the winning learned code (243) at every mux colour instead of only the
+legacy-winning colour (full-24 oracle was -799 B at code-194 settings,
+rejected then on encode-time grounds; the 2026-12-25 dead-trial audit
+freed seven encodes per image, but adding five colour trials still needs
+a sequential encode-time check at or under the 30 s budget on a CI-class
+runner); (b) retraining the baked coefficient predictor on the six mux
+rotation colours (train-predictor still collects YCoCgR planes only,
+from before the rotations entered the mux).
 
 Update this list as sessions resolve ideas.

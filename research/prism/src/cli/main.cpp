@@ -6124,6 +6124,7 @@ int main(int argc, char* argv[]) {
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
+            int pred_scale_q8_override = -1; // --pred-scale-q8 <n>: coefficient-predictor scale numerator over 256
             int lh5_mode = 0; // --lh5-mode <0 proxy|1 force-direct|2 force-residual>: finest chroma LH cell
             int mix_mode = 0; // --mix-mode <0 legacy|1 all|2 HH|3 late|4 legacy-residual|5 legacy-direct>: per-cell proxy
             // N-way mux oracle paths (issue #130, 2026-09-03): 0 = P0 residual
@@ -6163,6 +6164,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend1" && i + 1 < argc) blend_sym_override[1] = std::stof(argv[++i]);
                 else if (a == "--blend2" && i + 1 < argc) blend_sym_override[2] = std::stof(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
+                else if (a == "--pred-scale-q8" && i + 1 < argc) pred_scale_q8_override = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
                 else if (a == "--direct") direct = true;
@@ -6200,6 +6202,7 @@ int main(int argc, char* argv[]) {
             for (int s = 0; s < 3; ++s)
                 if (blend_sym_override[s] > -100.0f) learned_set_blend_sym(s, blend_sym_override[s]);
             if (r9tree) learned_set_r9_tree_ema(true);
+            if (pred_scale_q8_override >= 0) wavelet_set_pred_scale_q8(pred_scale_q8_override);
             if (kodak.empty()) {
                 std::cerr << "bench-subband: --kodak DIR required (24 PPM/PNG)\n";
                 return 2;

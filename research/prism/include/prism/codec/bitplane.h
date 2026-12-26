@@ -143,9 +143,16 @@ struct BitplaneCoder {
     // model's predicted P(0) so a per-subband (or per-plane) calibration gain is
     // transmitted as a tiny side code (invariant I29 still holds: no full model
     // is sent, only a scalar multiplier). Applied identically at encode/decode.
+    // `merged` (default false): concatenate every subband's symbol sequence
+    // (in coding order) into ONE rANS stream for the whole plane instead of
+    // one stream per subband. The per-symbol probabilities are identical, so
+    // this only removes the per-stream 4-byte rANS flush (15 flushes per
+    // 16-subband plane). The merged stream is returned in streams[order[0]]
+    // (the first subband in coding order); every other entry is empty.
     Result encode(const std::vector<Subband>& subbands, int maxbits_override = 0,
                   const std::vector<std::vector<int32_t>>* luma_mag = nullptr,
-                  const std::vector<float>* sub_scale = nullptr) const;
+                  const std::vector<float>* sub_scale = nullptr,
+                  bool merged = false) const;
 
     // Decode per-subband streams into subbands. `layout` carries the subband
     // table (orient/level/w/h, in forward() order) with empty coeffs;
@@ -153,13 +160,16 @@ struct BitplaneCoder {
     // bitplane range; `total_symbols` comes from the transmitted header (0 to
     // skip the strict count check). Returns subbands with coeffs filled, in the
     // same order as `layout` (consumable by inverse()). `sub_scale` mirrors
-    // encode (X6c hyperprior), indexed by subband.
+    // encode (X6c hyperprior), indexed by subband. `merged` mirrors encode:
+    // `streams[order[0]]` holds the single plane-wide stream and one rANS
+    // decoder walks every subband in coding order.
     std::vector<Subband> decode(const std::vector<std::vector<uint8_t>>& streams,
                                 const std::vector<Subband>& layout,
                                 const std::vector<uint8_t>& sub_maxbits,
                                 uint32_t total_symbols,
                                 const std::vector<std::vector<int32_t>>* luma_mag = nullptr,
-                                const std::vector<float>* sub_scale = nullptr) const;
+                                const std::vector<float>* sub_scale = nullptr,
+                                bool merged = false) const;
 
     // Pinned context function (I28). Used by the VB-CONTEXT-DETERMINISM rail.
     static uint32_t context_id(Subband::Orient o, bool parent_sig, int four_conn, int diag);
