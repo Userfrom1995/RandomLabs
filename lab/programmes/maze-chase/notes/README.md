@@ -607,9 +607,73 @@ compact band a fright badge still takes the MODE row, hiding the
 clock during a turn there (the side panel shows CLOCK and fright
 together, and the compact band has only three rows).
 
+## Done (2026-12-27 session): relish countdown in the desktop HUD
+
+Probe before (temporary desktop pixel probe in a scratch test,
+deleted after measuring; same render path as the render tests): a
+ripe relish (value 5000) at timer 9.5 s versus 0.5 s produced
+pixel-identical frames (0 differing px) at 1100x760 and at the
+492x296 minimum, so the desktop HUD row showed the value only and
+the 9.5 s expiry was invisible at every desktop size (the board
+icon bobs but never fades); ripe versus none differed by 1376 px
+(the value row plus the board icon). The browser phone strip has
+drained this window since 2026-12-22, but no desktop surface
+showed it. Fix, desktop layer only (no engine or wasm change):
+
+- `crates/desktop/src/render.rs`: a `relish_line` helper returns
+  `RELISH +1000 9.5S` style text while a relish is ripe: the tier
+  value plus seconds left in tenths on the existing RELISH row, so
+  the stack height is unchanged. The `+` form matches the terminal
+  and browser badges and the desktop event ticker. Seconds left
+  clamp to the tuning-table expiry (9.5 s); a non-finite or
+  negative timer reads as 0, and no ripe relish returns no line.
+- Docs: `docs/desktop.md` (the ripe-relish row) and the extra-modes
+  row of `docs/feature-matrix.md`, HTML regenerated (15 docs
+  current, 425 internal links verified).
+
+Measured after (same pixel probe): fresh (9.5 s) versus dying
+(0.5 s) frames differ by 44 px at both 1100x760 and 492x296, all
+inside the HUD panel, and the tallest timed stack still puts its
+lowest ink at row 268 at 296 px and row 328 at 365 px (hint bar
+unchanged, clearance identical to the clock session's numbers).
+The longest realistic line, `RELISH +5000 9.5S`, measures 202 px
+at HUD scale 2 inside the 232 px panel. Two new render tests pin
+the helper (ripe only, fresh/draining/zero tenths, hostile
+NaN/infinite/negative timers reading 0, over-long timers clamping
+to 9.5, every tuning tier fitting the panel) and the pixels (timer
+paints inside the HUD panel only at full and minimum sizes, an
+inactive timer paints nothing). The committed `tester_hud_floor`
+suite still passes unchanged. Full check green (655 tests, verify
+19/19, wasm byte-identical at 213,544 bytes, sha256
+3c7e160a...fdb). One intermediate workspace recount flaked with a
+single failure (the known parallel-load class noted above); the
+reruns and the final full check are clean.
+
+Ruled out: an extra HUD row for the countdown (the tallest stack
+has about 1 px of slack at the 365 px switch, so a new row would
+paint through the hint bar; the same row has 30 px of width slack
+at the maximum tier instead); a fraction bar in place of seconds
+(the desktop HUD speaks in text rows, and tenths match the CLOCK
+row and answer how long is left directly). Tradeoff accepted: the
+row now changes every 0.1 s while a relish is ripe, repainting only
+the HUD digits; a hostile hand-set value wider than any engine
+tier overflows the panel exactly as the old value-only row could
+(frame text stays clip-safe).
+
+Also considered this session (no change made): the phone relish
+value (next step below) still has no text form that fits 320 px at
+worst-case digits with margin, and the desktop countdown is a
+timed signal with a zero-layout-cost home, so it ranked first.
+
 ## Next steps
 
-1. The relish value still lives only in the full HUD below the
+1. The terminal is now the last layer hiding the relish expiry:
+   its side panel shows `RELISH +value` only and the compact top
+   bar `R+value` when it fits (see the desktop fix above for the
+   same-row form). Measure the compact band fit before touching
+   it: at the 62x35 minimum an appended countdown may push the
+   conditional relish segment out entirely.
+2. The relish value still lives only in the full HUD below the
    fold on short stacked phones (the countdown now drains in the
    strip). Measured text forms still do not fit 320 px at
    worst-case digits with margin (about 29 px of slack against
@@ -617,7 +681,7 @@ together, and the compact band has only three rows).
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-2. Best, Mode and Tune also remain full-HUD only on short stacked
+3. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.
-3. Add levels with distinct layouts once the core loop feels right.
+4. Add levels with distinct layouts once the core loop feels right.

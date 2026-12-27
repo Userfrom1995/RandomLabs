@@ -132,3 +132,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: terminal-only elapsed/budget clock. mode_clock in chrome.rs reads tuning::TIME_ATTACK_S (120s, the engine time-up limit in game.rs) and tuning::SPRINT_PAR_S (300s, the sprint spare-bonus par), guards non-finite/negative elapsed to 0 exactly like the desktop helper, and leaves untimed modes
 - Commit: 832e1b94c
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/51978251639
+
+## e0013 · 2026-12-27 17:35 UTC · accepted
+
+**Show relish countdown in desktop HUD**
+
+- Hypothesis: A desktop player with a ripe relish cannot see its 9.5 s expiry approaching because the HUD row shows the value only (browser phones drain the window in the strip groove since 2026-12-22), so appending clamped tenths to the same RELISH row will make the deadline visible at every desktop size with no extra row, no stack-height change, and no engine or wasm change.
+- Change: Desktop layer only: added relish_line in crates/desktop/src/render.rs returning 'RELISH +value tenthsS' while a relish is ripe (seconds left clamped to tuning::RELISH_EXPIRE_S, non-finite/negative reads 0, the + form matching the terminal/browser badges and the desktop ticker) and painted it on the existing RELISH row; added two render tests pinning the helper (ripe-only, hostile timers, every tie
+- Next: Show the same relish countdown in the terminal side panel, measuring the compact top-bar fit first so the conditional R+value segment is not pushed out at the 62x35 minimum.
+- Critic: Accepted: desktop-only relish countdown on the existing RELISH row in render.rs, reading live engine state (relish.timer is seconds until expiry in engine relish.rs) clamped to tuning::RELISH_EXPIRE_S (9.5s) with non-finite/negative guarded to 0 and the + form matching terminal/browser/ticker badges
+- Commit: 9932fe944
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52144539415

@@ -360,6 +360,26 @@ fn mode_clock(game: &Game) -> Option<String> {
     Some(format!("CLOCK {elapsed:.1}S / {limit_text}S"))
 }
 
+/// Ripe-relish HUD line: the tier value plus the seconds left before it
+/// fades, in tenths, on the existing RELISH row (no extra row, so the
+/// stack height and the hint-bar clearances are unchanged). The `+`
+/// form matches the terminal and browser badges and the desktop event
+/// ticker. Seconds left clamp to the tuning-table expiry window, so a
+/// non-finite or negative timer reads as 0 and an over-long one as the
+/// full window.
+fn relish_line(game: &Game) -> Option<String> {
+    use maze_chase_engine::tuning;
+    if !game.relish.active {
+        return None;
+    }
+    let left = if game.relish.timer.is_finite() && game.relish.timer > 0.0 {
+        game.relish.timer.min(tuning::RELISH_EXPIRE_S)
+    } else {
+        0.0
+    };
+    Some(format!("RELISH +{} {left:.1}S", game.relish.value))
+}
+
 fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Layout) -> i32 {
     let s = HUD_SCALE;
     let mut y = lay.hy;
@@ -479,15 +499,8 @@ fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Lay
         f.text("FRIGHT!", x, y, s, theme.fright, None);
         step(&mut y);
     }
-    if game.relish.active {
-        f.text(
-            &format!("RELISH {}", game.relish.value),
-            x,
-            y,
-            s,
-            theme.sunseed,
-            None,
-        );
+    if let Some(relish) = relish_line(game) {
+        f.text(&relish, x, y, s, theme.sunseed, None);
         step(&mut y);
     }
     if game.state == GameState::Over {
@@ -783,6 +796,96 @@ mod tests {
         classic.mode_t = 42.3;
         let played = render_play(&classic, theme(), hud(), 1100, 760).unwrap();
         assert_eq!(fresh.px, played.px, "classic paints no clock from mode_t");
+    }
+
+    #[test]
+    fn relish_line_is_ripe_only_guarded_and_fits_the_panel() {
+        use maze_chase_engine::tuning;
+        let mut game = Game::new(7, 1);
+        assert_eq!(relish_line(&game), None, "no ripe relish, no line");
+        game.relish.active = true;
+        game.relish.value = 1000;
+        game.relish.timer = tuning::RELISH_EXPIRE_S;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 9.5S"),
+            "a fresh relish reads its full window in tenths"
+        );
+        game.relish.timer = 2.34;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 2.3S"),
+            "the countdown reads tenths as it drains"
+        );
+        game.relish.timer = 0.0;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 0.0S"),
+            "an expired window reads zero, never negative"
+        );
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0] {
+            game.relish.timer = bad;
+            assert_eq!(
+                relish_line(&game).as_deref(),
+                Some("RELISH +1000 0.0S"),
+                "hostile relish timer {bad} reads as zero"
+            );
+        }
+        game.relish.timer = 99.0;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 9.5S"),
+            "an over-long timer clamps to the tuning-table window"
+        );
+        // Every tier at a fresh window fits the 232 px HUD panel at
+        // scale 2, so the countdown never widens the row past the panel.
+        game.relish.timer = tuning::RELISH_EXPIRE_S;
+        for value in tuning::RELISH_TIERS {
+            game.relish.value = value;
+            let line = relish_line(&game).unwrap();
+            assert!(
+                font::text_width(&line, HUD_SCALE) <= HUD_W,
+                "relish line {line:?} must fit the HUD panel"
+            );
+        }
+    }
+
+    #[test]
+    fn relish_countdown_paints_from_timer_in_the_hud_panel_only() {
+        for (w, h) in [(1100, 760), (MIN_W, MIN_H)] {
+            let lay = layout(w, h);
+            let mut game = Game::new(7, 1);
+            game.relish.active = true;
+            game.relish.value = 1000;
+            game.relish.timer = 9.5;
+            let fresh = render_play(&game, theme(), hud(), w, h).unwrap();
+            game.relish.timer = 0.5;
+            let dying = render_play(&game, theme(), hud(), w, h).unwrap();
+            assert_ne!(
+                fresh.px, dying.px,
+                "relish timer must paint at {w}x{h}"
+            );
+            for y in 0..h as i32 {
+                for x in 0..w as i32 {
+                    if fresh.get(x, y) != dying.get(x, y) {
+                        assert!(
+                            x >= lay.hx,
+                            "relish timer change painted outside the HUD panel at ({x},{y})"
+                        );
+                    }
+                }
+            }
+            // With nothing ripe the timer never reaches the frame.
+            game.relish.active = false;
+            game.relish.timer = 9.5;
+            let none_fresh = render_play(&game, theme(), hud(), w, h).unwrap();
+            game.relish.timer = 0.5;
+            let none_dying = render_play(&game, theme(), hud(), w, h).unwrap();
+            assert_eq!(
+                none_fresh.px, none_dying.px,
+                "an inactive relish timer must not paint at {w}x{h}"
+            );
+        }
     }
 
     #[test]

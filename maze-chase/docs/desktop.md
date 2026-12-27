@@ -116,7 +116,12 @@ Attack) the HUD also shows a CLOCK row under MODE: elapsed seconds in
 tenths against the budget from the engine tuning table (the 300 s
 sprint par, the 120 s time-up limit), at every window size that fits
 play. Untimed modes show no clock row. The browser HUD Clock row and
-the terminal CLOCK row show the same elapsed/budget pair.
+the terminal CLOCK row show the same elapsed/budget pair. While a
+bonus relish is ripe, its HUD row shows the value plus the seconds
+left before it fades in tenths (for example `RELISH +1000 9.5S`), on
+the same row at every window size: the expiry window comes from the
+engine tuning table, so the countdown needs no extra row and the
+tallest HUD stack clears the hint bar exactly as before.
 
 Window sizing is in physical pixels, so a HiDPI display renders at its
 real density instead of at the logical size, and a display change
