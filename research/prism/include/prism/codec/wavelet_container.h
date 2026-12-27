@@ -205,6 +205,12 @@ struct WaveletHeader {
     // carries the merged stream size at the plane's first subband in coding
     // order (the LL band) and 0 elsewhere; the concatenation of a plane's
     // slices is the merged stream.
+    // Container version 4 is the slim merged form: the layout table
+    // (orient/level/w/h), sub_bytes and the all-neutral X6c scale codes are
+    // omitted and reconstructed on decode from (w, h, levels, num_planes)
+    // and plane_symbols; only per-subband maxbits is stored. Emission is
+    // gated on the header matching that reconstruction exactly, otherwise
+    // the frame falls back to version 3.
     bool merged_rans = false;
 };
 

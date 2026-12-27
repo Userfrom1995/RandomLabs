@@ -494,6 +494,37 @@ The best summaries are `research-complete-negative-ledger.md` and
   check.sh 271/271 (new `MergedRansRoundtripAndSaving`) + fuzz 300 PASS.
   Local sequential `bench.sh` afterwards: 3.14098, all round trips
   pixel-exact (503 s on this runner).
+- 2026-12-27 (slim container v4 for merged residual frames): hypothesis was
+  that most of the wavelet header is derivable and worthless to transmit.
+  In merged mode (the only production residual form, all 24 images) the
+  per-subband orient/level/w/h are a pure function of (w, h, effective
+  levels, num_planes) via the same split recursion WaveletLift::forward
+  uses; sub_bytes is determined by plane_symbols (merged stream at each
+  plane's LL slot, 0 elsewhere); and the X6c scale codes are all neutral 0
+  because the residual producer pins code 0 (its scale search was removed
+  as neutral in an earlier round). Container v4 stores only the
+  data-dependent per-subband maxbits; decode reconstructs the rest.
+  Emission is gated by wavelet_v4_slim_eligible in wavelet_container.cpp:
+  any header whose layout, scale codes or sub_bytes do not match the
+  reconstruction exactly (or that carries R6B/R6C/R6D/R7A/R7B blocks) falls
+  back to v3, and v1/v2/v3 streams decode unchanged. Saving is
+  11 bytes/subband (10 table bytes + 1 scale code) = 528 B on every
+  768x512 wavelet image. Parent binary (saved before the change)
+  reproduced the accepted 11115746 B exactly with all 24 streams at v3;
+  new binary full-24 effort-3 encodes (4 workers): 11103074 B, exactly
+  -528 B on every image, all at v4, mean 3.1374 vs 3.14098. All 24 new
+  streams and all 24 parent v3 streams decode pixel-exact with the new
+  binary; deterministic re-encode (identical sha256 on kodim07); CRC
+  rejects a corrupted stream. Sequential kodim01 effort-3 encode 19.4 s
+  vs 19.1 s for the parent binary back-to-back on this runner (trial
+  count unchanged, 30 s limit). check.sh 271/271 (MergedRans test updated
+  to v4 plus reconstructed-scale assertions; odd-size and BD16 merged
+  round-trips cover the derivation) + fuzz 300 PASS. Expected harness
+  metric 3.1374. Remaining header fat is now small (total_symbols,
+  subbands_per_plane/nsub redundancy, global maxbits: single-digit bytes
+  per image); the larger next candidates from the 2026-12-26 entry below
+  (code-243 trials at every colour, predictor retraining on the rotation
+  colours) were not attempted this session and stay open.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -599,5 +630,13 @@ a sequential encode-time check at or under the 30 s budget on a CI-class
 runner); (b) retraining the baked coefficient predictor on the six mux
 rotation colours (train-predictor still collects YCoCgR planes only,
 from before the rotations entered the mux).
+
+Resolved 2026-12-27: slim container v4 shipped for merged residual frames
+(derivable layout/sub_bytes/neutral scale codes omitted, -528 B per wavelet
+image, -12672 B full-24, expected 3.1374; see session entry). Header
+overhead is now about 100 B/image, so further container slimming (the
+remaining total_symbols/num_planes redundancies) is single-digit bytes and
+not worth a session on its own. (a) and (b) above remain the next
+candidates, in that order.
 
 Update this list as sessions resolve ideas.

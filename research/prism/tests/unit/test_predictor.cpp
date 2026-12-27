@@ -378,21 +378,28 @@ TEST(X6Predictor, PredictorDeterminism) {
     }
 }
 
-// Merged rANS (container v3): the residual frame emits one rANS stream per
-// plane (all subbands concatenated in coding order) instead of one stream per
-// subband. The per-symbol probabilities are identical, so merged coding must
-// decode to the same coefficients while never exceeding the summed
-// per-subband stream sizes (each eliminated stream saves its 4-byte flush).
-// Pre-change (per-subband) streams keep decoding through the flag-clear path.
+// Merged rANS (slim container v4): the residual frame emits one rANS stream
+// per plane (all subbands concatenated in coding order) instead of one stream
+// per subband, and the derivable header table (layout/sub_bytes/neutral scale
+// codes) is omitted and reconstructed on decode. The per-symbol probabilities
+// are identical, so merged coding must decode to the same coefficients while
+// never exceeding the summed per-subband stream sizes (each eliminated stream
+// saves its 4-byte flush). Pre-change (v3 and per-subband) streams keep
+// decoding through the flag-clear path.
 TEST(X6Predictor, MergedRansRoundtripAndSaving) {
     std::mt19937 rng(20261226);
     Raster r = make_raster(64, 48, 3, 8, rng);
     size_t net = 0;
     auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net);
     EXPECT_EQ(bytes.size(), net);
-    EXPECT_EQ((int)bytes[4], 3); // container version 3 = merged rANS payload
+    EXPECT_EQ((int)bytes[4], 4); // slim container v4 = merged rANS, derivable header
     WaveletFrame frame = wavelet_container_decode(bytes);
     EXPECT_TRUE(frame.hdr.merged_rans);
+    // The omitted X6c scale codes reconstruct as all-neutral, and the layout
+    // table is rebuilt (3 levels on 64x48: 3*3+1 subbands per plane).
+    EXPECT_EQ(frame.hdr.subbands_per_plane, 10);
+    ASSERT_EQ(frame.hdr.sub_scale_code.size(), frame.hdr.orient.size());
+    for (uint8_t c : frame.hdr.sub_scale_code) EXPECT_EQ((int)c, 0);
     // Exactly one nonzero sub_bytes entry per plane (the merged stream).
     const size_t spp = frame.hdr.subbands_per_plane;
     for (uint8_t pi = 0; pi < frame.hdr.num_planes; ++pi) {
@@ -406,11 +413,11 @@ TEST(X6Predictor, MergedRansRoundtripAndSaving) {
     // Odd dimensions and BD16 also round-trip through the merged path.
     Raster odd = make_raster(37, 29, 3, 8, rng);
     auto obytes = frame_wavelet_encode_residual(odd, WaveletFilter::LeGall53, 3, net);
-    EXPECT_EQ((int)obytes[4], 3);
+    EXPECT_EQ((int)obytes[4], 4);
     EXPECT_EQ(frame_wavelet_decode(obytes), odd);
     Raster r16 = make_raster(40, 40, 3, 16, rng);
     auto b16 = frame_wavelet_encode_residual(r16, WaveletFilter::LeGall53, 4, net);
-    EXPECT_EQ((int)b16[4], 3);
+    EXPECT_EQ((int)b16[4], 4);
     EXPECT_EQ(frame_wavelet_decode(b16), r16);
 
     // Coder level: merged vs per-subband on the same subbands.
@@ -440,7 +447,7 @@ TEST(X6Predictor, MergedRansRoundtripAndSaving) {
     // Legacy compatibility: the direct frame still writes per-subband streams
     // (flag clear) and decodes pixel-exact with the merged-aware decoder.
     auto dbytes = frame_wavelet_encode(r, WaveletFilter::LeGall53, 3, net);
-    EXPECT_NE((int)dbytes[4], 3);
+    EXPECT_NE((int)dbytes[4], 4);
     EXPECT_EQ(frame_wavelet_decode(dbytes), r);
 }
 

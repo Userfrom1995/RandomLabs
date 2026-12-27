@@ -59,6 +59,88 @@ static inline int32_t scaled_hat(int32_t h) {
     return (int32_t)(n >= 0 ? (n + 128) / 256 : -((-n + 128) / 256));
 }
 
+// Slim container v4 layout (merged-rANS frames only): the per-subband
+// orient/level/w/h table is a pure function of (image w/h, effective levels,
+// num_planes) - the same recursion WaveletLift::forward uses to split the
+// plane - and in merged mode each sub_bytes entry is determined by
+// plane_symbols (merged stream at the plane's LL slot, 0 elsewhere); the
+// X6c scale codes are all neutral in the only merged producer
+// (frame_wavelet_encode_residual pins code 0). Container v4 therefore stores
+// only the data-dependent per-subband maxbits plus the existing
+// plane_symbols and reconstructs the rest on decode, saving
+// 10*nsub + nsub bytes per frame. v1/v2/v3 streams are untouched.
+// wavelet_v4_slim_eligible gates emission: any header whose layout, scale
+// codes or sub_bytes do not match the reconstruction falls back to v3.
+struct DerivedLayout {
+    uint16_t spp = 0;
+    std::vector<uint8_t> orient, level;
+    std::vector<uint16_t> w, h;
+};
+static DerivedLayout derive_subband_layout(uint32_t W, uint32_t H, int levels,
+                                           int num_planes) {
+    int maxlv = 0;
+    uint32_t tw = W, th = H;
+    while (tw >= 2 && th >= 2) { ++maxlv; tw /= 2; th /= 2; }
+    int eff = levels < maxlv ? levels : maxlv;
+    if (eff < 0) eff = 0;
+    DerivedLayout one;
+    uint32_t cw = W, ch = H;
+    for (int step = 1; step <= eff; ++step) {
+        int lvl = eff - step + 1;
+        uint32_t lw = (cw + 1) / 2, lh = (ch + 1) / 2;
+        uint32_t hw = cw - lw, hh = ch - lh;
+        one.orient.push_back((uint8_t)Subband::Orient::HL);
+        one.level.push_back((uint8_t)lvl);
+        one.w.push_back((uint16_t)hw); one.h.push_back((uint16_t)lh);
+        one.orient.push_back((uint8_t)Subband::Orient::LH);
+        one.level.push_back((uint8_t)lvl);
+        one.w.push_back((uint16_t)lw); one.h.push_back((uint16_t)hh);
+        one.orient.push_back((uint8_t)Subband::Orient::HH);
+        one.level.push_back((uint8_t)lvl);
+        one.w.push_back((uint16_t)hw); one.h.push_back((uint16_t)hh);
+        cw = lw; ch = lh;
+    }
+    one.orient.push_back((uint8_t)Subband::Orient::LL);
+    one.level.push_back(0);
+    one.w.push_back((uint16_t)cw); one.h.push_back((uint16_t)ch);
+    one.spp = (uint16_t)one.orient.size();
+    DerivedLayout all;
+    all.spp = one.spp;
+    for (int pi = 0; pi < num_planes; ++pi) {
+        all.orient.insert(all.orient.end(), one.orient.begin(), one.orient.end());
+        all.level.insert(all.level.end(), one.level.begin(), one.level.end());
+        all.w.insert(all.w.end(), one.w.begin(), one.w.end());
+        all.h.insert(all.h.end(), one.h.begin(), one.h.end());
+    }
+    return all;
+}
+static bool wavelet_v4_slim_eligible(const Raster& raster, const WaveletHeader& hdr) {
+    if (!hdr.merged_rans || hdr.num_planes == 0) return false;
+    if (hdr.residual_mode & (R6B_FLAG | R6C_FLAG | R6D_FLAG | R7A_FLAG | R7B_FLAG))
+        return false;
+    for (uint8_t c : hdr.sub_scale_code) if (c != 0) return false;
+    DerivedLayout lay = derive_subband_layout(raster.w, raster.h, hdr.levels,
+                                              hdr.num_planes);
+    size_t nsub = lay.orient.size();
+    if (hdr.subbands_per_plane != lay.spp) return false;
+    if (hdr.orient.size() != nsub || hdr.level.size() != nsub ||
+        hdr.w.size() != nsub || hdr.h.size() != nsub ||
+        hdr.sub_maxbits.size() != nsub || hdr.sub_bytes.size() != nsub)
+        return false;
+    if (hdr.orient != lay.orient || hdr.level != lay.level ||
+        hdr.w != lay.w || hdr.h != lay.h)
+        return false;
+    if (hdr.plane_symbols.size() != hdr.num_planes) return false;
+    for (uint8_t pi = 0; pi < hdr.num_planes; ++pi) {
+        size_t base = (size_t)pi * lay.spp;
+        for (uint16_t k = 0; k < lay.spp; ++k) {
+            uint32_t expect = (k + 1 == lay.spp) ? hdr.plane_symbols[pi] : 0;
+            if (hdr.sub_bytes[base + k] != expect) return false;
+        }
+    }
+    return true;
+}
+
 // RAII LearnedModel learned-code override (LEARNED_EMA_FLAG): installs the
 // signalled (EMA rate, pseudocount, blend, integer coarse mix) for one
 // encode/decode and restores
@@ -398,8 +480,11 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
     std::vector<uint8_t> out;
     out.push_back('P'); out.push_back('R'); out.push_back('S'); out.push_back('M');
     // Version: v2 when residual_mode uses high-byte flags (Next-Gen spatial predictor);
-    // v3 when the payload is one merged rANS stream per plane (see merged_rans).
-    uint8_t version = hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
+    // v3 when the payload is one merged rANS stream per plane (see merged_rans);
+    // v4 slim merged form (see wavelet_v4_slim_eligible) when derivable.
+    const bool slim_v4 = wavelet_v4_slim_eligible(raster, hdr);
+    uint8_t version = slim_v4 ? 4
+                    : hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
     out.push_back(version);
     write_u32_le_vec(out, raster.w);
     write_u32_le_vec(out, raster.h);
@@ -431,6 +516,12 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
     uint16_t nsub = (uint16_t)hdr.orient.size();
     write_u16_le_vec(out, nsub);
     for (uint16_t i = 0; i < nsub; ++i) {
+        if (slim_v4) {
+            // v4: only the data-dependent maxbits is stored; orient/level/
+            // w/h/sub_bytes are reconstructed on decode (see above).
+            out.push_back(hdr.sub_maxbits[i]);
+            continue;
+        }
         out.push_back(hdr.orient[i]);
         out.push_back(hdr.level[i]);
         write_u16_le_vec(out, hdr.w[i]);
@@ -438,9 +529,12 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
         out.push_back(hdr.sub_maxbits[i]);
         write_u32_le_vec(out, hdr.sub_bytes[i]);
     }
-    // X6c hyperprior: per-subband probability-calibration code.
-    for (uint16_t i = 0; i < nsub; ++i)
-        out.push_back(i < hdr.sub_scale_code.size() ? hdr.sub_scale_code[i] : 0);
+    // X6c hyperprior: per-subband probability-calibration code. Omitted in
+    // v4, where eligibility guarantees every code is the neutral 0.
+    if (!slim_v4) {
+        for (uint16_t i = 0; i < nsub; ++i)
+            out.push_back(i < hdr.sub_scale_code.size() ? hdr.sub_scale_code[i] : 0);
+    }
     // R6-B transmitted per-subband histogram (symmetric with decode: present
     // whenever the R6B flag is set, not merely when the vector is non-empty).
     if (hdr.residual_mode & R6B_FLAG) {
@@ -534,7 +628,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (bytes[0] != 'P' || bytes[1] != 'R' || bytes[2] != 'S' || bytes[3] != 'M')
         throw std::runtime_error("wavelet container: bad magic");
     uint8_t version = bytes[4];
-    if (version != 1 && version != 2 && version != 3)
+    if (version != 1 && version != 2 && version != 3 && version != 4)
         throw std::runtime_error("wavelet container: unsupported version");
     size_t pos = 5;
     uint32_t w = read_u32_le_bytes(bytes.data() + pos); pos += 4;
@@ -546,7 +640,8 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (!(flags & WAVELET_FLAG)) throw std::runtime_error("wavelet container: flag not set");
     pos += 1; // effort
     WaveletHeader hdr;
-    hdr.merged_rans = (version == 3);
+    hdr.merged_rans = (version == 3 || version == 4);
+    const bool slim_v4 = (version == 4);
     hdr.color_id = ct;
     hdr.filter_id = bytes[pos++];
     hdr.levels = bytes[pos++];
@@ -572,6 +667,10 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     hdr.sub_maxbits.resize(nsub);
     hdr.sub_bytes.resize(nsub);
     for (uint16_t i = 0; i < nsub; ++i) {
+        if (slim_v4) {
+            hdr.sub_maxbits[i] = bytes[pos++];
+            continue;
+        }
         hdr.orient[i] = bytes[pos++];
         hdr.level[i] = bytes[pos++];
         hdr.w[i] = read_u16_le_bytes(bytes.data() + pos); pos += 2;
@@ -579,9 +678,29 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
         hdr.sub_maxbits[i] = bytes[pos++];
         hdr.sub_bytes[i] = read_u32_le_bytes(bytes.data() + pos); pos += 4;
     }
-    // X6c hyperprior: per-subband probability-calibration code.
-    hdr.sub_scale_code.resize(nsub);
-    for (uint16_t i = 0; i < nsub; ++i) hdr.sub_scale_code[i] = bytes[pos++];
+    if (slim_v4) {
+        // Reconstruct the derivable table (see wavelet_v4_slim_eligible):
+        // layout from (w, h, levels, num_planes), sub_bytes from
+        // plane_symbols (merged stream at each plane's LL slot), and the
+        // omitted X6c codes are all neutral 0.
+        DerivedLayout lay = derive_subband_layout(w, h, hdr.levels, hdr.num_planes);
+        if (hdr.subbands_per_plane != lay.spp || lay.orient.size() != nsub ||
+            hdr.plane_symbols.size() != hdr.num_planes)
+            throw std::runtime_error("wavelet container: v4 layout mismatch");
+        hdr.orient = std::move(lay.orient);
+        hdr.level = std::move(lay.level);
+        hdr.w = std::move(lay.w);
+        hdr.h = std::move(lay.h);
+        hdr.sub_bytes.assign(nsub, 0);
+        for (uint8_t pi = 0; pi < hdr.num_planes; ++pi)
+            hdr.sub_bytes[(size_t)pi * lay.spp + (lay.spp - 1)] =
+                hdr.plane_symbols[pi];
+        hdr.sub_scale_code.assign(nsub, 0);
+    } else {
+        // X6c hyperprior: per-subband probability-calibration code.
+        hdr.sub_scale_code.resize(nsub);
+        for (uint16_t i = 0; i < nsub; ++i) hdr.sub_scale_code[i] = bytes[pos++];
+    }
     // R6-B transmitted per-subband histogram (only when the R6B flag is set).
     if (hdr.residual_mode & R6B_FLAG) {
         hdr.sub_hist.resize((size_t)nsub * R6B_CLASSES * 2, 0);
@@ -916,7 +1035,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     }
 
     WaveletHeader hdr;
-    hdr.merged_rans = true; // container v3: one merged rANS stream per plane
+    hdr.merged_rans = true; // merged rANS per plane (v3, or slim v4 when eligible)
     hdr.color_id = (uint8_t)ct;
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;

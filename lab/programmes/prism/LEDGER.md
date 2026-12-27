@@ -255,3 +255,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and parent fa8394299 in /tmp and reproduced bench.json at --effort 3 on kodim01/02/03/07/13/16/20/24: head sizes match the harness values within 1 B rounding, parent-to-head deltas are -153 B (kodim13) to -163 B (kodim16) exactly as claimed, all streams pixel-exact both wa
 - Commit: 98c26da2f
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52020475251
+
+## e0023 · 2026-12-27 10:47 UTC · accepted
+
+**Ship slim container v4 for merged residual frames**
+
+- Hypothesis: Most of the v3 wavelet header on production streams is derivable (subband layout from image size and levels, sub_bytes from plane_symbols in merged mode, all-neutral scale codes), so omitting it in a new container version will save a fixed 528 B per wavelet image at zero modelling risk.
+- Change: Container v4 for merged-rANS frames: store only per-subband maxbits, reconstruct layout/sub_bytes/scale codes on decode, gated by an eligibility check that falls back to v3 for any non-matching header; v1/v2/v3 decode unchanged. Updated the merged-rANS unit test to v4.
+- Next: Trial the winning learned code (243) at every mux colour instead of only the legacy-winning colour (prior full-24 oracle about -799 B at older settings), subject to a sequential encode-time check; alternatively retrain the baked coefficient predictor on the six rotation colours.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.1374 (best before: 3.14098)
+- Critic: Independently rebuilt HEAD (405bcb846) and parent (ce92c694b) in /tmp and reproduced the claim at --effort 3 on kodim01/03/06/07/13/16/20/24: exactly -528 B per image (e.g. kodim01 499431 vs 499959 B), parent streams version 3 and new streams version 4, all new streams pixel-exact and all parent v3 
+- Commit: 405bcb846
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52093924819
