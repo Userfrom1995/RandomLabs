@@ -267,3 +267,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (405bcb846) and parent (ce92c694b) in /tmp and reproduced the claim at --effort 3 on kodim01/03/06/07/13/16/20/24: exactly -528 B per image (e.g. kodim01 499431 vs 499959 B), parent streams version 3 and new streams version 4, all new streams pixel-exact and all parent v3 
 - Commit: 405bcb846
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52093924819
+
+## e0024 · 2026-12-27 23:59 UTC · accepted
+
+**Trial code 243 at the runner-up mux colour**
+
+- Hypothesis: Code 243 at every mux colour beats production by a small oracle (probed -945 B full-24 at code-194 settings in earlier notes), and the winning code-243 colour is presumably near the top of the legacy colour ranking, so trialling code 243 at the legacy runner-up colour should capture most or all of that gain for one extra encode instead of five.
+- Change: In the effort>=3 mux (research/prism/src/cli/main.cpp), track the legacy-size ranking of the six residual-wavelet colour trials; when a wavelet stream wins, trial-encodes learned code 243 at the runner-up colour before the existing winner-colour code trials and keeps it only if the total stream is smaller. All previous candidates are retained (superset, never-expands per image); the decoder is unc
+- Next: Retrain the baked coefficient predictor on the six rotation colours (train-predictor currently collects YCoCgR planes only), the remaining candidate (b) from the notes.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.13713 (best before: 3.1374)
+- Critic: Trial code 243 at the runner-up mux colour achieves metric 3.13713 (11102129 B, -945 B vs baseline 3.1374). All 24 new streams decode pixel-exact, 271/271 tests pass, fuzz 300 iterations PASS. Never-expand change: candidate set is a superset of previous production set, decoder unchanged. Encode time
+- Commit: 01c50f392
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52184117661

@@ -525,6 +525,45 @@ The best summaries are `research-complete-negative-ledger.md` and
   per image); the larger next candidates from the 2026-12-26 entry below
   (code-243 trials at every colour, predictor retraining on the rotation
   colours) were not attempted this session and stay open.
+- 2026-12-27 (runner-up colour code-243 trial): probed candidate (a) from
+  the 2026-12-26 entry with bench-subband (`--mix-mode 6`) at all six mux
+  colours on all 24 images, legacy settings vs the code-243-equivalent
+  flag set (guard case 13 replicated via --pseudo/--ema-num*/--pseudo*/
+  --coarse-* flags; validated on kodim01 colour ROT_GRB: probe net
+  499430 B = production 499431 B minus the signalling byte). Code 243 at
+  every colour is a never-expand oracle of only -945 B over production,
+  and in every gaining image (6/24) the winning code-243 colour ranks
+  exactly second in legacy size (rank 1 in 18/24, rank 2 in the 6 gaining
+  images, never lower). Shipped: the effort>=3 mux now tracks the legacy
+  colour ranking and, when a wavelet stream wins, trial-encodes code 243
+  at the legacy runner-up colour before the existing winner-colour code
+  trials, keeping it only if the total stream is smaller. Every previous
+  candidate is retained, so the new candidate set is a superset of the
+  old (never-expands per image by construction); decode is unchanged.
+  Gains: kodim05 -277, kodim11 -222, kodim14 -191, kodim01 -104,
+  kodim23 -76, kodim13 -75 B; total 11103074 to 11102129 B, expected
+  harness metric 3.13713 (vs 3.1374). Ruled out: trialling code 243 at
+  all six colours costs five extra encodes for the same -945 B, and
+  replacing the legacy colour search with a code-243 colour search at
+  equal encode count regresses by at least +1367 B net (min code-243
+  size alone beats production on only 14/24 images; other codes at the
+  legacy winner beat every code-243 stream on 10 images). Cost is one
+  extra wavelet encode per wavelet-muxed image: sequential kodim01
+  33.6 to 36.2 s and kodim13 35.7 to 38.5 s on this session runner
+  (about 1.7x slower single-core than the CI-class runner quoted in
+  the 2026-12-27 slim-container entry, so roughly 21 s/image expected
+  there, under the 30 s budget). Full-24 production encodes matched
+  the probe exactly on all 24 images, all 24 new streams decode
+  pixel-exact (cmp), parent-binary kodim01/07/20 streams decode
+  pixel-exact with the new binary, deterministic re-encode (identical
+  sha256 on kodim01), CRC rejects a corrupted stream, check.sh
+  271/271 + fuzz 300 PASS, and a local sequential `bench.sh` measured
+  exactly 3.13713. Corpus note: the canonical Kodak host
+  returned 401 in this session, so the local corpus came from a mirror
+  converted to PPM and verified against the pinned kodak.sha256 list
+  (all 24 hashes match). Remaining from the 2026-12-26 list: (b)
+  retraining the baked coefficient predictor on the six rotation
+  colours.
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -636,7 +675,10 @@ Resolved 2026-12-27: slim container v4 shipped for merged residual frames
 image, -12672 B full-24, expected 3.1374; see session entry). Header
 overhead is now about 100 B/image, so further container slimming (the
 remaining total_symbols/num_planes redundancies) is single-digit bytes and
-not worth a session on its own. (a) and (b) above remain the next
-candidates, in that order.
+not worth a session on its own. (a) resolved later on 2026-12-27: a
+code-243 trial at the legacy runner-up colour captures the full
+every-colour oracle (-945 B full-24 probed) for one extra encode (see
+the session entry above). (b) retraining the baked coefficient
+predictor on the six rotation colours is now the next candidate.
 
 Update this list as sessions resolve ideas.

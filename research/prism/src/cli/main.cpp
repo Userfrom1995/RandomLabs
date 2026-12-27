@@ -4622,12 +4622,33 @@ int main(int argc, char* argv[]) {
                         ColorTransform::ROT_GRB, ColorTransform::ROT_RBG,
                         ColorTransform::ROT_BRG, ColorTransform::ROT_LOCO};
                     ColorTransform best_wavelet_ct = ColorTransform::YCoCgR;
+                    // Legacy-size ranking across colours, for the runner-up
+                    // code-243 trial below.
+                    ColorTransform rank_best_ct = ColorTransform::YCoCgR;
+                    ColorTransform second_wavelet_ct = ColorTransform::YCoCgR;
+                    size_t rank_best_size = 0, second_wavelet_size = 0;
+                    bool have_rank_best = false, have_second = false;
                     for (ColorTransform ct : kMuxColors) {
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, ct);
+                            const size_t sz = wbytes.size();
+                            if (!have_rank_best || sz < rank_best_size) {
+                                if (have_rank_best) {
+                                    second_wavelet_ct = rank_best_ct;
+                                    second_wavelet_size = rank_best_size;
+                                    have_second = true;
+                                }
+                                rank_best_ct = ct;
+                                rank_best_size = sz;
+                                have_rank_best = true;
+                            } else if (!have_second || sz < second_wavelet_size) {
+                                second_wavelet_ct = ct;
+                                second_wavelet_size = sz;
+                                have_second = true;
+                            }
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 mux_wavelet = true;
@@ -4656,6 +4677,30 @@ int main(int argc, char* argv[]) {
                     // Each trial is kept only if the total stream (incl. the
                     // 1 signalling byte) is smaller: never-expand.
                     if (mux_wavelet) {
+                        // Runner-up colour trial at code 243. Probed
+                        // full-24 (bench-subband at all six colours, legacy
+                        // and code-243 settings): trialling code 243 at
+                        // every colour is a never-expand oracle of -945 B
+                        // over the production stream, and in every gaining
+                        // image (6/24) the winning code-243 colour is the
+                        // legacy runner-up (rank 1 in 18/24, rank 2 in the
+                        // 6 gaining images, never lower). One extra encode
+                        // at the runner-up therefore captures the whole
+                        // oracle; kept only if smaller (never-expand).
+                        if (have_second) {
+                            try {
+                                size_t net = 0;
+                                auto wbytes = frame_wavelet_encode_residual(
+                                    r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                    net, second_wavelet_ct, 0, 6,
+                                    LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8);
+                                if (wbytes.size() < bytes.size()) {
+                                    bytes = std::move(wbytes);
+                                }
+                            } catch (...) {
+                                // Keep the best stream encoded so far.
+                            }
+                        }
                         // (Earlier trial codes 35..226 and their probe
                         // history are documented in the programme notes;
                         // per-symtype blend was measured dead, so no blend
