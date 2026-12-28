@@ -26,6 +26,7 @@ namespace prism::codec {
 namespace {
 
 #include "predictor_data.inc"
+#include "predictor_data2.inc"
 
 PredMLP baked_weights() {
     PredMLP m;
@@ -42,9 +43,29 @@ PredMLP baked_weights() {
     return m;
 }
 
+PredMLP baked_weights2() {
+    PredMLP m;
+    for (int o = 0; o < 4; ++o) {
+        for (int j = 0; j < PRED_NH; ++j) {
+            m.b1[o][j] = PRED2_B1[o][j];
+            m.w2[o][j] = PRED2_W2[o][j];
+            for (int i = 0; i < PRED_NF; ++i) m.w1[o][j][i] = PRED2_W1[o][j][i];
+        }
+        m.b2[o] = PRED2_B2[o];
+    }
+    return m;
+}
+
 } // namespace
 
+PredMLP baked_predictor_weights(int set) {
+    return set == 1 ? baked_weights2() : baked_weights();
+}
+
 CoefficientPredictor::CoefficientPredictor() : mlp_(baked_weights()) {}
+
+CoefficientPredictor::CoefficientPredictor(int pred_set)
+    : mlp_(baked_predictor_weights(pred_set)) {}
 
 void CoefficientPredictor::build_topology(const std::vector<Subband>& subs,
                                           std::vector<int>& order,

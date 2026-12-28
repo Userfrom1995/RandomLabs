@@ -85,6 +85,13 @@ struct CoefficientPredictor {
     // `prism train-predictor`); construct from an explicit set to evaluate a
     // freshly solved model (e.g. the training diagnostic in the CLI).
     CoefficientPredictor();
+    // Predictor weight set selector: 0 = historical baked weights
+    // (predictor_data.inc, trained on YCoCgR planes only), 1 = second baked
+    // set (predictor_data2.inc). Any other value falls back to set 0. The
+    // set in use for a residual frame is signalled by container version 5
+    // (see wavelet_container.h), so streams written with either set decode
+    // with the matching weights.
+    explicit CoefficientPredictor(int pred_set);
     explicit CoefficientPredictor(const PredMLP& w) : mlp_(w) {}
 
     // Read the active weights.
@@ -93,6 +100,10 @@ struct CoefficientPredictor {
 private:
     PredMLP mlp_;
 };
+
+// Baked weights of predictor set `set` (0 = historical, 1 = second set;
+// other values fall back to set 0).
+PredMLP baked_predictor_weights(int set);
 
 // R7-A in-subband value predictor (JXL predictor transform, lifted to each
 // wavelet subband). Predicts a coefficient's VALUE from the four already-visited

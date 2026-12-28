@@ -483,8 +483,18 @@ std::vector<uint8_t> wavelet_container_encode(const Raster& raster,
     // v3 when the payload is one merged rANS stream per plane (see merged_rans);
     // v4 slim merged form (see wavelet_v4_slim_eligible) when derivable.
     const bool slim_v4 = wavelet_v4_slim_eligible(raster, hdr);
-    uint8_t version = slim_v4 ? 4
-                    : hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
+    uint8_t version;
+    if (hdr.pred_v2) {
+        // v5 = slim layout with predictor weight set 1. A non-slim header
+        // cannot carry the set-1 signal; fail loudly instead of silently
+        // writing a stream the decoder would reconstruct with set 0.
+        if (!slim_v4)
+            throw std::runtime_error("wavelet container: pred_v2 header not slim-eligible");
+        version = 5;
+    } else {
+        version = slim_v4 ? 4
+                : hdr.merged_rans ? 3 : ((hdr.residual_mode > 255) ? 2 : 1);
+    }
     out.push_back(version);
     write_u32_le_vec(out, raster.w);
     write_u32_le_vec(out, raster.h);
@@ -628,7 +638,7 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (bytes[0] != 'P' || bytes[1] != 'R' || bytes[2] != 'S' || bytes[3] != 'M')
         throw std::runtime_error("wavelet container: bad magic");
     uint8_t version = bytes[4];
-    if (version != 1 && version != 2 && version != 3 && version != 4)
+    if (version != 1 && version != 2 && version != 3 && version != 4 && version != 5)
         throw std::runtime_error("wavelet container: unsupported version");
     size_t pos = 5;
     uint32_t w = read_u32_le_bytes(bytes.data() + pos); pos += 4;
@@ -640,8 +650,9 @@ WaveletFrame wavelet_container_decode(const std::vector<uint8_t>& bytes) {
     if (!(flags & WAVELET_FLAG)) throw std::runtime_error("wavelet container: flag not set");
     pos += 1; // effort
     WaveletHeader hdr;
-    hdr.merged_rans = (version == 3 || version == 4);
-    const bool slim_v4 = (version == 4);
+    hdr.merged_rans = (version == 3 || version == 4 || version == 5);
+    hdr.pred_v2 = (version == 5);
+    const bool slim_v4 = (version == 4 || version == 5);
     hdr.color_id = ct;
     hdr.filter_id = bytes[pos++];
     hdr.levels = bytes[pos++];
@@ -886,7 +897,8 @@ std::vector<uint8_t> frame_wavelet_encode(const Raster& raster, WaveletFilter fi
 std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, WaveletFilter filter,
                                                    int levels, size_t& net_out,
                                                    ColorTransform color, int lh5_mode,
-                                                   int mix_mode, uint8_t ema_shift_code) {
+                                                   int mix_mode, uint8_t ema_shift_code,
+                                                   int pred_set) {
     // LEARNED_EMA_FLAG trial: when ema_shift_code != 0 the bitplane coding
     // below runs with the LearnedModel settings that code selects (legacy
     // shift < 32, or fractional rate + pseudocount >= 32; see header) and
@@ -907,7 +919,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     WaveletLift lift;
     WaveletParams p{filter, levels};
     BitplaneCoder coder;
-    CoefficientPredictor pred;
+    CoefficientPredictor pred(pred_set);
 
     std::vector<uint32_t> plane_symbols;
     uint16_t subbands_per_plane = 0;
@@ -1036,6 +1048,7 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
 
     WaveletHeader hdr;
     hdr.merged_rans = true; // merged rANS per plane (v3, or slim v4 when eligible)
+    hdr.pred_v2 = (pred_set == 1); // v5 slim form when eligible (checked below)
     hdr.color_id = (uint8_t)ct;
     hdr.filter_id = filter_to_id(filter);
     hdr.levels = (uint8_t)levels;
@@ -1063,6 +1076,15 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
     hdr.sub_bytes = std::move(all_sub_bytes);
     hdr.sub_scale_code = std::move(all_scale_code);
 
+    if (hdr.pred_v2 && !wavelet_v4_slim_eligible(t, hdr)) {
+        // The v5 signal requires the slim layout; redo this frame with the
+        // historical predictor set (v4) instead of emitting an undecodable
+        // header. Not expected on production geometries (the residual
+        // frame is slim by construction), but cheap insurance.
+        return frame_wavelet_encode_residual(raster, filter, levels, net_out,
+                                             color, lh5_mode, mix_mode,
+                                             ema_shift_code, 0);
+    }
     auto out = wavelet_container_encode(t, hdr, payload);
     net_out = out.size();
     return out;
@@ -2170,7 +2192,7 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
                 for (size_t si = 0; si < plane_subs.size(); ++si)
                     plane_subs[si].coeffs = recon[si];
             } else {
-                CoefficientPredictor pred;
+                CoefficientPredictor pred(hdr.pred_v2 ? 1 : 0);
                 std::vector<int> order, parent, sib1, sib2;
                 CoefficientPredictor::build_topology(plane_subs, order, parent, sib1, sib2);
                 std::vector<std::vector<int32_t>> recon(plane_subs.size());

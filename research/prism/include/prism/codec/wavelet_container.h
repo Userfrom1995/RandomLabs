@@ -212,6 +212,14 @@ struct WaveletHeader {
     // gated on the header matching that reconstruction exactly, otherwise
     // the frame falls back to version 3.
     bool merged_rans = false;
+    // Container version 5: slim v4 layout, but the coefficient predictor
+    // residuals were coded with baked predictor weight set 1
+    // (predictor_data2.inc) instead of the historical set 0. Signalled by
+    // version (all residual_mode bits are allocated), so v1-v4 streams keep
+    // decoding with set 0 and v5 streams decode with set 1. Emission
+    // requires the slim layout (a non-eligible header cannot be written as
+    // v5; the residual encoder falls back to set 0 there).
+    bool pred_v2 = false;
 };
 
 struct WaveletFrame {
@@ -244,7 +252,8 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster,
                                                     size_t& net_out,
                                                     ColorTransform color = ColorTransform::YCoCgR,
                                                     int lh5_mode = 0, int mix_mode = 6,
-                                                    uint8_t ema_shift_code = 0);
+                                                    uint8_t ema_shift_code = 0,
+                                                    int pred_set = 0);
 
 // Coefficient-predictor scale probe: residual r = c - scaled_hat(c_hat) with
 // scaled_hat(h) = round(h * q8 / 256). Default 256 (identity, historical).

@@ -451,6 +451,48 @@ TEST(X6Predictor, MergedRansRoundtripAndSaving) {
     EXPECT_EQ(frame_wavelet_decode(dbytes), r);
 }
 
+// Predictor weight set 1 (container v5): a residual frame coded with the
+// second baked weight set signals version 5, reconstructs the slim layout
+// like v4, and round-trips pixel-exact, including interleaved with set-0
+// (v4) frames in one process. Set 0 keeps emitting v4 streams.
+TEST(X6Predictor, ResidualRoundtripPredV2) {
+    std::mt19937 rng(20261228);
+    Raster r = make_raster(64, 48, 3, 8, rng);
+    size_t net = 0;
+    auto bytes2 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::ROT_GBR, 0, 6,
+        LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8, 1);
+    EXPECT_EQ(bytes2.size(), net);
+    EXPECT_EQ((int)bytes2[4], 5); // slim layout + predictor set 1
+    WaveletFrame frame2 = wavelet_container_decode(bytes2);
+    EXPECT_TRUE(frame2.hdr.pred_v2);
+    EXPECT_TRUE(frame2.hdr.merged_rans);
+    EXPECT_EQ(frame_wavelet_decode(bytes2), r);
+    // Set 0 still writes v4 and decodes with the historical weights.
+    auto bytes0 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::ROT_GBR, 0, 6,
+        LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8, 0);
+    EXPECT_EQ((int)bytes0[4], 4);
+    WaveletFrame frame0 = wavelet_container_decode(bytes0);
+    EXPECT_FALSE(frame0.hdr.pred_v2);
+    EXPECT_EQ(frame_wavelet_decode(bytes0), r);
+    // Interleave: set selection is per frame, never leaked across decodes.
+    EXPECT_EQ(frame_wavelet_decode(bytes2), r);
+    EXPECT_EQ(frame_wavelet_decode(bytes0), r);
+    // Odd size through the v5 slim path.
+    Raster odd = make_raster(37, 29, 3, 8, rng);
+    auto obytes = frame_wavelet_encode_residual(
+        odd, WaveletFilter::LeGall53, 3, net, ColorTransform::ROT_LOCO, 0, 6, 0, 1);
+    EXPECT_EQ((int)obytes[4], 5);
+    EXPECT_EQ(frame_wavelet_decode(obytes), odd);
+    // BD16 through the v5 path (colour argument ignored, still set 1).
+    Raster r16 = make_raster(40, 40, 3, 16, rng);
+    auto b16 = frame_wavelet_encode_residual(
+        r16, WaveletFilter::LeGall53, 4, net, ColorTransform::YCoCgR, 0, 6, 0, 1);
+    EXPECT_EQ((int)b16[4], 5);
+    EXPECT_EQ(frame_wavelet_decode(b16), r16);
+}
+
 // VB-X-NET-AUDIT-RESIDUAL: the residual frame sets RESIDUAL_FLAG, round-trips,
 // and carries no predictor tables (the weights are baked constants).
 TEST(X6Predictor, NetAuditResidual) {

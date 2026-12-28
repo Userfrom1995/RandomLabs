@@ -40,6 +40,7 @@
 #include <map>
 #include <memory>
 #include <queue>
+#include <sstream>
 
 using namespace prism;
 using namespace prism::codec;
@@ -86,7 +87,10 @@ static void print_usage() {
               << "  prism bench-jxl-modular-real --kodak DIR [--k K] [--out CSV] [--two-pass] [--pred mlp|med|gap]\n"
               << "  prism bench-subband --kodak DIR [--out CSV] [--levels L] [--blend B]\n"
               << "      [--direct] [--r9-tree] [--r6b] [--r6c [--kb N]] [--r7] [--route5]\n"
-              << "      (per-subband stream bytes, issue #130)\n";
+              << "      (per-subband stream bytes, issue #130)\n"
+              << "  prism pred-diag --kodak DIR [--stride N]\n"
+              << "      (baked coefficient-predictor residual L1 per colour/plane/orient)\n"
+              << "  prism train-predictor --kodak DIR [--colors all|id,...] [--stride N] [--init-baked]\n";
 }
 
 static prism::Raster load_raster(const std::filesystem::path& p, uint32_t w, uint32_t h, uint8_t bd, uint8_t ch) {
@@ -4622,6 +4626,10 @@ int main(int argc, char* argv[]) {
                         ColorTransform::ROT_GRB, ColorTransform::ROT_RBG,
                         ColorTransform::ROT_BRG, ColorTransform::ROT_LOCO};
                     ColorTransform best_wavelet_ct = ColorTransform::YCoCgR;
+                    // (colour, learned code) of the stream currently in
+                    // `bytes`, for the predictor-set-1 trial below.
+                    ColorTransform best_stream_ct = ColorTransform::YCoCgR;
+                    uint8_t best_stream_code = 0;
                     // Legacy-size ranking across colours, for the runner-up
                     // code-243 trial below.
                     ColorTransform rank_best_ct = ColorTransform::YCoCgR;
@@ -4653,6 +4661,8 @@ int main(int argc, char* argv[]) {
                                 bytes = std::move(wbytes);
                                 mux_wavelet = true;
                                 best_wavelet_ct = ct;
+                                best_stream_ct = ct;
+                                best_stream_code = 0;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
@@ -4696,6 +4706,9 @@ int main(int argc, char* argv[]) {
                                     LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8);
                                 if (wbytes.size() < bytes.size()) {
                                     bytes = std::move(wbytes);
+                                    best_stream_ct = second_wavelet_ct;
+                                    best_stream_code =
+                                        LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8;
                                 }
                             } catch (...) {
                                 // Keep the best stream encoded so far.
@@ -4720,10 +4733,31 @@ int main(int argc, char* argv[]) {
                                     net, best_wavelet_ct, 0, 6, code);
                                 if (wbytes.size() < bytes.size()) {
                                     bytes = std::move(wbytes);
+                                    best_stream_ct = best_wavelet_ct;
+                                    best_stream_code = code;
                                 }
                             } catch (...) {
                                 // Keep the best stream encoded so far.
                             }
+                        }
+                        // Predictor weight set 1 trial at the winning
+                        // (colour, learned code): set 1 is trained on the
+                        // pooled six mux colours instead of YCoCgR only
+                        // (train-predictor --colors all; see predictor.h).
+                        // Signalled by container version 5 at zero extra
+                        // bytes; kept only if the total stream is smaller
+                        // (never-expand: every previous candidate, including
+                        // all set-0 streams, remains available).
+                        try {
+                            size_t net = 0;
+                            auto wbytes = frame_wavelet_encode_residual(
+                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                net, best_stream_ct, 0, 6, best_stream_code, 1);
+                            if (wbytes.size() < bytes.size()) {
+                                bytes = std::move(wbytes);
+                            }
+                        } catch (...) {
+                            // Keep the best stream encoded so far.
                         }
                     }
                 }
@@ -6169,6 +6203,7 @@ int main(int argc, char* argv[]) {
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
+            int pred_set_override = 0; // --pred-set <0|1>: baked coefficient-predictor weight set
             int pred_scale_q8_override = -1; // --pred-scale-q8 <n>: coefficient-predictor scale numerator over 256
             int lh5_mode = 0; // --lh5-mode <0 proxy|1 force-direct|2 force-residual>: finest chroma LH cell
             int mix_mode = 0; // --mix-mode <0 legacy|1 all|2 HH|3 late|4 legacy-residual|5 legacy-direct>: per-cell proxy
@@ -6209,6 +6244,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend1" && i + 1 < argc) blend_sym_override[1] = std::stof(argv[++i]);
                 else if (a == "--blend2" && i + 1 < argc) blend_sym_override[2] = std::stof(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
+                else if (a == "--pred-set" && i + 1 < argc) pred_set_override = std::stoi(argv[++i]);
                 else if (a == "--pred-scale-q8" && i + 1 < argc) pred_scale_q8_override = std::stoi(argv[++i]);
                 else if (a == "--lh5-mode" && i + 1 < argc) lh5_mode = std::stoi(argv[++i]);
                 else if (a == "--mix-mode" && i + 1 < argc) mix_mode = std::stoi(argv[++i]);
@@ -6288,7 +6324,8 @@ int main(int argc, char* argv[]) {
                 else if (muxpath == 5) bytes = frame_wavelet_encode_route5(r, filter, levels, net);
                 else if (direct) bytes = frame_wavelet_encode(r, filter, levels, net);
                 else bytes = frame_wavelet_encode_residual(r, filter, levels, net,
-                                                            (ColorTransform)color_id, lh5_mode, mix_mode);
+                                                            (ColorTransform)color_id, lh5_mode, mix_mode,
+                                                            0, pred_set_override);
                 if (net != bytes.size()) {
                     std::cerr << "bench-subband: SELF-CHECK FAIL on " << img.filename().string()
                               << ": net_out=" << net << " != bytes.size()=" << bytes.size() << "\n";
@@ -6823,6 +6860,89 @@ int main(int argc, char* argv[]) {
     o << "};\n";
     std::cout << "train-r6d-tree: wrote " << out << " leaves=" << Kreal
               << " nodes=" << nodes.size() << "\n";
+} else if (cmd == "pred-diag") {
+    // Diagnostic for the baked coefficient predictor: per (colour, plane,
+    // orient) mean |c|, mean |r| (r = c - c_hat with the baked weights,
+    // integer-rounded exactly as the codec does), and MSEs, over a strided
+    // subsample of collect_samples(). Compares the YCoCgR-trained predictor
+    // across the six mux colours without encoding anything.
+    std::string kodak;
+    int stride = 16;
+    int pred_set = 0;
+    for (int i = 2; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--kodak" && i + 1 < argc) kodak = argv[++i];
+        else if (a == "--stride" && i + 1 < argc) stride = std::stoi(argv[++i]);
+        else if (a == "--pred-set" && i + 1 < argc) pred_set = std::stoi(argv[++i]);
+    }
+    if (kodak.empty()) { std::cerr << "pred-diag: --kodak DIR required\n"; return 2; }
+    if (stride < 1) stride = 1;
+    namespace fs = std::filesystem;
+    fs::path kodakDir = kodak;
+    if (!fs::exists(kodakDir) || !fs::is_directory(kodakDir)) {
+        std::cerr << "pred-diag: kodak dir not found: " << kodak << "\n"; return 2;
+    }
+    std::vector<fs::path> imgs;
+    for (auto& e : fs::directory_iterator(kodakDir)) {
+        if (!e.is_regular_file()) continue;
+        auto ext = e.path().extension().string();
+        for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+        if (ext == ".ppm" || ext == ".pgm" || ext == ".png") imgs.push_back(e.path());
+    }
+    std::sort(imgs.begin(), imgs.end());
+    if (imgs.empty()) { std::cerr << "pred-diag: no images\n"; return 2; }
+    const ColorTransform kColors[] = {ColorTransform::YCoCgR, ColorTransform::ROT_GBR,
+                                      ColorTransform::ROT_GRB, ColorTransform::ROT_RBG,
+                                      ColorTransform::ROT_BRG, ColorTransform::ROT_LOCO};
+    CoefficientPredictor baked(pred_set);
+    const PredMLP& w = baked.weights();
+    struct Acc { uint64_t n = 0; double sa = 0, sr = 0, sc2 = 0, sr2 = 0; };
+    Acc acc[6][3][4];
+    WaveletLift lift;
+    WaveletParams wp{WaveletFilter::LeGall53, X_DEFAULT_LEVELS};
+    for (auto& img : imgs) {
+        Raster r = prism::frontend::decode_ppm(img);
+        if (r.bd != BitDepth::BD8 || r.num_channels() != 3) continue;
+        for (int ci = 0; ci < 6; ++ci) {
+            Raster t = apply_color(r, kColors[ci]);
+            for (int pi = 0; pi < 3; ++pi) {
+                std::vector<int32_t> plane(t.planes[pi].begin(), t.planes[pi].end());
+                auto subs = lift.forward(plane, t.w, t.h, wp);
+                std::vector<PredictSample> buf;
+                CoefficientPredictor::collect_samples(subs, buf);
+                for (size_t k = 0; k < buf.size(); k += (size_t)stride) {
+                    const PredictSample& sm = buf[k];
+                    int o = (int)sm.orient % 4;
+                    float h[PRED_NH];
+                    for (int j = 0; j < PRED_NH; ++j) {
+                        float a1 = w.b1[o][j];
+                        for (int i2 = 0; i2 < PRED_NF; ++i2) a1 += w.w1[o][j][i2] * sm.feat[i2];
+                        h[j] = a1 > 0.0f ? a1 : 0.0f;
+                    }
+                    float chatf = w.b2[o];
+                    for (int j = 0; j < PRED_NH; ++j) chatf += w.w2[o][j] * h[j];
+                    int32_t chat = (int32_t)std::lround((double)chatf);
+                    double c = (double)sm.target;
+                    double rr = c - (double)chat;
+                    Acc& A = acc[ci][pi][o];
+                    A.n++; A.sa += std::fabs(c); A.sr += std::fabs(rr);
+                    A.sc2 += c * c; A.sr2 += rr * rr;
+                }
+            }
+        }
+    }
+    std::cout << "ct,plane,orient,n,mean_abs_c,mean_abs_r,ratio,mse_c,mse_r\n";
+    for (int ci = 0; ci < 6; ++ci)
+        for (int pi = 0; pi < 3; ++pi)
+            for (int o = 0; o < 4; ++o) {
+                const Acc& A = acc[ci][pi][o];
+                if (!A.n) continue;
+                double mac = A.sa / (double)A.n, mar = A.sr / (double)A.n;
+                std::cout << (int)kColors[ci] << "," << pi << "," << o << "," << A.n
+                          << "," << mac << "," << mar << ","
+                          << (mac > 0 ? mar / mac : 0.0) << ","
+                          << A.sc2 / (double)A.n << "," << A.sr2 / (double)A.n << "\n";
+            }
 } else if (cmd == "train-predictor") {
     // X6b (L2) offline trainer: learns the baked per-orientation MLP coefficient
     // predictor weights from real Kodak imagery. The residual r = c - c_hat is
@@ -6839,6 +6959,15 @@ int main(int argc, char* argv[]) {
     int batch = 256;
     float lr = 0.01f;
     float lambda = 1e-4f; // L2 weight decay
+    // Colour set whose planes supply training samples (ColorTransform ids,
+    // comma-separated, or "all" for the six mux colours). Default "1"
+    // (YCoCgR only) reproduces the historical training distribution.
+    std::string colors_arg = "1";
+    std::string color_map_path; // optional CSV basename,ctid per-image colours
+    int stride = 1;        // keep every stride-th collected sample
+    bool init_baked = false; // warm-start from the shipped baked weights
+    uint32_t seed = 12345;
+    std::string prefix; // emitted weight-symbol prefix ("" = PRED_)
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--kodak" && i + 1 < argc) kodak = argv[++i];
@@ -6847,7 +6976,27 @@ int main(int argc, char* argv[]) {
         else if (a == "--batch" && i + 1 < argc) batch = std::stoi(argv[++i]);
         else if (a == "--lr" && i + 1 < argc) lr = std::stof(argv[++i]);
         else if (a == "--lambda" && i + 1 < argc) lambda = std::stof(argv[++i]);
+        else if (a == "--colors" && i + 1 < argc) colors_arg = argv[++i];
+        else if (a == "--color-map" && i + 1 < argc) color_map_path = argv[++i];
+        else if (a == "--stride" && i + 1 < argc) stride = std::stoi(argv[++i]);
+        else if (a == "--init-baked") init_baked = true;
+        else if (a == "--seed" && i + 1 < argc) seed = (uint32_t)std::stoul(argv[++i]);
+        else if (a == "--prefix" && i + 1 < argc) prefix = argv[++i];
     }
+    std::vector<int> color_ids;
+    if (colors_arg == "all") {
+        color_ids = {(int)ColorTransform::YCoCgR, (int)ColorTransform::ROT_GBR,
+                     (int)ColorTransform::ROT_GRB, (int)ColorTransform::ROT_RBG,
+                     (int)ColorTransform::ROT_BRG, (int)ColorTransform::ROT_LOCO};
+    } else {
+        std::stringstream ss(colors_arg);
+        std::string tok;
+        while (std::getline(ss, tok, ',')) {
+            if (!tok.empty()) color_ids.push_back(std::stoi(tok));
+        }
+    }
+    if (color_ids.empty()) { std::cerr << "train-predictor: empty --colors\n"; return 2; }
+    if (stride < 1) stride = 1;
     if (kodak.empty()) { std::cerr << "train-predictor: --kodak DIR required\n"; return 2; }
     namespace fs = std::filesystem;
     fs::path kodakDir = kodak;
@@ -6871,21 +7020,47 @@ int main(int argc, char* argv[]) {
     WaveletLift lift;
     WaveletParams wp{filter, levels};
 
+    // Optional per-image colour map (CSV lines "basename.ppm,ctid"): when
+    // present, each image contributes samples only at its mapped colour
+    // (e.g. its production winning colour), overriding --colors.
+    std::unordered_map<std::string, int> color_map;
+    if (!color_map_path.empty()) {
+        std::ifstream mf(color_map_path);
+        if (!mf) { std::cerr << "train-predictor: cannot open --color-map\n"; return 2; }
+        std::string line;
+        while (std::getline(mf, line)) {
+            size_t comma = line.find(',');
+            if (comma == std::string::npos) continue;
+            color_map[line.substr(0, comma)] = std::stoi(line.substr(comma + 1));
+        }
+        std::cout << "train-predictor: color map entries=" << color_map.size() << "\n";
+    }
+
     std::vector<PredictSample> all;
     double sumc = 0.0, sumc2 = 0.0; uint64_t ntotal = 0;
     for (auto& img : imgs) {
         Raster r = prism::frontend::decode_ppm(img);
-        ColorTransform ct = (r.bd == BitDepth::BD8) ? ColorTransform::YCoCgR : ColorTransform::None;
-        Raster t = apply_color(r, ct);
-        for (auto& pl : t.planes) {
-            std::vector<int32_t> plane(pl.begin(), pl.end());
-            auto subs = lift.forward(plane, t.w, t.h, wp);
-            std::vector<PredictSample> buf;
-            CoefficientPredictor::collect_samples(subs, buf);
-            for (auto& sm : buf) {
-                double y = (double)sm.target; sumc += y; sumc2 += y*y; ++ntotal;
+        // BD16 rasters cannot take the biased-plane transforms; they keep
+        // the historical None colour exactly once regardless of --colors.
+        std::vector<int> img_colors = color_ids;
+        auto mc = color_map.find(img.filename().string());
+        if (mc != color_map.end()) img_colors = {mc->second};
+        if (r.bd != BitDepth::BD8) img_colors = {(int)ColorTransform::None};
+        for (int cid : img_colors) {
+            Raster t = apply_color(r, (ColorTransform)cid);
+            for (auto& pl : t.planes) {
+                std::vector<int32_t> plane(pl.begin(), pl.end());
+                auto subs = lift.forward(plane, t.w, t.h, wp);
+                std::vector<PredictSample> buf;
+                CoefficientPredictor::collect_samples(subs, buf);
+                // Strided thinning keeps the causal sample distribution
+                // (every stride-th coefficient in coding order) while
+                // bounding memory for multi-colour training sets.
+                for (size_t k = 0; k < buf.size(); k += (size_t)stride) {
+                    double y = (double)buf[k].target; sumc += y; sumc2 += y*y; ++ntotal;
+                    all.push_back(buf[k]);
+                }
             }
-            all.insert(all.end(), buf.begin(), buf.end());
         }
     }
     double variance_c = (sumc2 - sumc*sumc/(double)ntotal)/(double)ntotal;
@@ -6909,7 +7084,7 @@ int main(int argc, char* argv[]) {
     float mW2[4][PRED_NH] = {0}, vW2[4][PRED_NH] = {0};
     float mB2[4] = {0}, vB2[4] = {0};
 
-    std::mt19937 rng(12345);
+    std::mt19937 rng(seed);
     std::normal_distribution<float> gauss(0.0f, 1.0f);
     for (int o = 0; o < 4; ++o) {
         float w1scale = std::sqrt(2.0f / PRED_NF);
@@ -6917,6 +7092,21 @@ int main(int argc, char* argv[]) {
             for (int i = 0; i < PRED_NF; ++i) W1[o][j][i] = w1scale * gauss(rng);
             W2[o][j] = 0.01f * gauss(rng);
         }
+    }
+    if (init_baked) {
+        // Warm-start from the shipped baked weights (fine-tune on the new
+        // colour distribution instead of solving from random init).
+        CoefficientPredictor baked;
+        const PredMLP& bw = baked.weights();
+        for (int o = 0; o < 4; ++o) {
+            for (int j = 0; j < PRED_NH; ++j) {
+                for (int i = 0; i < PRED_NF; ++i) W1[o][j][i] = bw.w1[o][j][i];
+                B1[o][j] = bw.b1[o][j];
+                W2[o][j] = bw.w2[o][j];
+            }
+            B2[o] = bw.b2[o];
+        }
+        std::cout << "train-predictor: warm-started from baked weights\n";
     }
 
     const float beta1 = 0.9f, beta2 = 0.999f, eps = 1e-8f;
@@ -7020,13 +7210,14 @@ int main(int argc, char* argv[]) {
     {
         std::ofstream o(out);
         if (!o) { std::cerr << "train-predictor: cannot write " << out << "\n"; return 2; }
+        const std::string P = prefix.empty() ? "PRED_" : prefix;
         o << "// Baked learned-coefficient-predictor MLP weights (Route 4 / X6b). AUTO-GENERATED by\n"
           << "// `prism train-predictor`. Editing by hand is discouraged; regenerate instead.\n"
           << "// Layout: per orientation (0=LL,1=HL,2=LH,3=HH):\n"
-          << "//   h[j] = relu( PRED_B1[o][j] + sum_i PRED_W1[o][j][i]*feat[i] )\n"
-          << "//   c_hat = PRED_B2[o] + sum_j PRED_W2[o][j]*h[j]\n"
+          << "//   h[j] = relu( " << P << "B1[o][j] + sum_i " << P << "W1[o][j][i]*feat[i] )\n"
+          << "//   c_hat = " << P << "B2[o] + sum_j " << P << "W2[o][j]*h[j]\n"
           << "// feature[16] = [median,L,U,UL,UR,parent,sib1,sib2,|L|,|U|,|UL|,U-L,|parent|,|sib1|,|sib2|,level]/norm.\n";
-        o << "static const float PRED_W1[4][" << PRED_NH << "][" << PRED_NF << "] = {\n";
+        o << "static const float " << P << "W1[4][" << PRED_NH << "][" << PRED_NF << "] = {\n";
         for (int oo = 0; oo < 4; ++oo) {
             o << "  {\n";
             for (int j = 0; j < PRED_NH; ++j) {
@@ -7038,26 +7229,28 @@ int main(int argc, char* argv[]) {
             o << "  }" << (oo + 1 < 4 ? "," : "") << "\n";
         }
         o << "};\n";
-        o << "static const float PRED_B1[4][" << PRED_NH << "] = {\n";
+        o << "static const float " << P << "B1[4][" << PRED_NH << "] = {\n";
         for (int oo = 0; oo < 4; ++oo) {
             o << "  {";
             for (int j = 0; j < PRED_NH; ++j) o << (j ? ", " : "") << std::setprecision(7) << B1[oo][j];
             o << "}" << (oo + 1 < 4 ? "," : "") << "\n";
         }
         o << "};\n";
-        o << "static const float PRED_W2[4][" << PRED_NH << "] = {\n";
+        o << "static const float " << P << "W2[4][" << PRED_NH << "] = {\n";
         for (int oo = 0; oo < 4; ++oo) {
             o << "  {";
             for (int j = 0; j < PRED_NH; ++j) o << (j ? ", " : "") << std::setprecision(7) << W2[oo][j];
             o << "}" << (oo + 1 < 4 ? "," : "") << "\n";
         }
         o << "};\n";
-        o << "static const float PRED_B2[4] = {";
+        o << "static const float " << P << "B2[4] = {";
         for (int oo = 0; oo < 4; ++oo) o << (oo ? ", " : "") << std::setprecision(7) << B2[oo];
         o << "};\n";
         o << "// variance_explained=" << std::setprecision(5) << var_expl
-          << " samples=" << ntotal << " epochs=" << epochs << " lr=" << lr << "\n";
-        o << "static const char* PRED_STATUS = \"trained\";\n";
+          << " samples=" << ntotal << " epochs=" << epochs << " lr=" << lr
+          << " colors=" << colors_arg << " stride=" << stride
+          << " init_baked=" << (init_baked ? 1 : 0) << " seed=" << seed << "\n";
+        o << "static const char* " << P << "STATUS = \"trained\";\n";
     }
         std::cout << "train-predictor: wrote " << out << "\n";
         } else if (cmd == "train-lift") {

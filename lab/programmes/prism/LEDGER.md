@@ -279,3 +279,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Trial code 243 at the runner-up mux colour achieves metric 3.13713 (11102129 B, -945 B vs baseline 3.1374). All 24 new streams decode pixel-exact, 271/271 tests pass, fuzz 300 iterations PASS. Never-expand change: candidate set is a superset of previous production set, decoder unchanged. Encode time
 - Commit: 01c50f392
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52184117661
+
+## e0025 · 2026-12-28 12:47 UTC · accepted
+
+**Trial pooled-colour predictor weights as container v5**
+
+- Hypothesis: The baked coefficient predictor was trained only on YCoCgR planes, but 22/24 production winners use rotation colours, so a second weight set fine-tuned on pooled six-colour samples will predict residuals better there and win a never-expand trial at the winning config.
+- Change: train-predictor gained --colors/--stride/--init-baked/--color-map/--prefix plus a pred-diag probe; shipped fine-tuned set-1 weights (all six mux colours, stride 6, 28.3M samples, 6 epochs, lr 0.005 from baked) in predictor_data2.inc, signalled by slim container v5 (v4/set-0 decode unchanged); the effort>=3 mux adds one set-1 trial at the winning (colour, learned code), kept only if smaller; bench-
+- Next: Predictor capacity/features are the ceiling (detail MSE ratio about 0.82 after retraining): try per-plane-position predictor specialization, cross-plane value features, and LL-orient oversampling in training (only 27648 pooled LL samples).
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.13695 (best before: 3.13713)
+- Critic: Independently rebuilt HEAD and parent b52f0d976 in /tmp and reproduced bench.json metric 3.13695 at effort 3 on kodim01/05/06/07/13/20 plus unchanged kodim02/03: deltas -134/-8/-272/-71/-48/-111/0/0 B exactly as claimed, improved streams are container v5 and the rest v4, all head streams and all par
+- Commit: c353cedb7
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52286380084

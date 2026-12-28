@@ -564,6 +564,56 @@ The best summaries are `research-complete-negative-ledger.md` and
   (all 24 hashes match). Remaining from the 2026-12-26 list: (b)
   retraining the baked coefficient predictor on the six rotation
   colours.
+- 2026-12-28 (predictor weight set 1 retrained on pooled mux colours,
+  container v5): the baked coefficient predictor was trained on YCoCgR
+  planes only (train-predictor hardcoded colour 1), but 22/24 production
+  winners use rotation colours (baseline binary reproduced the accepted
+  11102129 B exactly; final ct bytes: YCoCgR x2, GBR x6, GRB x4, BRG x3,
+  RBG x4, LOCO x5). New `pred-diag` probe (stride-16 subsample, integer
+  c_hat exactly as the codec): set-0 detail-orient (HL/LH/HH) mean|r|/|c|
+  is 0.9240 on YCoCgR vs 0.9256-0.9312 on the rotations, and only ~0.83
+  in MSE anywhere, so the predictor is weak on detail bands and mildly
+  colour-mismatched. `train-predictor` gained `--colors all|ids`,
+  `--stride`, `--init-baked`, `--color-map`, `--seed`, `--prefix`.
+  Shipped set 1: fine-tune from the baked weights on pooled six-colour
+  samples (stride 6, 28311552 samples, 6 epochs, lr 0.005; trainer
+  final mean|r| HL/LH/HH/LL 3.069/3.447/2.698/25.10). Winner-weighted
+  diag detail ratio 0.92257 (set 0: 0.92835), LL 0.09444 (0.09516).
+  Ruled out by the same diag: winning-colour-only fine-tune (stride 2,
+  12 epochs: detail 0.92487, HL worse than set 0), 18-epoch pooled
+  fine-tune (0.92313; converged), from-scratch pooled training at the
+  original recipe (lr 0.02, 20 epochs: detail 0.9351, worse than set 0,
+  though LL best at 0.09134). Shipping form: set-1 weights in
+  predictor_data2.inc, signalled by container v5 (slim v4 layout plus
+  set 1; `WaveletHeader.pred_v2`); v1-v4 streams decode with set 0
+  unchanged and the residual encoder falls back to v4 if a header were
+  ever not slim-eligible. The effort>=3 mux tracks the winning
+  (colour, learned code) and adds ONE set-1 trial there, kept only if
+  smaller (never-expand; candidate set is a superset of production).
+  Capture probe (bench-subband, sample-8, colours x {legacy, code-243
+  flags} x pred-set, code-243 flags validated at 499430 B on kodim01
+  GRB): the limited pred-1 oracle beats the limited set-0 oracle by
+  1332 B but never beats the shipped single trial on any sample image
+  (production codes 242/244 at the winner are outside the probe set),
+  so one trial captures the available gain. Full-24 new binary:
+  11102129 to 11101485 B (-644 B; kodim06 -272, kodim01 -134, kodim20
+  -111, kodim07 -71, kodim13 -48, kodim05 -8; those six streams are v5,
+  the rest byte-identical v4), expected harness metric 3.13695 (local
+  sequential bench.sh measured exactly 3.13695). All 24 new streams
+  decode pixel-exact (cmp), all 24 parent v4 streams decode pixel-exact
+  with the new binary, deterministic re-encode (identical sha256 on
+  kodim01), CRC rejects corruption. Sequential kodim01 effort-3 encode
+  21.3 s vs 19.7 s baseline binary on this runner (one extra trial;
+  30 s limit, CI-class runners are faster). check.sh 272/272 (new
+  ResidualRoundtripPredV2: v5 round-trip, v4 interleave, odd size,
+  BD16) + fuzz 300 PASS. Remaining in this family: predictor
+  capacity/features are the ceiling (detail MSE ratio ~0.82 after
+  retraining); per-plane-position specialization (the pooled model has
+  no plane feature, and diag plane ratios vary 0.89-0.96 by colour)
+  and cross-plane value features are untested for the value predictor;
+  the LL-orient model sees only 27648 pooled samples (648 Adam steps
+  in 6 epochs), so LL oversampling is also untested.
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -678,7 +728,10 @@ remaining total_symbols/num_planes redundancies) is single-digit bytes and
 not worth a session on its own. (a) resolved later on 2026-12-27: a
 code-243 trial at the legacy runner-up colour captures the full
 every-colour oracle (-945 B full-24 probed) for one extra encode (see
-the session entry above). (b) retraining the baked coefficient
-predictor on the six rotation colours is now the next candidate.
+the session entry above). (b) resolved 2026-12-28: retrained
+pooled-colour predictor weights shipped as weight set 1 under
+container v5 with a never-expand winning-config trial (-644 B
+full-24, expected 3.13695; see the session entry above). Predictor
+capacity/features are now the ceiling in this family.
 
 Update this list as sessions resolve ideas.
