@@ -665,14 +665,72 @@ value (next step below) still has no text form that fits 320 px at
 worst-case digits with margin, and the desktop countdown is a
 timed signal with a zero-layout-cost home, so it ranked first.
 
+## Done (2026-12-29 session): relish countdown in the terminal HUD
+
+Probe before (cell counts from the `chrome.rs` formulas, confirmed
+against a fresh game in the new test): a fresh game reads 448 dots
+left of 449 pickups (the start crumb is already eaten), so the
+compact dots prefix is 43 cells (`DOTS ` + 30 bar + ` 448/449`).
+The side panel form `RELISH +5000` is 12 of 26 columns, and the
+counted form `RELISH +5000 9.5s` is 17, so the panel had slack.
+In the compact band at the 62x35 minimum (56 cells, pinned by the
+existing compact test) the plain worst-tier badge totals 51 cells
+and the counted form `  R+5000 9.5s` totals exactly 56: it fits
+with zero slack at the shipped minimum, but the existing code
+omits the whole badge when its segment does not fit, so a naive
+append would lose the relish signal entirely in any narrower
+band. Fix, terminal layer only (no engine or wasm change):
+
+- `crates/terminal/src/chrome.rs`: a `relish_seconds` helper reads
+  the engine timer clamped to the tuning-table expiry (9.5 s),
+  with a non-finite or negative timer reading as 0, exactly like
+  the desktop helper. `relish_line` returns `RELISH +1000 9.5s`
+  style text for the side panel (lowercase `s` matches that
+  panel's CLOCK row). The compact badge tries the counted form
+  first and falls back to the old value-only form when only that
+  fits, so the countdown can never push the badge out.
+- Docs: `docs/terminal.md` (layout paragraph), the terminal
+  sentence in `docs/desktop.md`, and the extra-modes row of
+  `docs/feature-matrix.md`, HTML regenerated (15 docs, 3 written).
+
+Measured after: the new
+`relish_countdown_shows_in_panel_and_top_bar` test pins ripe-only
+panel and badge forms (`RELISH +1000 9.5s`, `R+1000 9.5s`),
+draining and zero tenths, hostile NaN/infinite/negative timers
+reading 0.0s, over-long timers clamping to 9.5s, every tuning
+tier fitting the 26-column panel, the worst tier (5000) fitting
+the 56-cell minimum band at exactly 56 cells, the value-only
+fallback in a 54-cell band (counted 56 does not fit, plain 51
+does), and omission only when neither form fits (50 cells, the
+pre-existing behaviour). First attempt caught a wrong probe
+premise (fresh dots are 448, not 449); the cell counts are
+unchanged because both readings are three digits. Full check
+green (656 tests, verify 19/19, wasm byte-identical at 213,544
+bytes, sha256 3c7e160a...fdb) and the terminal crate suites all
+green.
+
+Ruled out: a counted-only compact append (loses the badge at
+54 cells where the plain form fits, measured above); dropping
+the `s` to buy a cell (`9.5` next to a value reads as more
+points, and the exact fit needs no saving); an extra side-panel
+row (the row stack is clipped to the panel rect at paint time,
+so a new row could push TUNE/VIDEO/hints off short panels; the
+same-row form has 9 columns of slack). Tradeoff accepted: zero
+slack in the minimum compact band, so any future widening of
+the dots bar or pickup counts degrades that band to value-only
+(badge kept, countdown lost) instead of losing the badge; and
+the row changes every 0.1 s while a relish is ripe, repainting
+only its own cells, as on desktop.
+
 ## Next steps
 
-1. The terminal is now the last layer hiding the relish expiry:
-   its side panel shows `RELISH +value` only and the compact top
-   bar `R+value` when it fits (see the desktop fix above for the
-   same-row form). Measure the compact band fit before touching
-   it: at the 62x35 minimum an appended countdown may push the
-   conditional relish segment out entirely.
+1. The browser full HUD is now the last value-only relish badge
+   at wide widths: the strip drain is phone-only and the strip
+   is hidden on desktop, while the full HUD badge shows the
+   value only (2026-12-22 probe). Measure a tenths form for
+   that badge before touching it; the expiry constant stays in
+   Rust, so this likely needs a seconds export (or the existing
+   window fraction mapped in Rust) plus a wasm rebuild.
 2. The relish value still lives only in the full HUD below the
    fold on short stacked phones (the countdown now drains in the
    strip). Measured text forms still do not fit 320 px at

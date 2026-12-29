@@ -207,8 +207,13 @@ window, breaking ties by tile squareness, chrome, area, and width.
 Every scale gets the best chrome it can host: a right-hand side panel with score, best, lives, level, mode
 clock (elapsed tenths against the timed budget: the 300 s sprint par or the 120 s time-attack limit, and no clock in untimed modes), tune, tier, and controls when the board leaves room, a three-row
 HUD band above the board when only rows are tight (its MODE line carries the same elapsed/budget clock when no fright badge takes that row), or just the bottom
-hint line in the tightest rooms. Wide-short rooms reach wide-short
-scales (7x1, 8x1) and tall rooms reach tall ones (2x2 through 4 rows)
+hint line in the tightest rooms. While a bonus relish is ripe, the
+side panel RELISH row and the compact band's `R+value` badge also
+show the seconds left before it fades in tenths (for example
+`RELISH +1000 9.5s`), clamped to the 9.5 s tuning window, on the
+same rows at every window size. In the compact band the countdown
+is dropped, never the value, when both do not fit. Wide-short rooms
+reach wide-short scales (7x1, 8x1) and tall rooms reach tall ones (2x2 through 4 rows)
 instead of collapsing to a single derived diagonal: the fitted plan
 uses the best scale the grid can place, and the measured sweep floor is
 280/1000 at 399x62. Smaller windows get an honest "too small" card

@@ -121,7 +121,9 @@ bonus relish is ripe, its HUD row shows the value plus the seconds
 left before it fades in tenths (for example `RELISH +1000 9.5S`), on
 the same row at every window size: the expiry window comes from the
 engine tuning table, so the countdown needs no extra row and the
-tallest HUD stack clears the hint bar exactly as before.
+tallest HUD stack clears the hint bar exactly as before. The
+terminal RELISH row and compact badge show the same value plus
+seconds pair in their own forms.
 
 Window sizing is in physical pixels, so a HiDPI display renders at its
 real density instead of at the logical size, and a display change

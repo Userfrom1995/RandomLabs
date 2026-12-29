@@ -123,9 +123,18 @@ pub fn top_bar(game: &Game, _best: u32, reduced_flash: bool, max_width: usize) -
     let left = game.dots_left();
     let mut dots = format!("DOTS {} {}/{}", dots_bar(game, 30), left, total);
     if game.relish.active {
-        let relish = format!("  R+{}", game.relish.value);
-        if dots.chars().count() + relish.chars().count() <= max_width {
-            dots.push_str(&relish);
+        // The counted badge goes in whole or not at all: when both the
+        // value and the countdown do not fit, the value-only badge
+        // (the old form) still shows, so adding the countdown can
+        // never push the relish signal out of the band entirely. At
+        // the 62x35 minimum (56 cells, worst tier, fresh 448/449
+        // dots) the counted form measures exactly 56 cells.
+        let counted = format!("  R+{} {:.1}s", game.relish.value, relish_seconds(game));
+        let plain = format!("  R+{}", game.relish.value);
+        if dots.chars().count() + counted.chars().count() <= max_width {
+            dots.push_str(&counted);
+        } else if dots.chars().count() + plain.chars().count() <= max_width {
+            dots.push_str(&plain);
         }
     }
     let mode = game.mode.as_str().to_uppercase();
@@ -174,8 +183,8 @@ pub fn side_panel(
     let total = game.maze.total_pickups().max(1);
     lines.push(format!("DOTS   {}/{}", game.dots_left(), total));
     lines.push(dots_bar(game, 24));
-    if game.relish.active {
-        lines.push(format!("RELISH +{}", game.relish.value));
+    if let Some(relish) = relish_line(game) {
+        lines.push(relish);
     }
     lines.extend(fright_lines(
         game,
@@ -190,6 +199,35 @@ pub fn side_panel(
     lines.push("P pause  M mute".to_string());
     lines.push("Esc menu".to_string());
     lines
+}
+
+/// Seconds left on a ripe relish, in tenths: the engine timer clamped
+/// to the tuning-table expiry window (9.5 s). A non-finite or negative
+/// timer reads as 0 and an over-long one as the full window, so a
+/// hostile timer can never paint garbage, matching the desktop helper.
+fn relish_seconds(game: &Game) -> f32 {
+    use maze_chase_engine::tuning;
+    if game.relish.timer.is_finite() && game.relish.timer > 0.0 {
+        game.relish.timer.min(tuning::RELISH_EXPIRE_S)
+    } else {
+        0.0
+    }
+}
+
+/// Ripe-relish side-panel line: the tier value plus the seconds left
+/// before it fades, in tenths, on the existing RELISH row (no extra
+/// row, so the panel height is unchanged). The `+` form matches the
+/// compact badge, the browser badge, and the event ticker; the
+/// lowercase `s` matches this panel's CLOCK row.
+fn relish_line(game: &Game) -> Option<String> {
+    if !game.relish.active {
+        return None;
+    }
+    Some(format!(
+        "RELISH +{} {:.1}s",
+        game.relish.value,
+        relish_seconds(game)
+    ))
 }
 
 /// Timed-mode clock text: elapsed tenths against the mode budget from
@@ -558,6 +596,121 @@ mod tests {
                 "sprint clock at {elapsed}s must fit SIDE_PANEL_COLS: {panel:?}"
             );
         }
+    }
+
+    #[test]
+    fn relish_countdown_shows_in_panel_and_top_bar() {
+        use maze_chase_engine::tuning;
+
+        let mut game = Game::new(1, 1);
+        assert_eq!(relish_line(&game), None, "no ripe relish, no line");
+        let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
+        assert!(
+            !panel.iter().any(|l| l.starts_with("RELISH")),
+            "an inactive relish paints no row: {panel:?}"
+        );
+        let bar = top_bar(&game, 0, false, 56);
+        assert!(!bar[1].contains("R+"), "got {:?}", bar[1]);
+
+        game.relish.active = true;
+        game.relish.value = 1000;
+        game.relish.timer = tuning::RELISH_EXPIRE_S;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 9.5s"),
+            "a fresh relish reads its full window in tenths"
+        );
+        let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
+        assert!(
+            panel.iter().any(|l| l == "RELISH +1000 9.5s"),
+            "side panel must show value plus seconds left: {panel:?}"
+        );
+        assert!(
+            panel.iter().all(|l| l.chars().count() <= 26),
+            "side panel lines must fit SIDE_PANEL_COLS: {panel:?}"
+        );
+        let bar = top_bar(&game, 0, false, 56);
+        assert!(
+            bar[1].contains("R+1000 9.5s"),
+            "compact badge must carry the countdown: {:?}",
+            bar[1]
+        );
+        assert!(
+            bar.iter().all(|l| l.chars().count() <= 56),
+            "compact top bar lines must fit a 56-column band: {bar:?}"
+        );
+
+        game.relish.timer = 2.34;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 2.3s"),
+            "the countdown reads tenths as it drains"
+        );
+        game.relish.timer = 0.0;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 0.0s"),
+            "an expired window reads zero, never negative"
+        );
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0] {
+            game.relish.timer = bad;
+            assert_eq!(
+                relish_line(&game).as_deref(),
+                Some("RELISH +1000 0.0s"),
+                "hostile relish timer {bad} reads as zero"
+            );
+        }
+        game.relish.timer = 99.0;
+        assert_eq!(
+            relish_line(&game).as_deref(),
+            Some("RELISH +1000 9.5s"),
+            "an over-long timer clamps to the tuning-table window"
+        );
+
+        // Every tier at a fresh window fits the 26-column panel, and
+        // the worst tier (5000) still fits the 56-cell compact band
+        // at the 62x35 minimum with a fresh 448/449 dots count, where
+        // the counted badge measures exactly 56 cells.
+        game.relish.timer = tuning::RELISH_EXPIRE_S;
+        for value in tuning::RELISH_TIERS {
+            game.relish.value = value;
+            let line = relish_line(&game).unwrap();
+            assert!(
+                line.chars().count() <= 26,
+                "relish line {line:?} must fit the side panel"
+            );
+        }
+        assert_eq!(game.dots_left(), 448, "probe premise: fresh dots count");
+        let bar = top_bar(&game, 0, false, 56);
+        assert!(
+            bar[1].contains("R+5000 9.5s"),
+            "worst tier counted badge must fit the minimum band: {:?}",
+            bar[1]
+        );
+        assert_eq!(
+            bar[1].chars().count(),
+            56,
+            "worst-case counted badge exactly fills the 56-cell band: {:?}",
+            bar[1]
+        );
+
+        // When the counted form does not fit but the plain one does,
+        // the plain badge shows: the countdown never costs the
+        // player the relish signal. When neither fits, the badge is
+        // omitted exactly as before.
+        game.relish.value = 1000;
+        let bar = top_bar(&game, 0, false, 54);
+        assert!(
+            bar[1].contains("R+1000") && !bar[1].contains("9.5s"),
+            "value-only fallback in a 54-cell band: {:?}",
+            bar[1]
+        );
+        let bar = top_bar(&game, 0, false, 50);
+        assert!(
+            !bar[1].contains("R+"),
+            "no badge when even the plain form does not fit: {:?}",
+            bar[1]
+        );
     }
 
     #[test]

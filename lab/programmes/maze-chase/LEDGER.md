@@ -143,3 +143,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: desktop-only relish countdown on the existing RELISH row in render.rs, reading live engine state (relish.timer is seconds until expiry in engine relish.rs) clamped to tuning::RELISH_EXPIRE_S (9.5s) with non-finite/negative guarded to 0 and the + form matching terminal/browser/ticker badges
 - Commit: 9932fe944
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52144539415
+
+## e0014 · 2026-12-29 11:09 UTC · accepted
+
+**Show relish countdown in terminal HUD**
+
+- Hypothesis: A terminal player with a ripe relish cannot see its 9.5 s expiry because the side panel shows RELISH +value only and the compact badge R+value only, so appending clamped tenths to the same rows will make the deadline visible at every terminal size with no layout change.
+- Change: Terminal layer only in crates/terminal/src/chrome.rs: relish_seconds clamps the engine timer to the tuning expiry (9.5 s) with non-finite or negative values reading 0; the side panel RELISH row and the compact R+ badge append tenths (RELISH +1000 9.5s, R+1000 9.5s); the compact badge falls back to the value-only form when the counted form does not fit, so the countdown can never push the badge out
+- Next: Browser full-HUD relish badge at wide widths is the last value-only badge (the phone strip drain is hidden on desktop): measure a tenths form there, likely a Rust seconds export plus a wasm rebuild.
+- Critic: Accepted: terminal-only relish countdown in chrome.rs (relish_seconds clamps the live engine timer to tuning::RELISH_EXPIRE_S 9.5s with non-finite/negative guarded to 0, matching the desktop helper; side panel RELISH +value 9.5s form and compact R+ badge with value-only fallback so the countdown can
+- Commit: a10a6bd45
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52506187941
