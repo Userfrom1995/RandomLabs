@@ -661,6 +661,57 @@ The best summaries are `research-complete-negative-ledger.md` and
   finer pmag bucket edges (the plateau between the top configs was
   <50 B on sample-8), and combining the pmag split with a second split
   bit (pool grows past 288 contexts; key12 strong+parent_sig was worse).
+- 2026-12-29 (second MLP weight set fine-tuned on the production walk,
+  code 246): the baked learned-context MLP (set 0) was trained by
+  `train-learned` on DIRECT YCoCgR coefficients, but production codes
+  predictor residuals under six rotation colours, and the fine EMA leans
+  on this prior (significance/refinement pseudocounts 192/384). New probe
+  tooling (`dump-mlp-samples` plus a sink in LearnedModel::update, inactive
+  by default and byte-identical when off, verified sha256 on kodim01)
+  dumped (feature, bit) samples of the exact residual encode walk at
+  code-245 settings pooled over all six mux colours (stride 64, 19.39M
+  samples, 278860 distinct feature vectors after aggregation). Set 0
+  measures BCE 0.3176 nats on that walk (all-24 aggregate), and its sign
+  prior is worse than a coin flip there (0.723 vs ln2 0.693 on held-out
+  images). Fine-tuning set 0 in Python (Adam, lr 0.003, 30 epochs,
+  count-weighted BCE) on 18 images and evaluating on 6 held-out images
+  (kodim01/05/06/13/20/24): 0.3221 vs 0.3266 nats at the production clamp
+  (sign bits 0.685 vs 0.723, significance 0.2290 vs 0.2299, refinement
+  0.6422 vs 0.6437); from-scratch training landed at the same place
+  (0.3228), so fine-tuning was shipped. Widening the second set's output
+  clamp from [0.02, 0.98] to [0.001, 0.999] is worth a further ~0.005 nats
+  on held-out data for both weight sets, but set 0 cannot change clamp
+  without breaking old streams, so only the new set uses it. Shipped:
+  set-1 weights in learned_ctx_data2.inc (fine-tuned on all 24 pooled,
+  BCE 0.3070 at the wide clamp vs 0.3176 production), selected by
+  learned code 246 (pseudo_idx 13 rate digit 6: code-245 settings plus
+  mlp set 1; LearnedCodeGuard installs/restores learned_mlp_set and the
+  memoisation cache key includes the set, so set-0 streams decode
+  byte-identically). The effort>=3 mux trials code 246 at best_stream_ct
+  after code 245, keeping it only if smaller (never-expand; pred-set-1
+  trial then follows 246 when it wins). Probe (bench-subband --mlp-set,
+  code-245 flags, winning colours): set1-set0 = -452/-547/-572/-484/-578/
+  -641 B on kodim01/06/13/20/03/24, and the set-0 probe reproduces
+  production exactly on kodim03 (397721 B + 1 flag byte). Full-24
+  production encodes with the new binary: 11088946 to 11077440 B
+  (-11506 B; code 246 wins 23/24, six with pred-set 1, kodim15 keeps 242;
+  largest kodim14 -648 B, smallest nonzero kodim06 -204 B), harness
+  metric 3.13015 measured locally by sequential bench.sh (vs 3.1334;
+  per-image sizes byte-identical to the parallel encodes). All 24 new
+  streams and all 24
+  pre-change streams decode pixel-exact with the new binary (cmp vs
+  sources), deterministic re-encode (identical sha256 on kodim01), CRC
+  rejects corruption. Sequential kodim01 effort-3 encode 28.4 s new vs
+  29.2 s baseline back-to-back on this slow session runner (one extra
+  warm-cache trial; CI-class statement unchanged from prior entries).
+  check.sh 272/272 (ResidualRoundtripLearnedCode extended to code 246 +
+  mlp-set leak/interleave checks) + fuzz 300 PASS. Left in this family:
+  retraining at pred-set-1 residuals as well (samples here are set-0
+  residuals pooled over colours; six production streams now code set-1
+  residuals through a set-1 prior trained on set-0 residuals), a wider
+  clamp retune of the fine pseudocounts around code 246, and from-scratch
+  larger MLP capacity (scratch training at the same 64/32 shape matched
+  fine-tuning, so capacity is untested, not the data).
 
 ## Open ideas worth a session
 

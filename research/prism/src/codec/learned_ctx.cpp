@@ -61,6 +61,35 @@ inline int r9_leaf_id(const R6DRaw& r, int K) {
 bool g_r9_tree_ema = false;
 void learned_set_r9_tree_ema(bool v) { g_r9_tree_ema = v; }
 
+// Sample sink (probe tooling, default off; see learned_ctx.h).
+namespace {
+bool g_sink_on = false;
+int g_sink_stride = 1;
+uint64_t g_sink_counter = 0;
+std::vector<std::array<uint8_t, 16>>* g_sink_buf = nullptr;
+} // namespace
+void learned_sample_sink_begin(int stride) {
+    g_sink_buf = new std::vector<std::array<uint8_t, 16>>();
+    g_sink_stride = stride > 0 ? stride : 1;
+    g_sink_counter = 0;
+    g_sink_on = true;
+}
+void learned_sample_sink_end(std::vector<std::array<uint8_t, 16>>& out) {
+    g_sink_on = false;
+    out = std::move(*g_sink_buf);
+    delete g_sink_buf;
+    g_sink_buf = nullptr;
+}
+bool learned_sample_sink_active() { return g_sink_on; }
+void learned_sample_sink_record(const LCFeat& f, uint8_t bit) {
+    if ((g_sink_counter++ % (uint64_t)g_sink_stride) != 0) return;
+    std::array<uint8_t, 16> rec = {f.symtype, f.orient, f.parent_sig, f.fc,
+                                  f.dg, f.nbsig, f.nmag, f.pmag, f.ownmag,
+                                  f.ppos, f.lc_mag, f.lc_sig, f.level,
+                                  f.sib_mag, f.pplag, bit};
+    g_sink_buf->push_back(rec);
+}
+
 
 namespace {
 constexpr int LF = 15;  // R6-A: 13 base + sib_mag (F13) + pplag (F14)
@@ -69,6 +98,9 @@ constexpr int LH2 = 32; // R6-A: wider second hidden layer
 
 // Baked by `prism train-learned`. Default (pre-training) values are neutral.
 #include "learned_ctx_data.inc"
+// Second baked weight set (fine-tuned on production-walk samples, see
+// learned_ctx_data2.inc header); selected by learned_set_mlp_set(1).
+#include "learned_ctx_data2.inc"
 
 inline float sigmoidf(float x) { return 1.0f / (1.0f + std::exp(-x)); }
 } // namespace
@@ -93,6 +125,7 @@ int g_coarse_gate = 0; // count-gate pseudocount K (0 = off)
 int g_ema_num_sym[3] = {-1, -1, -1}; // per-symtype fine EMA rate override
 float g_pseudo_sym[3] = {-1.0f, -1.0f, -1.0f}; // per-symtype pseudocount override
 float g_blend_sym[3] = {-999.0f, -999.0f, -999.0f}; // per-symtype blend override (-999 = follow global; negative values are real probes)
+int g_mlp_set = 0; // 0 = historical baked weights; 1 = second baked set
 int g_stretch_q8 = 256; // global probability stretch around 0.5 (256 = neutral)
 }
 
@@ -166,6 +199,8 @@ float learned_blend_for_sym(int sym) {
     float s = learned_blend_sym(sym);
     return s > -100.0f ? s : learned_blend();
 }
+int learned_mlp_set() { return g_mlp_set; }
+void learned_set_mlp_set(int v) { g_mlp_set = (v == 1) ? 1 : 0; }
 int learned_stretch_q8() { return g_stretch_q8; }
 void learned_set_stretch_q8(int v) { g_stretch_q8 = v; }
 
@@ -225,30 +260,43 @@ void learned_norm(const LCFeat& f, float out[LF]) {
     out[14] = f.pplag / 7.0f;
 }
 
-float learned_predict_p1(const LCFeat& f) {
+namespace {
+// Set-aware forward pass. Set 0 is the historical baked weights and clamp
+// (byte-identical to the pre-set-selection code); set 1 is the second baked
+// set with the wider [0.001, 0.999] clamp its fine-tuning was evaluated at.
+float learned_predict_p1_set(const LCFeat& f, int set) {
     float x[LF];
     learned_norm(f, x);
-
-    // Layer 1: ReLU(LW1.x + b1)
+    const float (*W1)[LF] = (set == 1) ? LW12 : LW1;
+    const float* B1 = (set == 1) ? Lb1_2 : Lb1;
+    const float (*W2)[LH1] = (set == 1) ? LW22 : LW2;
+    const float* B2 = (set == 1) ? Lb2_2 : Lb2;
+    const float* W3 = (set == 1) ? LW3_2 : LW3;
+    const float B3 = (set == 1) ? Lb3_2 : Lb3;
     float h1[LH1];
     for (int j = 0; j < LH1; ++j) {
-        float acc = Lb1[j];
-        for (int i = 0; i < LF; ++i) acc += LW1[j][i] * x[i];
+        float acc = B1[j];
+        for (int i = 0; i < LF; ++i) acc += W1[j][i] * x[i];
         h1[j] = acc > 0.0f ? acc : 0.0f;
     }
-    // Layer 2: ReLU(LW2.h1 + b2)
     float h2[LH2];
     for (int j = 0; j < LH2; ++j) {
-        float acc = Lb2[j];
-        for (int i = 0; i < LH1; ++i) acc += LW2[j][i] * h1[i];
+        float acc = B2[j];
+        for (int i = 0; i < LH1; ++i) acc += W2[j][i] * h1[i];
         h2[j] = acc > 0.0f ? acc : 0.0f;
     }
-    float acc = Lb3;
-    for (int j = 0; j < LH2; ++j) acc += LW3[j] * h2[j];
+    float acc = B3;
+    for (int j = 0; j < LH2; ++j) acc += W3[j] * h2[j];
     float p = sigmoidf(acc);
-    if (p < 0.02f) p = 0.02f;
-    if (p > 0.98f) p = 0.98f;
+    const float lo = (set == 1) ? 0.001f : 0.02f;
+    if (p < lo) p = lo;
+    if (p > 1.0f - lo) p = 1.0f - lo;
     return p;
+}
+} // namespace
+
+float learned_predict_p1(const LCFeat& f) {
+    return learned_predict_p1_set(f, g_mlp_set);
 }
 
 uint16_t learned_predict_p0(const LCFeat& f) {
@@ -279,6 +327,7 @@ uint16_t learned_predict_p0(const LCFeat& f) {
         key = key * 6 + f.level;
         key = key * 8 + f.sib_mag;
         key = key * 8 + f.pplag;
+        key = key * 2 + (uint64_t)(g_mlp_set == 1 ? 1 : 0);
         static thread_local std::unordered_map<uint64_t, uint16_t> cache;
         if (cache.empty()) cache.reserve(1u << 20);
         auto it = cache.find(key);

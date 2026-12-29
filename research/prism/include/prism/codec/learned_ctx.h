@@ -98,6 +98,13 @@ struct LSample {
 float learned_predict_p1(const LCFeat& f);
 uint16_t learned_predict_p0(const LCFeat& f);
 
+// Probe sink (dump-mlp-samples): records (LCFeat, bit) from LearnedModel::
+// update when active; inactive by default so production paths are unchanged.
+void learned_sample_sink_begin(int stride);
+void learned_sample_sink_record(const LCFeat& f, uint8_t bit);
+void learned_sample_sink_end(std::vector<std::array<uint8_t, 16>>& out);
+bool learned_sample_sink_active();
+
 // Normalise a feature vector into the MLP input range. Single shared definition
 // so the offline trainer (main.cpp) and the baked inference (learned_ctx.cpp)
 // can never drift apart and break encode/decode symmetry. The array must hold
@@ -202,6 +209,14 @@ float learned_pseudo_for_sym(int sym);
 float learned_blend_sym(int sym);
 void learned_set_blend_sym(int sym, float v);
 float learned_blend_for_sym(int sym);
+
+// MLP weight-set selection: 0 = the historical baked weights
+// (learned_ctx_data.inc, output clamped to [0.02, 0.98]); 1 = the second
+// baked set (learned_ctx_data2.inc, fine-tuned on production-walk samples,
+// output clamped to [0.001, 0.999]). Default 0 so every existing stream
+// decodes unchanged; production selects set 1 only via learned code 246.
+int learned_mlp_set();
+void learned_set_mlp_set(int v);
 
 // Optional global probability stretch around 0.5 (probe lever, default 256 =
 // neutral / byte-identical): the blended P(0) is moved away from (q8 > 256)
@@ -401,6 +416,11 @@ struct LearnedModel {
 
     // Advance the EMA + sample count with the symbol's actual bit (causal).
     void update(const LCFeat& f, uint8_t bit) {
+        if (learned_sample_sink_active()) {
+            // Probe sink: defined in learned_ctx.cpp (records into the
+            // dump-mlp-samples buffer); production path when inactive.
+            learned_sample_sink_record(f, bit);
+        }
         uint32_t c = fine_ctx(f);
         uint16_t& p0 = ema_[c];
         const int base_num = learned_ema_rate_num();

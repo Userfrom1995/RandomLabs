@@ -303,3 +303,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (f2613cf68) and parent (2e7b417f2) from clean archives in /tmp and reproduced bench.json exactly at --effort 3 on kodim01/02/06/07/13/15/20/24: head sizes match the harness bpp values to the byte, parent-to-head deltas are -418/-756/0/-938/-201/0/0/0 B (the four claimed no
 - Commit: f2613cf68
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52432870157
+
+## e0027 · 2026-12-29 19:45 UTC · accepted
+
+**Fine-tune MLP prior on production walk as code 246**
+
+- Hypothesis: The baked learned-context MLP was trained on direct YCoCgR coefficients, but production codes predictor residuals under six rotation colours and leans on that prior (pseudocounts 192/384); fine-tuning it on samples of the exact residual encode walk should cut cross-entropy and coded bytes, most visibly on sign bits where the old prior measures worse than a coin flip on the residual walk.
+- Change: Added a second baked MLP weight set (learned_ctx_data2.inc) fine-tuned from set 0 on 19.39M production-walk (feature, bit) samples pooled over the six mux colours, with a wider [0.001, 0.999] output clamp; selected by new learned code 246 (code-245 settings plus mlp set 1, guard installs/restores the set and the cache key includes it). The effort>=3 mux trials code 246 at the winning colour after 
+- Next: Retrain including predictor-set-1 residuals (samples here are set-0 residuals, while six winning streams code set-1 residuals), and re-sweep fine pseudocounts around code 246 now that the prior is calibrated to the residual walk; a larger MLP capacity is also untested (from-scratch at the same 64/32 shape matched fine-tuning).
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.13015 (best before: 3.1334)
+- Critic: Independently rebuilt HEAD (cb012bd7d) and parent from clean archives in /tmp and reproduced bench.json at --effort 3 on kodim01/03/06/14/15/24: head sizes match the harness bpp values to the byte, parent-to-head deltas are -456/-578/-204/-648/0/-283 B exactly as claimed (largest kodim14, smallest n
+- Commit: cb012bd7d
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52589899626

@@ -167,6 +167,7 @@ struct LearnedCodeGuard {
     int prev_ema_num_sym_[3];
     float prev_pseudo_sym_[3];
     float prev_blend_sym_[3];
+    int prev_mlp_set_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
@@ -185,6 +186,7 @@ struct LearnedCodeGuard {
                            learned_pseudo_sym(2)},
           prev_blend_sym_{learned_blend_sym(0), learned_blend_sym(1),
                           learned_blend_sym(2)},
+          prev_mlp_set_(learned_mlp_set()),
           active_(code != 0) {
         if (!active_) return;
         // Coarse-mix defaults for every code (explicit reset so a trial
@@ -208,6 +210,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(0, -999.0f);
         learned_set_blend_sym(1, -999.0f);
         learned_set_blend_sym(2, -999.0f);
+        learned_set_mlp_set(0);
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
@@ -281,17 +284,19 @@ struct LearnedCodeGuard {
                     learned_set_ema_num_sym(2, 3);
                     break;
                 case 13: { // code-226 base with coarse gate 8; the rate
-                         // digit selects the variant (242/243/244/245, see
-                         // the header): 243 lowers the coarse significance
-                         // rate to 8/128, 244 raises the significance
-                         // pseudo to 256, 245 splits the coarse context on
-                         // parent magnitude (key 13) at coarse weight 80
-                         // with coarse rates 3/1/2. Probed full-24 at the
-                         // winning colours: 242/243/244 oracles
-                         // -494/-1054/-716 B on top of code 226; 245 oracle
-                         // -12539 B against the then-production stream.
+                         // digit selects the variant (242/243/244/245/246,
+                         // see the header): 243 lowers the coarse
+                         // significance rate to 8/128, 244 raises the
+                         // significance pseudo to 256, 245 splits the coarse
+                         // context on parent magnitude (key 13) at coarse
+                         // weight 80 with coarse rates 3/1/2, and 246 is 245
+                         // with the second baked MLP weight set selected.
+                         // Probed full-24 at the winning colours: 242/243/244
+                         // oracles -494/-1054/-716 B on top of code 226; 245
+                         // oracle -12539 B against the then-production
+                         // stream.
                     const bool cs8 = (rate_num == 3);
-                    const bool pm13 = (rate_num == 5);
+                    const bool pm13 = (rate_num == 5 || rate_num == 6);
                     learned_set_pseudo(rate_num == 4 ? 256.0f : 192.0f);
                     learned_set_blend(0.0f);
                     learned_set_coarse_wq(pm13 ? 80 : 51);
@@ -309,6 +314,7 @@ struct LearnedCodeGuard {
                         learned_set_ema_num_sym(1, 2);
                     }
                     learned_set_coarse_gate(8);
+                    if (rate_num == 6) learned_set_mlp_set(1);
                     break;
                 }
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;
@@ -340,6 +346,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(0, prev_blend_sym_[0]);
         learned_set_blend_sym(1, prev_blend_sym_[1]);
         learned_set_blend_sym(2, prev_blend_sym_[2]);
+        learned_set_mlp_set(prev_mlp_set_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;

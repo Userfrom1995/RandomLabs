@@ -101,6 +101,7 @@ constexpr uint8_t LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8 = 242; // code 226 wi
 constexpr uint8_t LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8 = 243; // code 242 with coarse significance rate 8/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8 = 244; // code 226 with significance pseudo 256 and coarse gate 8 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2 = 245; // code 243 base with coarse key 13 (parent-magnitude 4-bucket split), coarse wq 80, coarse sig rate 3/128, coarse refinement rate 2/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2 = 246; // code 245 with the second baked MLP weight set (learned_ctx_data2.inc, fine-tuned on production-walk samples) and its wider [0.001, 0.999] output clamp (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
