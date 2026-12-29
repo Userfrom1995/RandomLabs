@@ -153,7 +153,10 @@ void learned_set_coarse_wq(int v);
 int learned_coarse_num();
 void learned_set_coarse_num(int v);
 // Coarse context variant: 0 = (symtype, orient, level), 1 = + parent_sig,
-// 2 = + parent_sig + (fc+dg > 0). Other values fall back to 0.
+// 2 = + parent_sig + (fc+dg > 0), 13 = + parent-magnitude bucket
+// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant). Values 3-12 and
+// 14-16 are probe variants measured against the code-243 base (see the
+// programme notes); other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
 // Optional per-symtype coarse EMA rates (num over 128). Stored value -1
@@ -199,6 +202,14 @@ float learned_pseudo_for_sym(int sym);
 float learned_blend_sym(int sym);
 void learned_set_blend_sym(int sym, float v);
 float learned_blend_for_sym(int sym);
+
+// Optional global probability stretch around 0.5 (probe lever, default 256 =
+// neutral / byte-identical): the blended P(0) is moved away from (q8 > 256)
+// or toward (q8 < 256) the midpoint by factor q8/256 before rANS coding, a
+// symmetric calibration of the whole prediction rather than a per-context
+// change. 256 (the default) leaves every existing path unchanged.
+int learned_stretch_q8();
+void learned_set_stretch_q8(int v);
 
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
@@ -254,6 +265,37 @@ struct LearnedModel {
             case 2:
                 return base * 4u + (f.parent_sig ? 2u : 0u) +
                        ((f.fc + f.dg) > 0 ? 1u : 0u);
+            case 3: // probe: + co-located luma significance (lc_sig)
+                return base * 2u + (f.lc_sig ? 1u : 0u);
+            case 4: // probe: + sibling present (sib_mag > 0)
+                return base * 2u + (f.sib_mag > 0 ? 1u : 0u);
+            case 5: // probe: + strong parent (pmag >= 4)
+                return base * 2u + (f.pmag >= 4 ? 1u : 0u);
+            case 6: // probe: + lc_sig and sibling present
+                return base * 4u + (f.lc_sig ? 2u : 0u) +
+                       (f.sib_mag > 0 ? 1u : 0u);
+            case 7: // probe: + parent magnitude >= 3
+                return base * 2u + (f.pmag >= 3 ? 1u : 0u);
+            case 8: // probe: + parent magnitude >= 5
+                return base * 2u + (f.pmag >= 5 ? 1u : 0u);
+            case 9: // probe: + parent magnitude >= 2
+                return base * 2u + (f.pmag >= 2 ? 1u : 0u);
+            case 10: // probe: + parent magnitude >= 6
+                return base * 2u + (f.pmag >= 6 ? 1u : 0u);
+            case 11: // probe: parent magnitude in 3 buckets (<2, 2-3, >=4)
+                return base * 3u + (f.pmag >= 4 ? 2u : (f.pmag >= 2 ? 1u : 0u));
+            case 12: // probe: strong-parent bit plus parent_sig bit
+                return base * 4u + (f.pmag >= 4 ? 2u : 0u) +
+                       (f.parent_sig ? 1u : 0u);
+            case 13: // probe: parent magnitude in 4 buckets (<2, 2-3, 4-5, >=6)
+                return base * 4u + (f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
+                       (f.pmag >= 2 ? 1u : 0u)));
+            case 14: // probe: strong-parent bit for significance bits only
+                return base * 2u + ((f.symtype == 0 && f.pmag >= 4) ? 1u : 0u);
+            case 15: // probe: strong-neighbour bit (nmag >= 4)
+                return base * 2u + (f.nmag >= 4 ? 1u : 0u);
+            case 16: // probe: strong-parent bit except for sign bits
+                return base * 2u + ((f.symtype != 1 && f.pmag >= 4) ? 1u : 0u);
             default:
                 return base;
         }
@@ -304,9 +346,21 @@ struct LearnedModel {
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp);
         blended = mix_coarse(blended, f);
+        blended = apply_stretch(blended);
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;
+    }
+
+    // Global probability stretch around 0.5 (see learned_stretch_q8); integer
+    // arithmetic only, neutral at 256.
+    static int apply_stretch(int p0) {
+        const int q = learned_stretch_q8();
+        if (q == 256) return p0;
+        int v = 32768 + ((p0 - 32768) * q) / 256;
+        if (v < 1) v = 1;
+        if (v > (int)M - 1) v = (int)M - 1;
+        return v;
     }
 
     // Like predict(), but the (expensive) MLP prior is supplied by the caller so
@@ -322,6 +376,7 @@ struct LearnedModel {
         float w_mlp = 1.0f - w_ema;
         int blended = (int)(w_ema * (float)ema + w_mlp * (float)mlp_p0);
         blended = mix_coarse(blended, f);
+        blended = apply_stretch(blended);
         if (blended < 1) blended = 1;
         if (blended > (int)M - 1) blended = (int)M - 1;
         return (uint16_t)blended;

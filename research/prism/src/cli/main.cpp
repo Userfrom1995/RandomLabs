@@ -4719,8 +4719,15 @@ int main(int argc, char* argv[]) {
                         // per-symtype blend was measured dead, so no blend
                         // code ships. Code definitions: see LEARNED_CODE_*
                         // in wavelet_container.h.)
+                        // Code 210 is dropped from this list (decoder still
+                        // accepts it): the audit of all 24 baseline
+                        // production streams shows winners are only
+                        // 243 (14 images), 244 (6), 242 (2) and 226 (2),
+                        // so the code-210 trial never wins; dropping it
+                        // funds the code-245 trial below at unchanged
+                        // encode count (same audit logic as the
+                        // 2026-12-25 dead-trial removal).
                         const uint8_t kLearnedTrialCodes[] = {
-                            LEARNED_CODE_R2_P160_C51_SYMPSEUDO,
                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3,
                             LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8,
                             LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8,
@@ -4739,6 +4746,41 @@ int main(int argc, char* argv[]) {
                             } catch (...) {
                                 // Keep the best stream encoded so far.
                             }
+                        }
+                        // Parent-magnitude-split coarse code 245 trial at
+                        // the winning (colour): code 245 is the code-243
+                        // base with coarse context key 13 (the coarse
+                        // context additionally splits on the parent
+                        // coefficient magnitude in four buckets), coarse
+                        // weight 80/256 and coarse significance/refinement
+                        // rates 3/128 and 2/128. Probed full-24 at the
+                        // production winning colours (bench-subband with
+                        // the code-243 flag set plus coarse key 13, wq 80,
+                        // coarse sig rate 3, coarse ref rate 2; probe base
+                        // reproduced every production stream exactly):
+                        // never-expand oracle -12539 B (20/24 images gain;
+                        // kodim06/15/20/24 keep their previous stream).
+                        // Trialling at best_stream_ct rather than the
+                        // legacy winner colour captures the images where
+                        // the runner-up code-243 trial above produced the
+                        // winning stream (probed: a legacy-colour-only
+                        // trial gains less on all six such images); kept
+                        // only if smaller (never-expand). The predictor
+                        // set-1 trial below then follows code 245 when it
+                        // wins, exactly as for the other codes.
+                        try {
+                            size_t net = 0;
+                            auto wbytes = frame_wavelet_encode_residual(
+                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                net, best_stream_ct, 0, 6,
+                                LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2);
+                            if (wbytes.size() < bytes.size()) {
+                                bytes = std::move(wbytes);
+                                best_stream_code =
+                                    LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2;
+                            }
+                        } catch (...) {
+                            // Keep the best stream encoded so far.
                         }
                         // Predictor weight set 1 trial at the winning
                         // (colour, learned code): set 1 is trained on the
@@ -6200,6 +6242,7 @@ int main(int argc, char* argv[]) {
             int ema_num_sym_override[3] = {-1, -1, -1}; // --ema-num0/1/2 <n>: per-symtype fine EMA rate
             float pseudo_sym_override[3] = {-1.0f, -1.0f, -1.0f}; // --pseudo0/1/2 <K>
             float blend_sym_override[3] = {-999.0f, -999.0f, -999.0f}; // --blend0/1/2 <B>: per-symtype blend (negative probes allowed)
+            int stretch_q8_override = -1; // --stretch-q8 <n>: global probability stretch around 0.5 (256 = neutral)
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6243,6 +6286,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend0" && i + 1 < argc) blend_sym_override[0] = std::stof(argv[++i]);
                 else if (a == "--blend1" && i + 1 < argc) blend_sym_override[1] = std::stof(argv[++i]);
                 else if (a == "--blend2" && i + 1 < argc) blend_sym_override[2] = std::stof(argv[++i]);
+                else if (a == "--stretch-q8" && i + 1 < argc) stretch_q8_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--pred-set" && i + 1 < argc) pred_set_override = std::stoi(argv[++i]);
                 else if (a == "--pred-scale-q8" && i + 1 < argc) pred_scale_q8_override = std::stoi(argv[++i]);
@@ -6282,6 +6326,7 @@ int main(int argc, char* argv[]) {
                 if (pseudo_sym_override[s] >= 0.0f) learned_set_pseudo_sym(s, pseudo_sym_override[s]);
             for (int s = 0; s < 3; ++s)
                 if (blend_sym_override[s] > -100.0f) learned_set_blend_sym(s, blend_sym_override[s]);
+            if (stretch_q8_override >= 0) learned_set_stretch_q8(stretch_q8_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (pred_scale_q8_override >= 0) wavelet_set_pred_scale_q8(pred_scale_q8_override);
             if (kodak.empty()) {

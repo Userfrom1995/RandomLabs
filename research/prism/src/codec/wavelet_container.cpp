@@ -281,20 +281,26 @@ struct LearnedCodeGuard {
                     learned_set_ema_num_sym(2, 3);
                     break;
                 case 13: { // code-226 base with coarse gate 8; the rate
-                         // digit selects the variant (242/243/244, see the
-                         // header): 243 lowers the coarse significance rate
-                         // to 8/128, 244 raises the significance pseudo to
-                         // 256. Probed full-24 at the winning colours on top
-                         // of code 226: oracles -494/-1054/-716 B.
+                         // digit selects the variant (242/243/244/245, see
+                         // the header): 243 lowers the coarse significance
+                         // rate to 8/128, 244 raises the significance
+                         // pseudo to 256, 245 splits the coarse context on
+                         // parent magnitude (key 13) at coarse weight 80
+                         // with coarse rates 3/1/2. Probed full-24 at the
+                         // winning colours: 242/243/244 oracles
+                         // -494/-1054/-716 B on top of code 226; 245 oracle
+                         // -12539 B against the then-production stream.
                     const bool cs8 = (rate_num == 3);
+                    const bool pm13 = (rate_num == 5);
                     learned_set_pseudo(rate_num == 4 ? 256.0f : 192.0f);
                     learned_set_blend(0.0f);
-                    learned_set_coarse_wq(51); learned_set_coarse_num(6);
-                    learned_set_coarse_key(0);
+                    learned_set_coarse_wq(pm13 ? 80 : 51);
+                    learned_set_coarse_num(6);
+                    learned_set_coarse_key(pm13 ? 13 : 0);
                     learned_set_coarse_wq_sym(1, 160);
-                    learned_set_coarse_num_sym(0, cs8 ? 8 : 16);
+                    learned_set_coarse_num_sym(0, pm13 ? 3 : (cs8 ? 8 : 16));
                     learned_set_coarse_num_sym(1, 1);
-                    learned_set_coarse_num_sym(2, 3);
+                    learned_set_coarse_num_sym(2, pm13 ? 2 : 3);
                     learned_set_pseudo_sym(1, 1.0f);
                     learned_set_pseudo_sym(2, 384.0f);
                     learned_set_ema_num_sym(2, 3);

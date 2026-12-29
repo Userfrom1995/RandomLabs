@@ -93,6 +93,7 @@ int g_coarse_gate = 0; // count-gate pseudocount K (0 = off)
 int g_ema_num_sym[3] = {-1, -1, -1}; // per-symtype fine EMA rate override
 float g_pseudo_sym[3] = {-1.0f, -1.0f, -1.0f}; // per-symtype pseudocount override
 float g_blend_sym[3] = {-999.0f, -999.0f, -999.0f}; // per-symtype blend override (-999 = follow global; negative values are real probes)
+int g_stretch_q8 = 256; // global probability stretch around 0.5 (256 = neutral)
 }
 
 float learned_blend() { return g_blend; }
@@ -165,6 +166,8 @@ float learned_blend_for_sym(int sym) {
     float s = learned_blend_sym(sym);
     return s > -100.0f ? s : learned_blend();
 }
+int learned_stretch_q8() { return g_stretch_q8; }
+void learned_set_stretch_q8(int v) { g_stretch_q8 = v; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9

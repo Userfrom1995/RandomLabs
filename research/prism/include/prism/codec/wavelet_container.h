@@ -68,7 +68,7 @@ static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FL
 // pseudo_idx 12 is that point with the sign pseudocount lowered further to
 // 1 (the fine sign EMA dominates after about one sample; the 0.5-1 plateau
 // measured flat) and the refinement FINE EMA rate raised to 3/128.
-// pseudo_idx 13 carries three codes distinguished by the rate digit (the
+// pseudo_idx 13 carries four codes distinguished by the rate digit (the
 // byte has no room for a pseudo_idx 14 at rate 2): 242 is code 226 with the
 // significance pseudocount raised to 192 and a coarse count-gate of 8 (the
 // coarse weight ramps in as n/(n+8) per coarse context instead of applying
@@ -76,7 +76,14 @@ static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FL
 // lowers the coarse significance rate to 8/128; 244 is code 226 with
 // significance pseudocount 256 and gate 8. For 243/244 the guard pins the
 // per-symtype fine EMA rates to 2/2/3, so the rate digit (3/4) only selects
-// the variant and the effective fine rates match code 226 exactly.
+// the variant and the effective fine rates match code 226 exactly. Rate
+// digit 5 (code 245) is the code-243 base with coarse context key 13 (the
+// coarse context additionally splits on the parent coefficient magnitude
+// in four buckets: pmag < 2, 2-3, 4-5, >= 6), a coarse weight of 80/256
+// (sign bits keep 160/256), a coarse significance rate of 3/128 and a
+// coarse refinement rate of 2/128; probed full-24 at the winning colours
+// on top of the production stream, a never-expand oracle of -12539 B
+// (20/24 images gain).
 // Values < 32 keep the legacy meaning (the byte IS the EMA
 // shift, pseudo 64 blend 0), so streams written with code 6 decode unchanged.
 constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
@@ -93,6 +100,7 @@ constexpr uint8_t LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3 = 226; // code 210 with 
 constexpr uint8_t LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8 = 242; // code 226 with significance pseudo 192 and coarse gate 8
 constexpr uint8_t LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8 = 243; // code 242 with coarse significance rate 8/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8 = 244; // code 226 with significance pseudo 256 and coarse gate 8 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2 = 245; // code 243 base with coarse key 13 (parent-magnitude 4-bucket split), coarse wq 80, coarse sig rate 3/128, coarse refinement rate 2/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

@@ -614,6 +614,54 @@ The best summaries are `research-complete-negative-ledger.md` and
   the LL-orient model sees only 27648 pooled samples (648 Adam steps
   in 6 epochs), so LL oversampling is also untested.
 
+- 2026-12-29 (parent-magnitude-split coarse context, code 245): the
+  coarse-EMA context (symtype, orient, level) pools symbols whose parent
+  coefficients differ by orders of magnitude, yet key variants adding
+  parent_sig, neighbour-present, ppos or ownmag had all measured worse.
+  New probe keys split the coarse context on the parent magnitude bucket
+  (pmag). On the code-243-clean sample-8 (kodim02/09/10/16/17/19/21/22,
+  production winners exactly code 243 at the probed colour; probe base
+  reproduced every production stream exactly): binary strong-parent
+  pmag>=4 won -2809 B (8/8), 3-bucket pmag -2924 B, and coordinate tuning
+  around the split (coarse weight up, coarse sig rate down) reached
+  -5890 B at key 13 (4 buckets pmag <2/2-3/4-5/>=6) with wq 80, coarse
+  sig rate 3/128, coarse ref rate 2/128. Ruled out on the same sample:
+  key +lc_sig (identical bytes: lc_sig is 0 on the residual path),
+  +sibling-present (+221 B), +nmag>=4 (+744 B), sig-only and no-sign
+  strong-parent splits (worse than the full split), pmag thresholds
+  2/3/5/6 and strong+parent_sig (all behind the 4-bucket key), and a
+  global probability stretch around 0.5 in both directions (q8 224-320
+  all catastrophic, +69k B or more on sample-8; the blended prediction
+  is already calibrated, stretch probe global kept as tooling only).
+  Shipped: pseudo_idx 13 rate digit 5 (code 245: code-243 base with
+  coarse key 13, wq 80 sign 160, coarse rates sig 3/sign 1/ref 2, gate 8,
+  fine rates pinned 2/2/3; LearnedCodeGuard installs/restores the key
+  like every other coarse setting). The effort>=3 mux trials code 245
+  at best_stream_ct (the colour of the stream winning so far, which
+  captures the runner-up-colour images a legacy-colour trial misses;
+  probed on kodim01/05/11/13/14/23) after the existing code trials and
+  before the pred-set-1 trial, which then follows code 245 when it wins
+  (never-expand). The code-210 trial is dropped to fund it at unchanged
+  encode count (audit of the 24 baseline streams: winners 243x14, 244x6,
+  242x2, 226x2, 210 never; decoder still accepts 210). Full-24 probe at
+  the production winning colours (code-243 base + key13 settings):
+  never-expand oracle -12539 B (20/24 gain; kodim06/15/20/24 keep their
+  streams byte-identical). Full-24 production encodes with the new
+  binary matched the probe exactly on all 24 images: 11101485 to
+  11088946 B, expected harness metric 3.1334 (vs 3.13695). All 24 new
+  streams decode pixel-exact (cmp vs baseline-binary decodes and vs the
+  source PPMs), all 24 pre-change streams decode pixel-exact with the
+  new binary, deterministic re-encode (identical sha256 on kodim01/07),
+  CRC rejects corruption. Sequential kodim01 effort-3 encode 52 s on
+  this loaded session runner (load average ~3-5; trial count unchanged
+  by the 210-for-245 swap, so the CI-runner budget statement is
+  unchanged from the accepted stream). check.sh 272/272 (code 245 added
+  to ResidualRoundtripLearnedCode) + fuzz 300 PASS. Left in this family:
+  code 245 at a second colour (the runner-up lesson suggests little),
+  finer pmag bucket edges (the plateau between the top configs was
+  <50 B on sample-8), and combining the pmag split with a second split
+  bit (pool grows past 288 contexts; key12 strong+parent_sig was worse).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,

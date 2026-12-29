@@ -291,3 +291,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and parent b52f0d976 in /tmp and reproduced bench.json metric 3.13695 at effort 3 on kodim01/05/06/07/13/20 plus unchanged kodim02/03: deltas -134/-8/-272/-71/-48/-111/0/0 B exactly as claimed, improved streams are container v5 and the rest v4, all head streams and all par
 - Commit: c353cedb7
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52286380084
+
+## e0026 · 2026-12-29 04:26 UTC · accepted
+
+**Split coarse context on parent magnitude (code 245)**
+
+- Hypothesis: The coarse-EMA context pools symbols whose parent coefficients differ by orders of magnitude, so splitting it on the already-coded parent magnitude bucket (pmag) sharpens the coarse calibration at zero transmitted cost.
+- Change: New learned code 245: code-243 base with coarse key 13 (4 parent-magnitude buckets), coarse weight 80, coarse sig/ref rates 3/2; trialled never-expand at the winning colour in the effort>=3 mux, funded by dropping the never-winning code-210 trial.
+- Next: Trial code 245 at a second colour or add a second split bit to the coarse key; top configs form a flat plateau so gains there are likely small.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.1334 (best before: 3.13695)
+- Critic: Independently rebuilt HEAD (f2613cf68) and parent (2e7b417f2) from clean archives in /tmp and reproduced bench.json exactly at --effort 3 on kodim01/02/06/07/13/15/20/24: head sizes match the harness bpp values to the byte, parent-to-head deltas are -418/-756/0/-938/-201/0/0/0 B (the four claimed no
+- Commit: f2613cf68
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52432870157
