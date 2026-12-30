@@ -874,6 +874,7 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         active: e.mc_relish_active() >>> 0,
         value: e.mc_relish_value() >>> 0,
         frac: e.mc_relish_window_left(),
+        secs: typeof e.mc_relish_seconds_left === 'function' ? e.mc_relish_seconds_left() : -1,
         fright: e.mc_fright_active() >>> 0,
         lives: e.mc_lives() >>> 0,
         screen: e.mc_screen() >>> 0,
@@ -885,6 +886,9 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
         fillBg: getComputedStyle(document.getElementById('mini-fright-fill')).backgroundColor,
         hudHidden: document.getElementById('hud-relish').hidden,
         hudText: document.getElementById('hud-relish').textContent,
+        badgeH: document.getElementById('hud-relish').getBoundingClientRect().height,
+        badgeRightRelHud: document.getElementById('hud-relish').getBoundingClientRect().right -
+          document.getElementById('hud').getBoundingClientRect().right,
         miniH: mr.height, miniTop: mr.top, miniBottom: mr.bottom, innerH: innerHeight,
         canvasH: cr.height,
       };
@@ -916,8 +920,18 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       'deterministic cycle route ripens a relish while still playing, got: ' + JSON.stringify(ripe));
     assert(ripe.miniRelish === 1 && /79, 209, 197/.test(ripe.ring),
       `score strip shows the teal relish ring while a relish is ripe (ring: ${ripe.ring})`);
-    assert(ripe.hudHidden === false && ripe.hudText === 'RELISH +' + ripe.value,
+    const ripeBadge = /^RELISH \+(\d+) (\d+\.\d)s$/.exec(ripe.hudText || '');
+    assert(ripe.hudHidden === false && ripeBadge !== null && Number(ripeBadge[1]) === ripe.value,
       `full HUD relish badge agrees with the ripe state (hidden ${ripe.hudHidden}, text ${ripe.hudText}, value ${ripe.value})`);
+    // The badge carries the seconds left in tenths beside the value
+    // (the wide-screen countdown, since the strip is hidden there):
+    // the parsed tenths agree with the exported seconds within one
+    // 4 Hz HUD tick, and the badge stays one line inside the HUD.
+    assert(ripe.secs > 6.5 && ripe.secs <= 9.5 &&
+      Math.abs((ripeBadge ? Number(ripeBadge[2]) : -1) - ripe.secs) < 0.35,
+      `full HUD badge shows the seconds left (text ${ripe.hudText}, exported ${ripe.secs})`);
+    assert(ripe.badgeH < 30 && ripe.badgeRightRelHud <= 0,
+      `counted badge stays one line inside the HUD (height ${ripe.badgeH}, right rel HUD ${ripe.badgeRightRelHud})`);
     assert(Math.abs(ripe.canvasH - relishBase[0]) < 1 && Math.abs(ripe.miniH - relishBase[1]) < 1,
       `relish ripening does not resize the strip or the board (strip ${relishBase[1]} -> ${ripe.miniH}, canvas ${relishBase[0]} -> ${ripe.canvasH})`);
     assert(ripe.miniTop >= 0 && ripe.miniBottom <= ripe.innerH,
@@ -966,6 +980,11 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
       `countdown fill drains with the window (fill ${ripe.miniFill}% -> ${drained.miniFill}%, frac ${drained.frac})`);
     assert(Math.abs(drained.canvasH - relishBase[0]) < 1 && Math.abs(drained.miniH - relishBase[1]) < 1,
       `countdown draining does not resize the strip or the board (strip ${relishBase[1]} -> ${drained.miniH}, canvas ${relishBase[0]} -> ${drained.canvasH})`);
+    const drainedBadge = /^RELISH \+(\d+) (\d+\.\d)s$/.exec(drained.hudText || '');
+    assert(drained.secs > 0 && drained.secs < ripe.secs - 2 &&
+      drainedBadge !== null && Number(drainedBadge[1]) === drained.value &&
+      Math.abs(Number(drainedBadge[2]) - drained.secs) < 0.35,
+      `badge seconds drain with the window (text ${drained.hudText}, exported ${drained.secs} after ${ripe.secs})`);
     // Mode clock: Sprint (the Harsh preset) and Time Attack run budgets
     // the browser HUD never showed (only the terminal CLOCK row does),
     // so add counter-evidence on the same fake clock: a classic reset
@@ -1487,6 +1506,28 @@ async function waitForValue(ws, expr, ok, label, budgetMs = 2000, intervalMs = 2
     assert(hidden[0] === 'none' && hidden[1] === 1,
       `score strip stays hidden and the full HUD score is visible at ${vw}x${vh} (display ${hidden[0]})`);
   }
+  // Counted badge at the narrowest landscape HUD (176 px wide): the
+  // worst-tier counted form must stay one line inside the HUD and
+  // keep the HUD inside the 320 px viewport (the scoped shrink rule
+  // in index.html; measured synchronously, then restored).
+  await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 480, height: 320, deviceScaleFactor: 2, mobile: true });
+  await sleep(400);
+  const countedBadge = await evalJs(ws, `(() => {
+    window.scrollTo(0, 0);
+    const badge = document.getElementById('hud-relish');
+    const hud = document.getElementById('hud');
+    const was = badge.hidden;
+    badge.hidden = false;
+    badge.textContent = 'RELISH +5000 9.5s';
+    const br = badge.getBoundingClientRect();
+    const hr = hud.getBoundingClientRect();
+    const out = [br.height, br.right - hr.right, hr.bottom, innerHeight, br.width, hr.width];
+    badge.hidden = was;
+    return out;
+  })()`);
+  console.log(`counted relish badge 480x320: badge ${countedBadge[4]}x${countedBadge[0]} (right rel HUD ${countedBadge[1]}), HUD bottom ${countedBadge[2]} of ${countedBadge[3]}`);
+  assert(countedBadge[0] < 30 && countedBadge[1] <= 0 && countedBadge[2] <= countedBadge[3],
+    `counted relish badge stays one line inside the narrow landscape HUD (height ${countedBadge[0]}, right rel HUD ${countedBadge[1]}, HUD bottom ${countedBadge[2]} of ${countedBadge[3]})`);
   await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(300);
 

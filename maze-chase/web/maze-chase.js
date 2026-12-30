@@ -59,7 +59,11 @@
  *   the ripe window left, so the expiry constant stays in Rust);
  *   the track is always laid out, so the drain cannot resize the
  *   strip either, and during a turn the track keeps its fright
- *   duty while the ring still marks the relish. In the timed modes
+ *   duty while the ring still marks the relish; the full HUD badge
+ *   itself also carries the seconds left in tenths from
+ *   mc_relish_seconds_left (guarded by typeof, so a stale wasm keeps
+ *   the value-only badge), which is the countdown a wide-screen or
+ *   short-landscape player sees. In the timed modes
  *   the full HUD gains a Clock row (elapsed seconds against the
  *   exported mc_mode_limit budget: the time-attack limit or the
  *   sprint par, untimed modes hide it), and on the strip the same
@@ -596,7 +600,22 @@
         ra = exp.mc_relish_active() >>> 0;
         rel.hidden = !ra;
         if (ra) {
-          txt('hud-relish', 'RELISH +' + (exp.mc_relish_value() >>> 0));
+          // Value plus seconds left in tenths, like the desktop and
+          // terminal RELISH rows: the strip groove above drains the
+          // same window on narrow phones, but the strip is hidden at
+          // wide widths, so this badge is the only countdown there.
+          // The seconds come from Rust (clamped to the tuning expiry
+          // window) behind a typeof guard like the mode clock, so a
+          // stale wasm falls back to the value-only badge and the
+          // non-finite/negative re-guard keeps garbage off the HUD.
+          var relishText = 'RELISH +' + (exp.mc_relish_value() >>> 0);
+          if (typeof exp.mc_relish_seconds_left === 'function') {
+            var relSecs = exp.mc_relish_seconds_left();
+            if (relSecs >= 0 && isFinite(relSecs)) {
+              relishText += ' ' + relSecs.toFixed(1) + 's';
+            }
+          }
+          txt('hud-relish', relishText);
           relFrac = exp.mc_relish_window_left();
           if (!(relFrac > 0)) relFrac = 0;
           if (relFrac > 1) relFrac = 1;

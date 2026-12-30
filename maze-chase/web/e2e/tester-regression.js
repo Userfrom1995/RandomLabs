@@ -17,7 +17,10 @@
 //   5. Relish countdown wire contract: mc_relish_window_left is exported
 //      and drains from near-full while a relish waits (the harness calls
 //      it from updateHud to drain the phone strip groove; a missing
-//      export silently freezes the strip inside the swallowing try/catch).
+//      export silently freezes the strip inside the swallowing try/catch),
+//      and mc_relish_seconds_left reads the same timer in seconds for
+//      the full HUD badge (a missing export silently drops the badge
+//      back to value-only).
 //   6. Mode clock wire contract: mc_mode_elapsed / mc_mode_limit are
 //      exported, report the sprint par and time-attack limit from the
 //      tuning table with elapsed advancing under stepping, and report
@@ -150,7 +153,12 @@ if (!fs.existsSync(wasmPath)) {
     'mc_relish_window_left exported (strip countdown), got ' + typeof re.mc_relish_window_left);
   assert(harness.includes('exp.mc_relish_window_left()'),
     'harness updateHud calls the relish countdown export');
-  assert((re.mc_relish_active() >>> 0) === 0 && re.mc_relish_window_left() === 0,
+  assert(typeof re.mc_relish_seconds_left === 'function',
+    'mc_relish_seconds_left exported (badge countdown), got ' + typeof re.mc_relish_seconds_left);
+  assert(harness.includes('exp.mc_relish_seconds_left()'),
+    'harness updateHud calls the relish seconds export');
+  assert((re.mc_relish_active() >>> 0) === 0 && re.mc_relish_window_left() === 0 &&
+    re.mc_relish_seconds_left() === 0,
     'countdown reads 0 while no relish waits');
   radv(0.2); re.mc_press(4); radv(0.3);
   for (const [d, s] of [['right', 0.2], ['down', 1.2], ['left', 2.0], ['up', 0.60], ['right', 0.2]]) {
@@ -166,6 +174,11 @@ if (!fs.existsSync(wasmPath)) {
   assert(spawned, 'cycle route ripens a relish');
   const fracEarly = re.mc_relish_window_left();
   assert(fracEarly > 0.8 && fracEarly <= 1, 'fresh window reads near-full: ' + fracEarly);
+  const secsEarly = re.mc_relish_seconds_left();
+  assert(secsEarly > 7.6 && secsEarly <= 9.5,
+    'fresh badge seconds read near the 9.5 s window: ' + secsEarly);
+  assert(Math.abs(secsEarly - fracEarly * 9.5) < 0.1,
+    'badge seconds and strip fraction read the same timer (' + secsEarly + ' vs ' + fracEarly + ')');
   for (let leg = 0; leg < 10; leg++) {
     const d = rcycle[leg % 4];
     re.mc_key(ids[d], 1); radv(0.5); re.mc_key(ids[d], 0); radv(0.05);
@@ -175,6 +188,9 @@ if (!fs.existsSync(wasmPath)) {
   const fracLate = re.mc_relish_window_left();
   assert(fracLate > 0.05 && fracLate < fracEarly - 0.35,
     `window drains by about half in 5.5 s (early ${fracEarly}, late ${fracLate})`);
+  const secsLate = re.mc_relish_seconds_left();
+  assert(secsLate > 0.4 && secsLate < secsEarly - 3.3,
+    `badge seconds drain with the window (early ${secsEarly}, late ${secsLate})`);
 
   // 5b. Mode clock wire contract: sprint and time-attack are timed
   // modes whose budget the browser HUD never showed (only the

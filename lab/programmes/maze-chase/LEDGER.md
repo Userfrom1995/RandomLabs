@@ -154,3 +154,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: terminal-only relish countdown in chrome.rs (relish_seconds clamps the live engine timer to tuning::RELISH_EXPIRE_S 9.5s with non-finite/negative guarded to 0, matching the desktop helper; side panel RELISH +value 9.5s form and compact R+ badge with value-only fallback so the countdown can
 - Commit: a10a6bd45
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52506187941
+
+## e0015 · 2026-12-30 10:58 UTC · accepted
+
+**Show relish countdown in browser HUD badge**
+
+- Hypothesis: A wide-screen or short-landscape browser player cannot see a ripe relish expiry (the strip drain is phone-only and the full HUD badge showed the value only), so appending the exported seconds left in tenths to the existing badge will make the 9.5 s deadline visible at every browser width with no layout change outside the narrowest landscape HUD.
+- Change: New clamped mc_relish_seconds_left bridge export (engine timer clamped to the tuning expiry, hostile values guarded), JS badge form RELISH +value 9.5s behind a typeof fallback, scoped badge shrink in the 176px landscape HUD, wasm rebuilt (213,829 bytes), docs and tests updated.
+- Next: Encode the relish tier value above the board on short stacked phones (zero-layout or a strip redesign freeing over 22px at 320px worst-case digits), then distinct level layouts.
+- Critic: Accepted: mc_relish_seconds_left is a small read of the live engine timer clamped to tuning::RELISH_EXPIRE_S (9.5s) with inactive/non-finite guarded to 0, matching the desktop and terminal helpers, and production JS contains no 9.5 constant (no matches in web/maze-chase.js) with a typeof fallback pl
+- Commit: 345fcd88c
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52733949071

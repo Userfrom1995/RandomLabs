@@ -25,7 +25,7 @@ On GitHub Pages the game opens directly at the project URL:
 `maze-chase/index.html` is the playable page, and the site subpages carry
 installation, downloads, compatibility, releases, and documentation. The
 shipped artifact is
-`maze-chase/web/maze-chase.wasm` (about 208 KiB / 213,544 bytes, zero
+`maze-chase/web/maze-chase.wasm` (about 208 KiB / 213,829 bytes, zero
 imports, fully
 self-contained), built reproducibly (see below); `web/maze-chase.js` is
 the harness (plain script, no bundler, no external resources, works
@@ -145,7 +145,14 @@ relish badge colour), set on the same HUD tick from the same engine
 flag as the full HUD relish badge: a shadow takes no layout space, so
 the ring never resizes the strip or the board, it stays readable on
 the fright tint when both run at once, and the ripe value itself stays
-in the full HUD badge below the board. While a relish is ripe and no
+in the full HUD badge below the board, which also shows the seconds
+left in tenths beside the value (`RELISH +1000 9.5s` form, from the
+bridge export `mc_relish_seconds_left`, clamped to the 9.5 s engine
+window so the expiry constant stays in the tuning table and a stale
+wasm keeps the value-only badge): that badge is the countdown a
+wide-screen or short-landscape player sees, where the strip is
+hidden, and in the narrowest short-landscape HUD it shrinks to stay
+on one line. While a relish is ripe and no
 turn is running, the right groove track drains in the relish teal by
 the fraction of the ripe window left, exported by the bridge
 (`mc_relish_window_left`, so the 9.5 s expiry constant stays in the
@@ -176,7 +183,7 @@ the HUD previews that state until you press Start.
 
 ## Verification
 
-- `cargo test -p maze-chase-web`: 58 tests (board composition and
+- `cargo test -p maze-chase-web`: 59 tests (board composition and
   determinism, canvas fit/blit math, keyboard/touch mapping, rebind
   steal rules, score table, cue/SFX/tune routing, session flow,
   hostile bridge probes, engine-clock sampling, reduced-motion floater
@@ -207,7 +214,11 @@ the HUD previews that state until you press Start.
   tint with strip and board sizes unchanged, and the teal countdown
   drain in the right groove mirroring the exported ripe-window
   fraction and draining over further cycle legs with strip and board
-  sizes unchanged, and the mode clock under deterministic sprint and
+  sizes unchanged, and the full HUD relish badge carrying the exported
+  seconds left in tenths beside the value, agreeing with the seconds
+  export at the ripe and drained samples, draining as the window
+  closes, and staying on one line inside the HUD at 480x320, and the
+  mode clock under deterministic sprint and
   time-attack resets (the full HUD Clock row reading elapsed against
   the 300 s par and 120 s limit in agreement with the exports, the
   strip fill rising in ink by elapsed/budget and advancing with play,
@@ -253,9 +264,9 @@ cargo build --release --locked --target wasm32-unknown-unknown -p maze-chase-web
 cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm
 ```
 
-The committed `web/maze-chase.wasm` is that exact artifact: 213,544
+The committed `web/maze-chase.wasm` is that exact artifact: 213,829
 bytes, sha256
-`3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb`,
+`8aeee184243f5fc43d84e99c0d063e812bea0de20affc5e597dd103f53a11a5d`,
 built with Rust 1.99.0 (rustc commit
 `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`, embedded in the artifact);
 a second clean build reproduces the same bytes, while a different

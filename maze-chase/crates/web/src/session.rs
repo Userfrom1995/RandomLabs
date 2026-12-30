@@ -257,6 +257,20 @@ impl WebSession {
         (relish.timer / tuning::RELISH_EXPIRE_S).clamp(0.0, 1.0)
     }
 
+    /// Seconds left on a ripe relish before it fades, clamped to the
+    /// tuning-table expiry window and 0 while none waits. The full HUD
+    /// badge shows this in tenths beside the value (like the desktop
+    /// and terminal RELISH rows), so a wide-screen player whose strip
+    /// is hidden can still see the deadline; the window fraction
+    /// above keeps the phone-strip drain, both read the same timer.
+    pub fn relish_seconds_left(&self) -> f32 {
+        let relish = &self.game.relish;
+        if !relish.active || !relish.timer.is_finite() {
+            return 0.0;
+        }
+        relish.timer.clamp(0.0, tuning::RELISH_EXPIRE_S)
+    }
+
     /// Elapsed seconds on the mode clock (time-attack limit clock and
     /// sprint par clock), or 0 in modes that run no clock. The browser
     /// HUD shows no clock at all today, so a sprint or time-attack
@@ -1041,6 +1055,7 @@ mod tests {
         // run alive that long; measured on the shipped wasm).
         let mut s = session();
         assert_eq!(s.relish_window_left(), 0.0, "no relish waiting at boot");
+        assert_eq!(s.relish_seconds_left(), 0.0, "no seconds left at boot");
         let mut t: u32 = 1000;
         let mut adv = |s: &mut WebSession, secs: f32| {
             for _ in 0..(secs * 62.5).round() as u32 {
@@ -1065,6 +1080,7 @@ mod tests {
             adv(&mut s, 0.05);
         }
         assert_eq!(s.relish_window_left(), 0.0, "no relish before the route");
+        assert_eq!(s.relish_seconds_left(), 0.0, "no seconds left before the route");
         let cycle = [
             input::KEY_RIGHT,
             input::KEY_DOWN,
@@ -1087,6 +1103,15 @@ mod tests {
             early > 0.8 && early <= 1.0,
             "fresh window reads near-full, got {early}"
         );
+        let early_secs = s.relish_seconds_left();
+        assert!(
+            early_secs > 7.6 && early_secs <= tuning::RELISH_EXPIRE_S,
+            "fresh relish shows over 7.6 s left, got {early_secs}"
+        );
+        assert!(
+            (early_secs - early * tuning::RELISH_EXPIRE_S).abs() < 0.05,
+            "seconds and fraction read the same timer (secs {early_secs}, frac {early})"
+        );
         for extra in 0..10 {
             let key = cycle[(leg + extra) % 4];
             s.key(key, 1);
@@ -1101,6 +1126,37 @@ mod tests {
             late > 0.1 && late < early - 0.35,
             "window drains by about half in 5.5 s (early {early}, late {late})"
         );
+        let late_secs = s.relish_seconds_left();
+        assert!(
+            late_secs > 0.9 && late_secs < early_secs - 3.3,
+            "seconds drain with the fraction (early {early_secs}, late {late_secs})"
+        );
+    }
+
+    #[test]
+    fn relish_seconds_left_clamps_and_guards_hostile_timers() {
+        // The badge formats this value in tenths, so a hostile timer
+        // must never paint garbage: inactive reads 0, non-finite and
+        // negative read 0, and an over-long timer clamps to the full
+        // tuning window (the desktop/terminal helper contract).
+        let mut s = session();
+        s.reset(12345, 1, 0);
+        s.game.relish.active = true;
+        for (timer, want, label) in [
+            (4.2_f32, 4.2, "mid-window timer passes through"),
+            (0.0, 0.0, "zero reads zero"),
+            (-5.0, 0.0, "negative reads zero"),
+            (f32::NAN, 0.0, "NaN reads zero"),
+            (f32::INFINITY, 0.0, "infinity reads zero"),
+            (f32::NEG_INFINITY, 0.0, "negative infinity reads zero"),
+            (999.0, tuning::RELISH_EXPIRE_S, "over-long clamps to the window"),
+        ] {
+            s.game.relish.timer = timer;
+            assert_eq!(s.relish_seconds_left(), want, "{label}");
+        }
+        s.game.relish.active = false;
+        s.game.relish.timer = 4.2;
+        assert_eq!(s.relish_seconds_left(), 0.0, "inactive reads zero");
     }
 
     #[test]

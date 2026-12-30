@@ -722,16 +722,72 @@ the dots bar or pickup counts degrades that band to value-only
 the row changes every 0.1 s while a relish is ripe, repainting
 only its own cells, as on desktop.
 
+## Done (2026-12-30 session): relish countdown in the browser HUD badge
+
+Probe before (headless Chrome CDP, candidate badge forms forced
+synchronously at six sizes): the browser full HUD badge was the
+last value-only relish surface (desktop 2026-12-27, terminal
+2026-12-29, phone strip drain 2026-12-22; the strip is hidden at
+wide widths and in short landscape, so those players had no
+countdown at all). The counted form `RELISH +5000 9.5s` measures
+165.5 px by 24.4 px one line, fitting the 208 px desktop HUD
+content box (240 px aside) and the 212 px boxes at 568x320 and
+844x390, and the 256 px-plus stacked-phone boxes. At 480x320 the
+HUD aside is 176 px (152 px content), so the same form wrapped
+to two lines (44.8 px tall) and pushed the HUD bottom to 322.8
+of 320. Fix:
+
+- Rust `mc_relish_seconds_left` (session method
+  `relish_seconds_left`): the engine timer clamped to the
+  tuning-table expiry (9.5 s), 0 while none waits or the timer
+  is not finite, exactly like the desktop/terminal helpers, so
+  the expiry constant stays in Rust and the strip fraction and
+  badge seconds read the same timer. The wasm rebuilt with
+  Rust 1.99.0: 213,829 bytes, sha256
+  8aeee184...1a5d (docs updated in web/release/scoreboard/
+  feature-matrix and releases.html, HTML regenerated).
+- JS `updateHud` appends the seconds in tenths to the badge
+  (`RELISH +1000 9.5s`, lowercase `s` matching the browser
+  Clock row) behind a `typeof` guard like the mode clock, so a
+  stale wasm keeps the value-only badge, with a JS-side
+  finite/non-negative re-guard. CSS in the narrowest
+  short-landscape breakpoint (max-width 560 px) shrinks
+  `#hud-relish` to 0.7rem with `nowrap`: measured 133.8 px one
+  line in the 152 px content box, so the counted badge never
+  wraps there. The Help panel names the seconds too.
+- Tests: a hostile-timer session test (NaN/infinities/negative
+  read 0, over-long clamps to 9.5, inactive reads 0) plus route
+  assertions beside the fraction (web crate 59 tests), node
+  tester-regression wire contract, and browser-e2e ripe/drained
+  badge assertions (parsed tenths agree with the export within
+  one 4 Hz tick, drains with the window, one line inside the
+  HUD) plus a forced worst-tier counted badge at 480x320.
+
+Measured after: node on the shipped wasm: fresh seconds 9.4667
+(frac 0.9965), 4.0251 after ten cycle legs (5.5 s, frac 0.4237),
+0 while idle. Browser probe with the scoped shrink at 480x320:
+badge 133.8x20.8, right edge 30.3 px inside the HUD, HUD bottom
+298.8 of 320. Full check green (657 tests, verify 19/19, wasm
+byte-identical at 213,829 bytes) and all five browser E2E suites
+green (site-e2e 680 assertions), plus the node suites
+(wasm-smoke, tester-regression, macos-case-audit 576 targets).
+
+Ruled out by measurement: a nowrap-only badge at 480x320 (the
+165.5 px form overflows the 152 px content box by 13.5 px); a
+compact `R+5000 9.5s` form only at narrow widths (it fits, but
+the shrink keeps the same full text at every width, and the
+terminal compact fallback precedent is for cell bands with no
+font scaling); deriving seconds in JS from the strip fraction
+times 9.5 (duplicates the expiry constant on the wrong side of
+the wire, the ruling from the mode-clock session). Tradeoff
+accepted: the badge text now updates on the 4 Hz HUD tick
+while a relish is ripe (tenths display, as on
+desktop/terminal), and a stale wasm pair shows the old
+value-only badge until rebuilt.
+
 ## Next steps
 
-1. The browser full HUD is now the last value-only relish badge
-   at wide widths: the strip drain is phone-only and the strip
-   is hidden on desktop, while the full HUD badge shows the
-   value only (2026-12-22 probe). Measure a tenths form for
-   that badge before touching it; the expiry constant stays in
-   Rust, so this likely needs a seconds export (or the existing
-   window fraction mapped in Rust) plus a wasm rebuild.
-2. The relish value still lives only in the full HUD below the
+1. The relish value still lives only in the full HUD below the
    fold on short stacked phones (the countdown now drains in the
    strip). Measured text forms still do not fit 320 px at
    worst-case digits with margin (about 29 px of slack against
@@ -739,7 +795,7 @@ only its own cells, as on desktop.
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-3. Best, Mode and Tune also remain full-HUD only on short stacked
+2. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.
-4. Add levels with distinct layouts once the core loop feels right.
+3. Add levels with distinct layouts once the core loop feels right.

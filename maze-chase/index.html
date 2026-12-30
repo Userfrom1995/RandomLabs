@@ -306,6 +306,11 @@
   }
   @media (max-height: 420px) and (orientation: landscape) and (max-width: 560px) {
     aside#hud { flex-basis: 176px; padding: 10px 12px; }
+    /* The counted relish badge (value plus seconds, measured 165.5 px
+       at the base size) would wrap to two lines in the 152 px HUD
+       content box and push the HUD past this viewport, so shrink and
+       pin it to one line here (measured 133.8 px, one line). */
+    #hud-relish { font-size: 0.7rem; padding: 2px 7px; white-space: nowrap; }
   }
 </style>
 </head>
@@ -409,7 +414,8 @@
       its two thin bars show pickups cleared (left) and a sunseed turn (right).
       A teal ring around that strip means a bonus relish is ripe on the
       board: grab it before it fades. While it waits and no turn is running,
-      the right bar drains teal as its time runs out. In the timed modes
+      the right bar drains teal as its time runs out, and the full HUD
+      relish badge shows its value plus the seconds left. In the timed modes
       (Time Attack and Sprint) the HUD gains a Clock row showing elapsed
       seconds against the limit or par, and on narrow screens the right
       bar instead rises in pale ink as the budget runs down: a turn or a

@@ -50,7 +50,10 @@ and `tests/` pins the runner and nav-pill contracts with `node --test`.
   the full HUD relish badge, fitting worst-case digits beside the
   fright tint, strip and board unchanged, plus the teal countdown
   drain in the right groove mirroring the exported ripe-window
-  fraction and draining over further cycle legs, plus the mode
+  fraction and draining over further cycle legs, plus the full HUD
+  relish badge carrying the exported seconds left in tenths beside
+  the value at the ripe and drained samples and staying on one line
+  at 480x320, plus the mode
   clock under deterministic sprint and time-attack resets (full HUD
   Clock row reading elapsed against the 300 s par and 120 s limit,
   strip fill rising in ink by elapsed/budget, untimed classic hiding

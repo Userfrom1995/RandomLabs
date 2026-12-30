@@ -245,6 +245,14 @@ pub extern "C" fn mc_relish_window_left() -> f32 {
     session().relish_window_left()
 }
 
+/// Seconds left on a ripe relish (0..9.5, 0 when none waiting),
+/// clamped to the tuning-table expiry window. The harness shows it
+/// in tenths on the full HUD relish badge beside the value.
+#[no_mangle]
+pub extern "C" fn mc_relish_seconds_left() -> f32 {
+    session().relish_seconds_left()
+}
+
 /// Elapsed seconds on the mode clock (0 in untimed modes). The harness
 /// shows it as the HUD Clock row (tenths, like the terminal) beside
 /// `mc_mode_limit`; the limit/par constants stay in the engine tuning
@@ -782,6 +790,7 @@ mod tests {
         mc_reset(1, 2, 1, 0);
         assert_eq!(mc_relish_active(), 0);
         assert_eq!(mc_relish_window_left(), 0.0);
+        assert_eq!(mc_relish_seconds_left(), 0.0);
     }
 
     #[test]

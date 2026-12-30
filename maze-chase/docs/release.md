@@ -111,8 +111,8 @@ cp target/wasm32-unknown-unknown/release/maze_chase_web.wasm web/maze-chase.wasm
 The committed `web/maze-chase.wasm` is byte-reproducible from that
 exact command with the recorded toolchain (Rust 1.99.0, rustc commit
 `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`, which the artifact embeds;
-no `wasm-bindgen`, zero imports). It is 213,544 bytes with sha256
-`3c7e160aace9a4c4184b1351c28e146922b61d9bcd477cc75191b37af6286fdb`,
+no `wasm-bindgen`, zero imports). It is 213,829 bytes with sha256
+`8aeee184243f5fc43d84e99c0d063e812bea0de20affc5e597dd103f53a11a5d`,
 and a second clean build reproduces the same bytes.
 `packaging/release/check-wasm.sh` rebuilds it in a scratch target
 directory and fails closed if the committed bytes differ. A different stable
