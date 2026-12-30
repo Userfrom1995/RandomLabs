@@ -4789,31 +4789,39 @@ int main(int argc, char* argv[]) {
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
-                        // Second MLP weight-set trial at the winning
-                        // (colour): code 246 is code 245 with the second
-                        // baked learned-context weight set
-                        // (learned_ctx_data2.inc; fine-tuned from set 0 on
-                        // (feature, bit) samples of the exact residual
-                        // production walk pooled over the six mux colours,
-                        // with a wider [0.001, 0.999] output clamp). The
-                        // historical set 0 was trained on direct YCoCgR
-                        // coefficients; on production-walk samples its sign
-                        // prior measures worse than a coin flip (held-out
-                        // BCE 0.723 nats vs ln2 0.693), while the fine-tuned
-                        // set measures 0.322 vs 0.327 nats overall on held-out
-                        // images. Kept only if smaller (never-expand); the
-                        // predictor set-1 trial below then follows code 246
-                        // when it wins.
+                        // Fine parent-magnitude split trial at the winning
+                        // (colour): code 248 is code 247 with the fine EMA
+                        // context split on a binary parent-magnitude bit
+                        // (pmag >= 4; the fine context historically ignores
+                        // pmag entirely, only the coarse EMA splits on it),
+                        // coarse key 19, significance blend 0.08 and coarse
+                        // significance rate 10/128. Coordinate sweeps on top
+                        // of code 247 (bench-subband at the production
+                        // winning colours and predictor sets; probe base
+                        // reproduced every production stream exactly): the
+                        // fine split alone won 8/8 sample images and the
+                        // stacked point wins 24/24 full-24, a never-expand
+                        // oracle of -9366 B against the code-247 production
+                        // stream. Kept only if smaller (never-expand); the
+                        // predictor set-1 trial below then follows code 248
+                        // when it wins. This trial replaces the code-246
+                        // trial at unchanged encode count: an audit of the
+                        // 24 baseline production streams shows code 246 is
+                        // the final winner on only kodim09/19 (by 10-13 B
+                        // over code 247 there), and the probed code-248
+                        // stream beats the production stream on both images
+                        // (-102/-246 B), so no baseline stream can change
+                        // (the decoder still accepts code 246).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2);
+                                LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2;
+                                    LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
@@ -6351,6 +6359,7 @@ int main(int argc, char* argv[]) {
             float blend_sym_override[3] = {-999.0f, -999.0f, -999.0f}; // --blend0/1/2 <B>: per-symtype blend (negative probes allowed)
             int stretch_q8_override = -1; // --stretch-q8 <n>: global probability stretch around 0.5 (256 = neutral)
             int mlp_set_override = -1; // --mlp-set <0|1>: baked learned-context weight set
+            int fine_pmag_override = -1; // --fine-pmag <mode>: fine-context parent-magnitude split (0 = off)
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6396,6 +6405,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--blend2" && i + 1 < argc) blend_sym_override[2] = std::stof(argv[++i]);
                 else if (a == "--stretch-q8" && i + 1 < argc) stretch_q8_override = std::stoi(argv[++i]);
                 else if (a == "--mlp-set" && i + 1 < argc) mlp_set_override = std::stoi(argv[++i]);
+                else if (a == "--fine-pmag" && i + 1 < argc) fine_pmag_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--pred-set" && i + 1 < argc) pred_set_override = std::stoi(argv[++i]);
                 else if (a == "--pred-scale-q8" && i + 1 < argc) pred_scale_q8_override = std::stoi(argv[++i]);
@@ -6437,6 +6447,7 @@ int main(int argc, char* argv[]) {
                 if (blend_sym_override[s] > -100.0f) learned_set_blend_sym(s, blend_sym_override[s]);
             if (stretch_q8_override >= 0) learned_set_stretch_q8(stretch_q8_override);
             if (mlp_set_override >= 0) learned_set_mlp_set(mlp_set_override);
+            if (fine_pmag_override >= 0) learned_set_fine_pmag(fine_pmag_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (pred_scale_q8_override >= 0) wavelet_set_pred_scale_q8(pred_scale_q8_override);
             if (kodak.empty()) {

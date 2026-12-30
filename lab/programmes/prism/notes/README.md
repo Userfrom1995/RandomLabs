@@ -763,6 +763,60 @@ The best summaries are `research-complete-negative-ledger.md` and
   six streams code those residuals, and the pred-1 deltas themselves
   are -8..-272 B/image, so the expected MLP gain there is small).
 
+- 2026-12-30 (fine-context parent-magnitude split, code 248): the fine
+  EMA context (symtype, orient, parent_sig, fc, dg, nmag, ownmag, ppos,
+  level) ignores pmag entirely; only the coarse EMA splits on it (code
+  245+). Hypothesis: splitting the fine context on a binary pmag>=4 bit
+  (new probe global learned_fine_pmag mode 2, default off) sharpens the
+  fine calibration for strong-parent symbols at zero transmitted cost.
+  Baseline binary reproduced the accepted 11070378 B exactly (audit:
+  code 247 wins 22/24, code 246 wins kodim09/19 by 10-13 B, pred-set 1
+  on kodim01/05/06/07/13/20). Coordinate sweeps on top of code 247
+  (bench-subband at the production winning colours and predictor sets;
+  probe base reproduced every production stream exactly, 65 configs on
+  sample-8 then stacking rounds): finepm>=4 alone -1122 B (wins 8/8),
+  finepm>=3 -2165 B (8/8), finepm>=5 -1635 B; the 4-bucket fine split
+  (-676 B, mixed), sign-only splits (+49/+277 B) and pmag>=2 (+950 B vs
+  fm>=4) all lost, and a 65-config single-step sweep of every other
+  247 knob (pseudocounts, fine/coarse rates and weights, gate, blends,
+  coarse keys 17/18/20/21) was a flat plateau (best other single step
+  blend0 0.05 at -380 B). Stacking around the fine split: coarse key 19
+  (pmag buckets <3, 3-4, 5-6, >=7) at finepm>=4 -1294 B further, then
+  significance blend 0.08 and coarse sig rate 10/128 reached the shipped
+  point (finepm>=3 + key19 conflicts, +1040 B, so the combination is
+  threshold-specific). Also probed and not shipped: code 247 at the
+  legacy runner-up colour (sample-8 oracle only -90 B, kodim24), and a
+  second 248-family trial (finepm>=3 config as a separate never-expand
+  trial adds only -332 B full-24 over the shipped point). Shipped as
+  pseudo_idx 13 rate digit 8 (code 248:
+  LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2;
+  the guard installs/restores learned_fine_pmag mode 2 and resets it to
+  0 for every other code, so pre-change streams decode unchanged; the
+  fine pool doubles only under mode 2/4-style splits). The mux trials
+  code 248 at best_stream_ct in place of the code-246 trial at
+  unchanged encode count (audit: 248 beats the production stream on
+  kodim09/19 too, -102/-246 B, where 246 was the winner; decoder still
+  accepts 246); the pred-set-1 trial then follows code 248 when it
+  wins. Full-24 probe at the winning colours/pred-sets: -9366 B
+  (wins 24/24, smallest kodim09 -102 B, largest kodim24 -873 B).
+  Full-24 production encodes with the new binary matched the probe
+  exactly on all 24 images: 11070378 to 11061012 B, expected harness
+  metric 3.12551 (vs 3.12816). All 24 new streams (all code 248;
+  pred-set 1 on kodim01/05/06/07/13/20 as before) and all 24
+  pre-change streams decode pixel-exact with the new binary (cmp vs
+  sources), deterministic re-encode (identical sha256 on kodim01),
+  CRC rejects corruption. Sequential kodim01 effort-3 encode 41.1 s
+  new vs 40.8 s baseline binary back-to-back on this slow session
+  runner (trial count unchanged; CI-class statement unchanged).
+  check.sh 272/272 (ResidualRoundtripLearnedCode extended to code 248
+  + fine-pmag leak/interleave checks) + fuzz 300 PASS. Left in this
+  family: the fine-context dimensions themselves (fc/dg/ppos buckets
+  were never re-swept since X3b; a coarser or finer fine key at the
+  248 point is untested), per-symtype fine-pmag thresholds (sign/ref
+  splits lost standalone, but at the 248 point untested), and the
+  second-trial fm>=3 config above (-332 B full-24, rejected only on
+  encode-time grounds).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,

@@ -110,6 +110,19 @@ constexpr uint8_t LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8 = 244; // code 226 wi
 constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2 = 245; // code 243 base with coarse key 13 (parent-magnitude 4-bucket split), coarse wq 80, coarse sig rate 3/128, coarse refinement rate 2/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2 = 246; // code 245 with the second baked MLP weight set (learned_ctx_data2.inc, fine-tuned on production-walk samples) and its wider [0.001, 0.999] output clamp (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2 = 247; // code 246 retuned for the wider clamp: significance pseudo 384, coarse wq 64, coarse sig rate 6/128, coarse gate 32, significance blend 0.02 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+// Rate digit 8 (code 248) is code 247 with the fine EMA context split on a
+// binary parent-magnitude bit (learned_fine_pmag mode 2: pmag >= 4), the
+// coarse context moved to key 19 (pmag buckets <3, 3-4, 5-6, >=7), the
+// significance blend raised to 0.08 and the coarse significance rate to
+// 10/128. The fine context historically ignores pmag entirely (only the
+// coarse EMA split on it, code 245+), so strong-parent symbols pooled with
+// weak-parent ones in every fine bucket. Coordinate sweeps on top of code
+// 247 (bench-subband at the production winning colours and predictor sets,
+// probe base reproduced every production stream exactly): the fine split
+// alone won on 8/8 sample images, and the stacked point wins 24/24 full-24
+// at the winning colours, a never-expand oracle of -9366 B against the
+// code-247 production stream.
+constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2 = 248; // code 247 with fine parent-magnitude split (pmag >= 4), coarse key 19, significance blend 0.08, coarse sig rate 10/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

@@ -127,6 +127,7 @@ float g_pseudo_sym[3] = {-1.0f, -1.0f, -1.0f}; // per-symtype pseudocount overri
 float g_blend_sym[3] = {-999.0f, -999.0f, -999.0f}; // per-symtype blend override (-999 = follow global; negative values are real probes)
 int g_mlp_set = 0; // 0 = historical baked weights; 1 = second baked set
 int g_stretch_q8 = 256; // global probability stretch around 0.5 (256 = neutral)
+int g_fine_pmag = 0; // fine-context parent-magnitude split mode (0 = off; see header)
 }
 
 float learned_blend() { return g_blend; }
@@ -203,6 +204,8 @@ int learned_mlp_set() { return g_mlp_set; }
 void learned_set_mlp_set(int v) { g_mlp_set = (v == 1) ? 1 : 0; }
 int learned_stretch_q8() { return g_stretch_q8; }
 void learned_set_stretch_q8(int v) { g_stretch_q8 = v; }
+int learned_fine_pmag() { return g_fine_pmag; }
+void learned_set_fine_pmag(int v) { g_fine_pmag = v; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9

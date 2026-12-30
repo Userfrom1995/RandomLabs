@@ -226,6 +226,19 @@ void learned_set_mlp_set(int v);
 int learned_stretch_q8();
 void learned_set_stretch_q8(int v);
 
+// Optional fine-context parent-magnitude split (default 0 = off /
+// byte-identical): the fine EMA context, which otherwise ignores pmag,
+// additionally splits on the parent magnitude bucket. Modes: 2 = binary
+// (pmag >= 4) for every symtype, 4 = the coarse key-13 four buckets for
+// every symtype, 5 = binary for sign bits only, 6 = four buckets for sign
+// bits only; 7/8/9 are probe binary thresholds (pmag >= 3/5/2). Mode 2 is
+// the production form, selected by learned code 248 (see
+// wavelet_container.h); LearnedCodeGuard installs/restores it, so streams
+// without the split decode exactly as before. Any other value falls back
+// to off.
+int learned_fine_pmag();
+void learned_set_fine_pmag(int v);
+
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
 // magnitude buckets so it is far more discriminative than the legacy I28 coarse
@@ -270,7 +283,10 @@ struct LearnedModel {
     // Coarse-mix pool: variant 2 needs 72*4 = 288 entries; variants 0/1 use
     // the low ranges. Sized once so the variant can be switched between
     // encodes without reallocating (each encode constructs fresh models).
-    static constexpr uint32_t COARSE_POOL = 288u;
+    // 576 entries also admit the probe variants splitting on up to 8
+    // parent-magnitude/neighbour buckets per base context (72*8); every
+    // pre-existing variant indexes only the low 288 entries, unchanged.
+    static constexpr uint32_t COARSE_POOL = 576u;
     static uint32_t coarse_ctx(const LCFeat& f) {
         uint32_t base = ((f.symtype % 3u) * 4u + (f.orient % 4u)) * 6u +
                         (f.level % 6u);
@@ -311,14 +327,40 @@ struct LearnedModel {
                 return base * 2u + (f.nmag >= 4 ? 1u : 0u);
             case 16: // probe: strong-parent bit except for sign bits
                 return base * 2u + ((f.symtype != 1 && f.pmag >= 4) ? 1u : 0u);
+            case 17: // probe: pmag in 4 buckets (0, 1-2, 3-4, >=5)
+                return base * 4u + (f.pmag >= 5 ? 3u : (f.pmag >= 3 ? 2u :
+                       (f.pmag >= 1 ? 1u : 0u)));
+            case 18: // probe: pmag in 4 buckets (<2, 2-4, 5-6, >=7)
+                return base * 4u + (f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 2 ? 1u : 0u)));
+            case 19: // probe: pmag in 4 buckets (<3, 3-4, 5-6, >=7)
+                return base * 4u + (f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u)));
+            case 20: // probe: pmag in 5 buckets (<2, 2-3, 4-5, 6, >=7)
+                return base * 5u + (f.pmag >= 7 ? 4u : (f.pmag >= 6 ? 3u :
+                       (f.pmag >= 4 ? 2u : (f.pmag >= 2 ? 1u : 0u))));
+            case 21: // probe: key-13 pmag buckets x strong-neighbour bit
+                return base * 8u + ((f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
+                       (f.pmag >= 2 ? 1u : 0u))) * 2u +
+                       (f.nmag >= 4 ? 1u : 0u));
             default:
                 return base;
         }
     }
 
+    // Pool size under the optional fine parent-magnitude split
+    // (learned_fine_pmag): mode 0 = FINE_POOL (historical).
+    static uint32_t fine_pool_size() {
+        const int m = learned_fine_pmag();
+        if (m == 2 || m == 5 || m == 7 || m == 8 || m == 9) return FINE_POOL * 2u;
+        if (m == 4 || m == 6) return FINE_POOL * 4u;
+        return FINE_POOL;
+    }
+
     LearnedModel() {
-        ema_.assign(FINE_POOL, M / 2);
-        count_.assign(FINE_POOL, 0);
+        const uint32_t pool = fine_pool_size();
+        ema_.assign(pool, M / 2);
+        count_.assign(pool, 0);
         cema_.assign(COARSE_POOL, M / 2);
         ccount_.assign(COARSE_POOL, 0);
     }
@@ -334,12 +376,28 @@ struct LearnedModel {
         id = id * FB_OWN + (uint32_t)(f.ownmag % FB_OWN);
         id = id * FB_PPOS + (uint32_t)(f.ppos % FB_PPOS);
         id = id * FB_LEVEL + (uint32_t)(f.level % FB_LEVEL);
+        // Optional fine parent-magnitude split (see learned_fine_pmag):
+        // mode 0 leaves every existing context id byte-identical.
+        const int fm = learned_fine_pmag();
+        if (fm == 2 || fm == 5 || fm == 7 || fm == 8 || fm == 9) {
+            // Probe thresholds: 7 = pmag>=3, 8 = pmag>=5, 9 = pmag>=2 (2/5 use 4).
+            const uint32_t thr = (fm == 7) ? 3u : (fm == 8) ? 5u : (fm == 9) ? 2u : 4u;
+            const uint32_t b = (fm == 5 && f.symtype != 1)
+                                   ? 0u : (f.pmag >= thr ? 1u : 0u);
+            id = id * 2u + b;
+        } else if (fm == 4 || fm == 6) {
+            uint32_t b = 0;
+            if (!(fm == 6 && f.symtype != 1))
+                b = (f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
+                                         (f.pmag >= 2 ? 1u : 0u)));
+            id = id * 4u + b;
+        }
         // The mixed-radix product above can reach FINE_POOL + (FB_LEVEL - 1) at the
         // extreme feature combination (every field at its max), so reduce modulo
-        // FINE_POOL. Both encoder and decoder compute the identical id, so this
+        // the pool size. Both encoder and decoder compute the identical id, so this
         // stays a perfect, symmetric context map while never indexing out of the
-        // ema_/count_ pools (which are sized FINE_POOL).
-        return id % FINE_POOL;
+        // ema_/count_ pools.
+        return id % fine_pool_size();
     }
 
     // Probability (P(0)*M) for the next symbol given its learned features. Does

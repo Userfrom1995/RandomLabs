@@ -270,6 +270,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     const float legacy_pseudo_sym2 = learned_pseudo_sym(2);
     const float legacy_blend_sym1 = learned_blend_sym(1);
     const int legacy_mlp_set = learned_mlp_set();
+    const int legacy_fine_pmag = learned_fine_pmag();
     size_t net = 0;
     const uint8_t codes[] = {LEARNED_CODE_NUM3_P64, LEARNED_CODE_S6_P96,
                              LEARNED_CODE_NUM3_P44, LEARNED_CODE_S6_P64_B02,
@@ -285,7 +286,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8,
                              LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2,
                              LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2,
-                             LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2};
+                             LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2,
+                             LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -307,6 +309,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
         EXPECT_EQ(learned_blend_sym(1), legacy_blend_sym1);
         EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+        EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
         WaveletFrame frame = wavelet_container_decode(bytes);
         EXPECT_NE(frame.hdr.residual_mode & LEARNED_EMA_FLAG, 0u);
         EXPECT_EQ((int)frame.hdr.learned_ema_shift_code, (int)code);
@@ -329,6 +332,7 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
         EXPECT_EQ(learned_pseudo_sym(2), legacy_pseudo_sym2);
         EXPECT_EQ(learned_blend_sym(1), legacy_blend_sym1);
         EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+        EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
     }
     // Interleave: a coarse-mix stream must still decode pixel-exact after an
     // unrelated code has run in between (the guard must not let coarse
@@ -357,6 +361,17 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     EXPECT_EQ(frame_wavelet_decode(coarse), r);
     EXPECT_EQ(frame_wavelet_decode(mlp2), r);
     EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+    // Interleave: the fine parent-magnitude split stream (code 248) must
+    // decode pixel-exact after other codes ran, and vice versa (the guard
+    // must restore the fine-context split selection on every path).
+    auto fpm2 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2);
+    EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
+    EXPECT_EQ(frame_wavelet_decode(fpm2), r);
+    EXPECT_EQ(frame_wavelet_decode(mlp2), r);
+    EXPECT_EQ(frame_wavelet_decode(fpm2), r);
+    EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
 }
 
 TEST(X6Predictor, ResidualRoundtripBd16) {

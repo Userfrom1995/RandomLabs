@@ -168,6 +168,7 @@ struct LearnedCodeGuard {
     float prev_pseudo_sym_[3];
     float prev_blend_sym_[3];
     int prev_mlp_set_;
+    int prev_fine_pmag_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
@@ -187,6 +188,7 @@ struct LearnedCodeGuard {
           prev_blend_sym_{learned_blend_sym(0), learned_blend_sym(1),
                           learned_blend_sym(2)},
           prev_mlp_set_(learned_mlp_set()),
+          prev_fine_pmag_(learned_fine_pmag()),
           active_(code != 0) {
         if (!active_) return;
         // Coarse-mix defaults for every code (explicit reset so a trial
@@ -211,6 +213,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(1, -999.0f);
         learned_set_blend_sym(2, -999.0f);
         learned_set_mlp_set(0);
+        learned_set_fine_pmag(0);
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
@@ -299,20 +302,27 @@ struct LearnedCodeGuard {
                          // oracles -494/-1054/-716 B on top of code 226; 245
                          // oracle -12539 B against the then-production
                          // stream; 247 oracle -7062 B against the
-                         // code-246 production stream.
+                         // code-246 production stream. 248 (rate digit 8)
+                         // is 247 with the fine parent-magnitude split
+                         // (mode 2), coarse key 19, significance blend
+                         // 0.08 and coarse significance rate 10/128;
+                         // probed full-24 at the winning colours, a
+                         // never-expand oracle of -9366 B against the
+                         // code-247 production stream.
                     const bool cs8 = (rate_num == 3);
+                    const bool fpm2 = (rate_num == 8);
                     const bool pm13 = (rate_num == 5 || rate_num == 6 ||
-                                       rate_num == 7);
-                    const bool retuned = (rate_num == 7);
+                                       rate_num == 7 || rate_num == 8);
+                    const bool retuned = (rate_num == 7 || rate_num == 8);
                     learned_set_pseudo(retuned ? 384.0f
                                        : (rate_num == 4 ? 256.0f : 192.0f));
                     learned_set_blend(0.0f);
                     learned_set_coarse_wq(retuned ? 64 : (pm13 ? 80 : 51));
                     learned_set_coarse_num(6);
-                    learned_set_coarse_key(pm13 ? 13 : 0);
+                    learned_set_coarse_key(fpm2 ? 19 : (pm13 ? 13 : 0));
                     learned_set_coarse_wq_sym(1, 160);
                     learned_set_coarse_num_sym(
-                        0, pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16));
+                        0, fpm2 ? 10 : (pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16)));
                     learned_set_coarse_num_sym(1, 1);
                     learned_set_coarse_num_sym(2, pm13 ? 2 : 3);
                     learned_set_pseudo_sym(1, 1.0f);
@@ -322,7 +332,8 @@ struct LearnedCodeGuard {
                         learned_set_ema_num_sym(0, 2);
                         learned_set_ema_num_sym(1, 2);
                     }
-                    if (retuned) learned_set_blend_sym(0, 0.02f);
+                    if (retuned) learned_set_blend_sym(0, fpm2 ? 0.08f : 0.02f);
+                    if (fpm2) learned_set_fine_pmag(2);
                     learned_set_coarse_gate(retuned ? 32 : 8);
                     if (rate_num == 6 || retuned) learned_set_mlp_set(1);
                     break;
@@ -357,6 +368,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(1, prev_blend_sym_[1]);
         learned_set_blend_sym(2, prev_blend_sym_[2]);
         learned_set_mlp_set(prev_mlp_set_);
+        learned_set_fine_pmag(prev_fine_pmag_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;

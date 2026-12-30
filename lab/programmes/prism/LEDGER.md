@@ -327,3 +327,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (93c175c63) and parent (03d360e81) from clean git archives in /tmp and reproduced the claim at --effort 3: all 24 parent Kodak sizes sum to exactly 11077440 B as claimed, head-minus-parent deltas match the report to the byte on kodim01/02/03/06/09/13/15/20/24 (including 0 
 - Commit: 93c175c63
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52647735652
+
+## e0029 · 2026-12-30 21:38 UTC · accepted
+
+**Split fine context on parent magnitude as code 248**
+
+- Hypothesis: The fine EMA context ignores parent magnitude entirely (only the coarse EMA splits on it since code 245), so pooling strong-parent and weak-parent symbols in every fine bucket wastes calibration; splitting the fine context on a binary pmag>=4 bit should cut coded bytes at zero transmitted cost.
+- Change: Adds an optional fine-context pmag split (learned_fine_pmag mode 2, pool doubled only under the split) and ships it as learned code 248: code 247 with the fine pmag>=4 split, coarse key 19 (pmag <3/3-4/5-6/>=7), significance blend 0.08 and coarse significance rate 10/128. The guard installs/restores the split so older streams decode unchanged; the mux trials 248 at the winning colour in place of t
+- Next: Re-sweep the fine-context dimensions themselves (fc/dg/ppos buckets, unchanged since X3b) at the code-248 point, and per-symtype fine-pmag thresholds; a second trial of the finepm>=3 config was measured at only -332 B full-24 over code 248, so it stays rejected on encode-time grounds unless encode gets faster.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.12551 (best before: 3.12816)
+- Critic: Independently rebuilt HEAD and parent (HEAD~1) from clean git archives in /tmp/opencode/critic248 and reproduced bench.json at --effort 3 on kodim01/02/09/19/24: head sizes match the harness bpp values exactly (497896/444089/435348/475888/494016 B) and parent-to-head deltas are -254/-257/-102/-246/-
+- Commit: 71bbb2223
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52813214538
