@@ -4747,37 +4747,44 @@ int main(int argc, char* argv[]) {
                                 // Keep the best stream encoded so far.
                             }
                         }
-                        // Parent-magnitude-split coarse code 245 trial at
-                        // the winning (colour): code 245 is the code-243
-                        // base with coarse context key 13 (the coarse
-                        // context additionally splits on the parent
-                        // coefficient magnitude in four buckets), coarse
-                        // weight 80/256 and coarse significance/refinement
-                        // rates 3/128 and 2/128. Probed full-24 at the
-                        // production winning colours (bench-subband with
-                        // the code-243 flag set plus coarse key 13, wq 80,
-                        // coarse sig rate 3, coarse ref rate 2; probe base
-                        // reproduced every production stream exactly):
-                        // never-expand oracle -12539 B (20/24 images gain;
-                        // kodim06/15/20/24 keep their previous stream).
-                        // Trialling at best_stream_ct rather than the
-                        // legacy winner colour captures the images where
-                        // the runner-up code-243 trial above produced the
-                        // winning stream (probed: a legacy-colour-only
-                        // trial gains less on all six such images); kept
-                        // only if smaller (never-expand). The predictor
-                        // set-1 trial below then follows code 245 when it
-                        // wins, exactly as for the other codes.
+                        // Retuned code-246 trial (code 247) at the
+                        // winning (colour): the code-246 settings were
+                        // tuned for the second MLP set's predecessor
+                        // clamp, so a coordinate sweep on top of code
+                        // 246 (bench-subband at the production winning
+                        // colours and predictor sets; probe base
+                        // reproduced the production streams exactly
+                        // except kodim15, whose winner is code 242)
+                        // found a stacking combination: significance
+                        // pseudocount 384, coarse weight 64/256, coarse
+                        // significance rate 6/128, coarse gate 32 and a
+                        // significance blend of 0.02 (sample-8 -2833 B,
+                        // wins 8/8; full-24 never-expand oracle -7062 B,
+                        // wins 22/24). Trialling at best_stream_ct
+                        // rather than the legacy winner colour captures
+                        // the images where the runner-up code-243 trial
+                        // above produced the winning stream; kept only
+                        // if smaller (never-expand). The predictor
+                        // set-1 trial below then follows code 247 when
+                        // it wins, exactly as for the other codes.
+                        // This trial replaces the code-245 trial at
+                        // unchanged encode count: an audit of the 24
+                        // baseline production streams shows code 245 is
+                        // the final winner on 0/24 images (246 wins 23,
+                        // 242 wins kodim15), and code 246 is trialled
+                        // at the same colour right below, so dropping
+                        // the 245 trial cannot change any baseline
+                        // stream (the decoder still accepts code 245).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2);
+                                LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2;
+                                    LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.

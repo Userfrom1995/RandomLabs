@@ -284,26 +284,35 @@ struct LearnedCodeGuard {
                     learned_set_ema_num_sym(2, 3);
                     break;
                 case 13: { // code-226 base with coarse gate 8; the rate
-                         // digit selects the variant (242/243/244/245/246,
-                         // see the header): 243 lowers the coarse
+                         // digit selects the variant (242/243/244/245/246/
+                         // 247, see the header): 243 lowers the coarse
                          // significance rate to 8/128, 244 raises the
                          // significance pseudo to 256, 245 splits the coarse
                          // context on parent magnitude (key 13) at coarse
-                         // weight 80 with coarse rates 3/1/2, and 246 is 245
-                         // with the second baked MLP weight set selected.
+                         // weight 80 with coarse rates 3/1/2, 246 is 245
+                         // with the second baked MLP weight set selected,
+                         // and 247 retunes 246 for that set's wider clamp
+                         // (significance pseudo 384, coarse weight 64,
+                         // coarse significance rate 6/128, gate 32,
+                         // significance blend 0.02).
                          // Probed full-24 at the winning colours: 242/243/244
                          // oracles -494/-1054/-716 B on top of code 226; 245
                          // oracle -12539 B against the then-production
-                         // stream.
+                         // stream; 247 oracle -7062 B against the
+                         // code-246 production stream.
                     const bool cs8 = (rate_num == 3);
-                    const bool pm13 = (rate_num == 5 || rate_num == 6);
-                    learned_set_pseudo(rate_num == 4 ? 256.0f : 192.0f);
+                    const bool pm13 = (rate_num == 5 || rate_num == 6 ||
+                                       rate_num == 7);
+                    const bool retuned = (rate_num == 7);
+                    learned_set_pseudo(retuned ? 384.0f
+                                       : (rate_num == 4 ? 256.0f : 192.0f));
                     learned_set_blend(0.0f);
-                    learned_set_coarse_wq(pm13 ? 80 : 51);
+                    learned_set_coarse_wq(retuned ? 64 : (pm13 ? 80 : 51));
                     learned_set_coarse_num(6);
                     learned_set_coarse_key(pm13 ? 13 : 0);
                     learned_set_coarse_wq_sym(1, 160);
-                    learned_set_coarse_num_sym(0, pm13 ? 3 : (cs8 ? 8 : 16));
+                    learned_set_coarse_num_sym(
+                        0, pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16));
                     learned_set_coarse_num_sym(1, 1);
                     learned_set_coarse_num_sym(2, pm13 ? 2 : 3);
                     learned_set_pseudo_sym(1, 1.0f);
@@ -313,8 +322,9 @@ struct LearnedCodeGuard {
                         learned_set_ema_num_sym(0, 2);
                         learned_set_ema_num_sym(1, 2);
                     }
-                    learned_set_coarse_gate(8);
-                    if (rate_num == 6) learned_set_mlp_set(1);
+                    if (retuned) learned_set_blend_sym(0, 0.02f);
+                    learned_set_coarse_gate(retuned ? 32 : 8);
+                    if (rate_num == 6 || retuned) learned_set_mlp_set(1);
                     break;
                 }
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;

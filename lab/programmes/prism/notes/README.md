@@ -713,6 +713,56 @@ The best summaries are `research-complete-negative-ledger.md` and
   larger MLP capacity (scratch training at the same 64/32 shape matched
   fine-tuning, so capacity is untested, not the data).
 
+- 2026-12-30 (wider-clamp retune of code 246, code 247): hypothesis was
+  that the code-246 neighbourhood was tuned for the old MLP clamp, so
+  the wide-clamp second set (the e0027 "wider clamp retune" leftover)
+  wants different fine pseudocounts and coarse settings. Baseline
+  binary reproduced the accepted 11077440 B exactly (audit: code 246
+  wins 23/24, code 242 wins kodim15, pred-set 1 on kodim01/05/06/07/13/
+  20). Coordinate sweeps on top of code 246 (bench-subband at the
+  production winning colours and predictor sets; probe base reproduced
+  every production stream exactly except kodim15, where 242 is the
+  winner and the 246 probe is +172 B): 53 single-step configs on
+  sample-8 (kodim01/02/03/06/07/13/20/24) were a flat plateau (best
+  single steps: coarse sig rate 6/128 -880 B, coarse wq 64 -665 B,
+  sig pseudo 384 -549 B, gate 32 -322 B winning 8/8; keys 11/5, most
+  fine-rate and blend changes lost), but the top directions stack:
+  sig pseudo 384 + coarse wq 64 + coarse sig rate 6/128 + gate 32 +
+  sig blend 0.02 measured -2833 B on sample-8 (wins 8/8) and a
+  never-expand oracle of -7062 B full-24 (22/24 gain; kodim09/19 keep
+  code 246). Shipped as pseudo_idx 13 rate digit 7 (code 247:
+  LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2; guard
+  case 13 installs the retuned point and restores everything else, so
+  pre-change streams decode unchanged). The mux trials code 247 at
+  best_stream_ct in place of the code-245 trial at unchanged encode
+  count (audit: code 245 is the final winner on 0/24 baseline streams
+  and code 246 is trialled at the same colour right after, so no
+  baseline stream can change; decoder still accepts 245); the
+  pred-set-1 trial then follows code 247 when it wins. Full-24
+  production encodes with the new binary matched the probe exactly
+  on all 24 images: 11077440 to 11070378 B (-7062 B; largest kodim15
+  -814 B, kodim24 -794 B; kodim09/19 byte-identical at code 246),
+  harness metric 3.12816 measured locally by sequential bench.sh (vs 3.13015). All 24 new streams
+  and all 24 pre-change streams decode pixel-exact with the new
+  binary (cmp vs sources), deterministic re-encode (identical sha256
+  on kodim01), CRC rejects corruption. Sequential kodim01 effort-3
+  encode 30.9 s new vs 30.6 s baseline binary back-to-back on this
+  runner (trial count unchanged; CI-class statement unchanged).
+  check.sh 272/272 (ResidualRoundtripLearnedCode extended to code
+  247) + fuzz 300 PASS. Ruled out this session by held-out BCE
+  (dump-mlp-samples stride 64, 19.39M samples, train on 18 images,
+  held out kodim01/05/06/13/20/24, aggregated counts, numpy Adam):
+  baked set 1 measures 0.31592 nats wide-clamp on the held-out split;
+  from-scratch larger MLPs at 60 epochs measure worse (64x32 0.31786,
+  128x32 0.31742, 128x64 0.31675, 96x48 0.31735), and further
+  fine-tuning set 1 (lr 0.001-0.003, 60-200 epochs) also measures
+  worse (0.31615-0.31634), so capacity/more-training at this recipe
+  is closed (the 128x64 200-epoch scratch run was cut by timeout
+  before reporting; no capacity number above beats set 1 anyway).
+  Still open from e0027: retraining at pred-set-1 residuals (only
+  six streams code those residuals, and the pred-1 deltas themselves
+  are -8..-272 B/image, so the expected MLP gain there is small).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,

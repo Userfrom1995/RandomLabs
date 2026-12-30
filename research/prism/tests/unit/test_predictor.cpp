@@ -284,7 +284,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8,
                              LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8,
                              LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2,
-                             LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2};
+                             LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2,
+                             LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);

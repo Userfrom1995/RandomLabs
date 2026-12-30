@@ -83,7 +83,14 @@ static_assert(LEARNED_EMA_FLAG == 128 && (LEARNED_EMA_FLAG & (ROUTE5_FLAG|R6B_FL
 // (sign bits keep 160/256), a coarse significance rate of 3/128 and a
 // coarse refinement rate of 2/128; probed full-24 at the winning colours
 // on top of the production stream, a never-expand oracle of -12539 B
-// (20/24 images gain).
+// (20/24 images gain). Rate digit 6 (code 246) is code 245 with the second
+// baked MLP weight set (see learned_ctx_data2.inc). Rate digit 7 (code
+// 247) retunes the code-246 neighbourhood for the wider clamp of that
+// second set: significance pseudocount 384 (was 192), coarse weight
+// 64/256 (was 80; sign keeps 160), coarse significance rate 6/128 (was
+// 3), coarse gate 32 (was 8) and a small significance blend of 0.02;
+// probed full-24 at the winning colours on top of the production stream,
+// a never-expand oracle of -7062 B (22/24 images gain).
 // Values < 32 keep the legacy meaning (the byte IS the EMA
 // shift, pseudo 64 blend 0), so streams written with code 6 decode unchanged.
 constexpr uint8_t LEARNED_CODE_NUM3_P64 = 35; // rate 3/128 (between shifts 5 and 6), pseudo 64
@@ -102,6 +109,7 @@ constexpr uint8_t LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8 = 243; // code 24
 constexpr uint8_t LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8 = 244; // code 226 with significance pseudo 256 and coarse gate 8 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2 = 245; // code 243 base with coarse key 13 (parent-magnitude 4-bucket split), coarse wq 80, coarse sig rate 3/128, coarse refinement rate 2/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2 = 246; // code 245 with the second baked MLP weight set (learned_ctx_data2.inc, fine-tuned on production-walk samples) and its wider [0.001, 0.999] output clamp (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2 = 247; // code 246 retuned for the wider clamp: significance pseudo 384, coarse wq 64, coarse sig rate 6/128, coarse gate 32, significance blend 0.02 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

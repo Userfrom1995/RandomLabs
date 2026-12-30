@@ -315,3 +315,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (cb012bd7d) and parent from clean archives in /tmp and reproduced bench.json at --effort 3 on kodim01/03/06/14/15/24: head sizes match the harness bpp values to the byte, parent-to-head deltas are -456/-578/-204/-648/0/-283 B exactly as claimed (largest kodim14, smallest n
 - Commit: cb012bd7d
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52589899626
+
+## e0028 · 2026-12-30 02:15 UTC · accepted
+
+**Retune code 246 for wide clamp as code 247**
+
+- Hypothesis: Code 246 settings were tuned under the old MLP clamp; retuning fine pseudocounts and coarse mix for the wide-clamp second MLP set should stack several small gains at the winning colour.
+- Change: New learned code 247 (sig pseudo 384, coarse wq 64, coarse sig rate 6/128, gate 32, sig blend 0.02, key 13, MLP set 1), trialled at best_stream_ct in place of the dead code-245 trial (0/24 final wins in baseline audit); pred-set-1 trial follows it when it wins. Decoder still accepts all older codes.
+- Next: Retrain the MLP prior on pred-set-1 residuals as well (six streams), or probe a second stacking dimension on top of code 247 (the sweep plateau around 246 was flat, so expect diminishing returns).
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.12816 (best before: 3.13015)
+- Critic: Independently rebuilt HEAD (93c175c63) and parent (03d360e81) from clean git archives in /tmp and reproduced the claim at --effort 3: all 24 parent Kodak sizes sum to exactly 11077440 B as claimed, head-minus-parent deltas match the report to the byte on kodim01/02/03/06/09/13/15/20/24 (including 0 
+- Commit: 93c175c63
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52647735652
