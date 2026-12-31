@@ -4747,44 +4747,54 @@ int main(int argc, char* argv[]) {
                                 // Keep the best stream encoded so far.
                             }
                         }
-                        // Retuned code-246 trial (code 247) at the
-                        // winning (colour): the code-246 settings were
-                        // tuned for the second MLP set's predecessor
-                        // clamp, so a coordinate sweep on top of code
-                        // 246 (bench-subband at the production winning
+                        // Fine sibling-magnitude split trial (code 249)
+                        // at the winning (colour): code 249 is code 248
+                        // with the fine EMA context additionally split on
+                        // a binary sibling-magnitude bit (sib_mag >= 2,
+                        // learned_fine_pmag mode 12, on top of the
+                        // pmag >= 4 bit) and the coarse weight lowered
+                        // from 64/256 to 57/256. sib_mag (the already-coded
+                        // sibling-orientation magnitude, HL<->LH) feeds
+                        // the MLP prior but was pooled over entirely by
+                        // the fine EMA. Coordinate sweeps on top of code
+                        // 248 (bench-subband at the production winning
                         // colours and predictor sets; probe base
-                        // reproduced the production streams exactly
-                        // except kodim15, whose winner is code 242)
-                        // found a stacking combination: significance
-                        // pseudocount 384, coarse weight 64/256, coarse
-                        // significance rate 6/128, coarse gate 32 and a
-                        // significance blend of 0.02 (sample-8 -2833 B,
-                        // wins 8/8; full-24 never-expand oracle -7062 B,
-                        // wins 22/24). Trialling at best_stream_ct
-                        // rather than the legacy winner colour captures
-                        // the images where the runner-up code-243 trial
-                        // above produced the winning stream; kept only
-                        // if smaller (never-expand). The predictor
-                        // set-1 trial below then follows code 247 when
-                        // it wins, exactly as for the other codes.
-                        // This trial replaces the code-245 trial at
-                        // unchanged encode count: an audit of the 24
-                        // baseline production streams shows code 245 is
-                        // the final winner on 0/24 images (246 wins 23,
-                        // 242 wins kodim15), and code 246 is trialled
-                        // at the same colour right below, so dropping
-                        // the 245 trial cannot change any baseline
-                        // stream (the decoder still accepts code 245).
+                        // reproduced every production stream exactly):
+                        // the sibling split alone won 8/8 sample images,
+                        // sib_mag >= 3 / > 0 / 3-bucket, pplag splits and
+                        // per-symtype pmag thresholds lost, and the
+                        // coarse-weight-57 step stacked (full-24 raw
+                        // -3252 B, never-expand oracle -3419 B, 22/24 raw
+                        // wins). Trialling at best_stream_ct rather than
+                        // the legacy winner colour captures the images
+                        // where the runner-up code-243 trial above
+                        // produced the winning stream; kept only if
+                        // smaller (never-expand). The predictor set-1
+                        // trial below then follows code 249 when it wins,
+                        // exactly as for the other codes; on kodim20 (the
+                        // one set-1 image whose code-249 probe regresses,
+                        // +126 B) the candidate also loses at predictor
+                        // set 0, so the set-1 trial there still follows
+                        // code 248 unchanged. This trial replaces the
+                        // code-247 trial at unchanged encode count: an
+                        // audit of the 24 baseline production streams
+                        // shows code 248 is the final winner on all 24
+                        // (code 247 wins nowhere), and code 248 is
+                        // trialled at the same colour right below, so
+                        // dropping the 247 trial cannot change any
+                        // baseline stream (the decoder still accepts
+                        // code 247; its settings are documented in
+                        // wavelet_container.h).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2);
+                                LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2;
+                                    LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.

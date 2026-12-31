@@ -339,3 +339,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD and parent (HEAD~1) from clean git archives in /tmp/opencode/critic248 and reproduced bench.json at --effort 3 on kodim01/02/09/19/24: head sizes match the harness bpp values exactly (497896/444089/435348/475888/494016 B) and parent-to-head deltas are -254/-257/-102/-246/-
 - Commit: 71bbb2223
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52813214538
+
+## e0030 · 2026-12-31 01:09 UTC · accepted
+
+**Split fine context on sibling magnitude as code 249**
+
+- Hypothesis: The fine EMA context ignores sib_mag (the already-coded sibling-orientation magnitude), which the MLP prior sees but the EMA pools over, the same structural gap the parent-magnitude fine split (code 248) exploited, so splitting the fine context on sib_mag >= 2 on top of pmag >= 4 should cut coded bytes at zero transmitted cost.
+- Change: Added probe fine-split modes 10-25 in learned_ctx.h; shipped mode 12 (pmag >= 4 plus sib_mag >= 2, fine pool x4) with coarse weight 57 as learned code 249 (pseudo_idx 13, rate digit 9) in the LearnedCodeGuard, and trialled it in the effort>=3 mux in place of the dead code-247 trial at unchanged encode count.
+- Next: Re-sweep the fine-context dimensions themselves (fc/dg/ppos buckets) at the code-249 point: a coarser key merging dg or keying on nbsig is untested and the sib split shows missing-feature/context-granularity changes still pay; a combined pmag+sib+pplag split (pool x8) is the cheaper follow-up probe.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.12454 (best before: 3.12551)
+- Critic: Independently rebuilt HEAD (0a0d5dbee) and parent (baefc5ad4) from clean git archives in /tmp/opencode/critic249 and reproduced bench.json at --effort 3 on kodim01/02/06/09/20/24: head sizes 497854/443987/460495/435348/370240/493568 B match the harness values to the byte, parent-to-head deltas are -
+- Commit: 0a0d5dbee
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52870621913

@@ -123,6 +123,25 @@ constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2 = 
 // at the winning colours, a never-expand oracle of -9366 B against the
 // code-247 production stream.
 constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2 = 248; // code 247 with fine parent-magnitude split (pmag >= 4), coarse key 19, significance blend 0.08, coarse sig rate 10/128 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+// Rate digit 9 (code 249) is code 248 with the fine EMA context additionally
+// split on a binary sibling-magnitude bit (learned_fine_pmag mode 12:
+// sib_mag >= 2, on top of the pmag >= 4 bit) and the coarse weight lowered
+// from 64/256 to 57/256. sib_mag (the already-coded magnitude of the
+// sibling-orientation coefficient, HL<->LH) was fed to the MLP prior but
+// pooled over entirely by the fine EMA, exactly the structural gap the
+// pmag split (248) exploited; pplag splits and per-symtype pmag thresholds
+// probed alongside it lost. Coordinate sweeps on top of code 248
+// (bench-subband at the production winning colours and predictor sets,
+// probe base reproduced every production stream exactly): the sibling
+// split alone won 8/8 sample images, sib_mag >= 3 / > 0 / 3-bucket variants
+// and every other single-step knob (coarse keys 13/17/21, coarse sig rates
+// 6/14, gate 8/64, significance pseudo 256/512, blends) lost to it, and the
+// coarse-weight-57 step stacked. Full-24 probe at the winning colours:
+// raw -3252 B, never-expand oracle -3419 B against the code-248 production
+// stream (22/24 raw wins; kodim09/20 keep code 248, and kodim20's
+// candidate also loses at predictor set 0, so the set-1 follow-on trial
+// there is unaffected).
+constexpr uint8_t LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12 = 249; // code 248 with fine sibling-magnitude split (sib_mag >= 2, mode 12) and coarse wq 57 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

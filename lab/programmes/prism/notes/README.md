@@ -817,6 +817,63 @@ The best summaries are `research-complete-negative-ledger.md` and
   second-trial fm>=3 config above (-332 B full-24, rejected only on
   encode-time grounds).
 
+- 2026-12-31 (fine sibling-magnitude split, code 249): the fine EMA
+  context still ignored sib_mag (already-coded sibling-orientation
+  magnitude, HL<->LH), which the MLP prior sees but the EMA pools over,
+  the same structural gap the pmag split (code 248) exploited. New
+  probe-only fine_pmag modes 10-25 (bench-subband --fine-pmag; mode 12
+  shipped, the rest kept as tooling). Baseline binary reproduced the
+  accepted 11061012 B exactly (audit: code 248 wins 24/24, pred-set 1
+  on kodim01/05/06/07/13/20). Coordinate sweeps on top of code 248
+  (bench-subband at the production winning colours and predictor sets;
+  probe base reproduced every production stream exactly, sample-8
+  kodim01/02/03/06/07/13/20/24): pmag>=4 plus sib_mag>=2 (mode 12) won
+  -1045 B (8/8); sib_mag > 0 / >= 3 / >= 4 / 3-bucket measured -537 /
+  -704 / -333 / -841 B, sibling-bit-for-significance-only -1001 B and
+  sibling-bit-except-sign -1030 B (all behind mode 12), pplag splits
+  -164 B mixed and +66 B,
+  per-symtype pmag thresholds worse (+1016/+1150 B), pmag>=4 except
+  sign -15 B (noise), except refinement +106 B, and fm>=3 at the 248
+  point +1186 B (the threshold-specific conflict from the 248 entry).
+  Single-step knob sweep at mode 12 was flat except coarse weight:
+  wq 57 (-1198 B sample-8) stacked, wq 51 similar with more regressions;
+  coarse keys 13/17/21, coarse sig rates 6/14, gate 8/64, sig pseudo
+  256/512, blends and per-symtype rate/pseudo steps all lost to the
+  plain mode-12 point, and stacking steps on (mode 12, wq 57) gained at
+  most a further 24 B (sig blend 0.05, not shipped). Full-24 probe at
+  the (mode 12, wq 57) point: raw -3252 B, never-expand oracle
+  -3419 B (22/24 raw wins; kodim09 +41 B and kodim20 +126 B at their
+  winning predictor sets, and kodim20's candidate also loses at
+  predictor set 0 by +127 B, so the set-1 follow-on trial there still
+  runs on code 248). Shipped as pseudo_idx 13 rate digit 9 (code 249:
+  LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12;
+  the guard installs/restores learned_fine_pmag mode 12, fine pool x4,
+  and resets it to 0 for every other code, so pre-change streams decode
+  unchanged). The mux trials code 249 at best_stream_ct in place of the
+  code-247 trial at unchanged encode count (audit: code 248 is the
+  final winner on 24/24 baseline streams and code 249 is trialled at
+  the same colour right before it, so no baseline stream can change;
+  decoder still accepts 247); the pred-set-1 trial then follows code
+  249 when it wins. Full-24 production encodes with the new binary
+  matched the probe exactly on all 24 images: 11061012 to 11057593 B
+  (-3419 B; largest kodim24 -448 B, kodim09/20 byte-identical at code
+  248), 0 regressions. All 24 new streams and all 24 pre-change streams
+  decode pixel-exact with the new binary (cmp vs sources),
+  deterministic re-encode (identical sha256 on kodim01), CRC rejects
+  corruption. Sequential kodim01 effort-3 encode 18.5 s on this runner
+  (trial count unchanged; CI-class statement unchanged). check.sh
+  272/272 (ResidualRoundtripLearnedCode extended to code 249 + sib
+  interleave checks) + fuzz 300 PASS. Local sequential bench.sh
+  measured 3.12454 (vs 3.12551). Left in this family: a combined
+  pmag+sib+pplag split (pool x8; pplag alone was mixed), the
+  fine-context dimensions themselves (fc/dg/ppos buckets never re-swept
+  since X3b; a coarser key merging dg or using nbsig is untested at the
+  249 point), a second never-expand trial at (mode 12, wq 64) (combined
+  full-24 oracle -3554 B vs the shipped -3419 B, rejected on
+  encode-time grounds), and lc_mag as a fine feature (the residual
+  path passes no luma magnitudes, so that needs new plumbing, not a
+  probe flag).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,

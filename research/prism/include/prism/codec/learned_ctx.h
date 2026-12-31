@@ -234,8 +234,20 @@ void learned_set_stretch_q8(int v);
 // bits only; 7/8/9 are probe binary thresholds (pmag >= 3/5/2). Mode 2 is
 // the production form, selected by learned code 248 (see
 // wavelet_container.h); LearnedCodeGuard installs/restores it, so streams
-// without the split decode exactly as before. Any other value falls back
-// to off.
+// without the split decode exactly as before. Mode 12 (pmag >= 4 plus
+// sib_mag >= 2) is the production form selected by learned code 249 (see
+// wavelet_container.h). Remaining probe-only modes (no learned code
+// selects them): 10/11 = pmag >= 4 plus a sibling-magnitude bit
+// (sib_mag > 0 / >= 4), 13/14 = pmag >= 4 plus a parent-lag bit
+// (pplag > 0 / >= 3), 15 = pmag >= 4 except for sign bits, 16 = pmag >= 4
+// except for refinement bits, 17 = per-symtype pmag thresholds
+// (sig >= 3, sign >= 4, ref >= 5), 18 = (sig >= 5, sign >= 4, ref >= 3),
+// 19 = sibling-magnitude bit only (sib_mag > 0, no pmag split);
+// 20 = pmag >= 4 plus sib_mag >= 3, 21 = pmag >= 4 plus sib_mag in three
+// buckets (0, 1-2, >= 3), 22 = pmag >= 3 plus sib_mag >= 2,
+// 24 = mode 12 with the sibling bit suppressed for sign bits,
+// 25 = mode 12 with the sibling bit only for significance bits. Any other
+// value falls back to off.
 int learned_fine_pmag();
 void learned_set_fine_pmag(int v);
 
@@ -352,8 +364,12 @@ struct LearnedModel {
     // (learned_fine_pmag): mode 0 = FINE_POOL (historical).
     static uint32_t fine_pool_size() {
         const int m = learned_fine_pmag();
-        if (m == 2 || m == 5 || m == 7 || m == 8 || m == 9) return FINE_POOL * 2u;
-        if (m == 4 || m == 6) return FINE_POOL * 4u;
+        if (m == 2 || m == 5 || m == 7 || m == 8 || m == 9 || m == 15 ||
+            m == 16 || m == 17 || m == 18 || m == 19) return FINE_POOL * 2u;
+        if (m == 4 || m == 6 || m == 10 || m == 11 || m == 12 || m == 13 ||
+            m == 14 || m == 20 || m == 22 || m == 24 || m == 25)
+            return FINE_POOL * 4u;
+        if (m == 21) return FINE_POOL * 6u;
         return FINE_POOL;
     }
 
@@ -391,6 +407,60 @@ struct LearnedModel {
                 b = (f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
                                          (f.pmag >= 2 ? 1u : 0u)));
             id = id * 4u + b;
+        } else if (fm == 10 || fm == 11 || fm == 12) {
+            // Probe: pmag >= 4 plus a sibling-magnitude bit (10: > 0,
+            // 11: >= 4, 12: >= 2). sib_mag is 0 for LL/HH orientations.
+            const uint32_t sthr = (fm == 11) ? 4u : (fm == 12) ? 2u : 1u;
+            const uint32_t b = (f.pmag >= 4 ? 1u : 0u);
+            const uint32_t s = (f.sib_mag >= sthr ? 1u : 0u);
+            id = (id * 2u + b) * 2u + s;
+        } else if (fm == 13 || fm == 14) {
+            // Probe: pmag >= 4 plus a parent-bitplane-lag bit (13: > 0,
+            // 14: >= 3).
+            const uint32_t sthr = (fm == 14) ? 3u : 1u;
+            const uint32_t b = (f.pmag >= 4 ? 1u : 0u);
+            const uint32_t s = (f.pplag >= sthr ? 1u : 0u);
+            id = (id * 2u + b) * 2u + s;
+        } else if (fm == 15 || fm == 16) {
+            // Probe: pmag >= 4 except for sign (15) / refinement (16) bits.
+            const uint32_t skip_sym = (fm == 15) ? 1u : 2u;
+            const uint32_t b = (f.symtype == skip_sym)
+                                   ? 0u : (f.pmag >= 4 ? 1u : 0u);
+            id = id * 2u + b;
+        } else if (fm == 17 || fm == 18) {
+            // Probe: per-symtype pmag thresholds (17: sig >= 3, sign >= 4,
+            // ref >= 5; 18: sig >= 5, sign >= 4, ref >= 3).
+            uint32_t thr = 4u;
+            if (f.symtype == 0) thr = (fm == 17) ? 3u : 5u;
+            else if (f.symtype == 2) thr = (fm == 17) ? 5u : 3u;
+            id = id * 2u + (f.pmag >= thr ? 1u : 0u);
+        } else if (fm == 19) {
+            // Probe: sibling-magnitude bit only (sib_mag > 0), no pmag split.
+            id = id * 2u + (f.sib_mag > 0 ? 1u : 0u);
+        } else if (fm == 20) {
+            // Probe: pmag >= 4 plus sib_mag >= 3.
+            const uint32_t b = (f.pmag >= 4 ? 1u : 0u);
+            const uint32_t s = (f.sib_mag >= 3 ? 1u : 0u);
+            id = (id * 2u + b) * 2u + s;
+        } else if (fm == 21) {
+            // Probe: pmag >= 4 plus sib_mag in three buckets (0, 1-2, >= 3).
+            const uint32_t b = (f.pmag >= 4 ? 1u : 0u);
+            const uint32_t s = (f.sib_mag >= 3 ? 2u : (f.sib_mag > 0 ? 1u : 0u));
+            id = (id * 2u + b) * 3u + s;
+        } else if (fm == 22) {
+            // Probe: pmag >= 3 plus sib_mag >= 2.
+            const uint32_t b = (f.pmag >= 3 ? 1u : 0u);
+            const uint32_t s = (f.sib_mag >= 2 ? 1u : 0u);
+            id = (id * 2u + b) * 2u + s;
+        } else if (fm == 24 || fm == 25) {
+            // Probe: mode 12 (pmag >= 4, sib_mag >= 2) with the sibling bit
+            // suppressed for sign bits (24) or kept only for significance
+            // bits (25).
+            const uint32_t b = (f.pmag >= 4 ? 1u : 0u);
+            uint32_t s = (f.sib_mag >= 2 ? 1u : 0u);
+            if (fm == 24 && f.symtype == 1) s = 0;
+            if (fm == 25 && f.symtype != 0) s = 0;
+            id = (id * 2u + b) * 2u + s;
         }
         // The mixed-radix product above can reach FINE_POOL + (FB_LEVEL - 1) at the
         // extreme feature combination (every field at its max), so reduce modulo

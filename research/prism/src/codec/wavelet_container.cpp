@@ -308,21 +308,32 @@ struct LearnedCodeGuard {
                          // 0.08 and coarse significance rate 10/128;
                          // probed full-24 at the winning colours, a
                          // never-expand oracle of -9366 B against the
-                         // code-247 production stream.
+                         // code-247 production stream. 249 (rate digit 9)
+                         // is 248 with the fine sibling-magnitude split
+                         // (mode 12: pmag >= 4 plus sib_mag >= 2) and coarse
+                         // weight 57; probed full-24 at the winning colours,
+                         // a never-expand oracle of -3419 B against the
+                         // code-248 production stream.
                     const bool cs8 = (rate_num == 3);
                     const bool fpm2 = (rate_num == 8);
+                    const bool sib2 = (rate_num == 9);
                     const bool pm13 = (rate_num == 5 || rate_num == 6 ||
-                                       rate_num == 7 || rate_num == 8);
-                    const bool retuned = (rate_num == 7 || rate_num == 8);
+                                       rate_num == 7 || rate_num == 8 ||
+                                       rate_num == 9);
+                    const bool retuned = (rate_num == 7 || rate_num == 8 ||
+                                          rate_num == 9);
                     learned_set_pseudo(retuned ? 384.0f
                                        : (rate_num == 4 ? 256.0f : 192.0f));
                     learned_set_blend(0.0f);
-                    learned_set_coarse_wq(retuned ? 64 : (pm13 ? 80 : 51));
+                    learned_set_coarse_wq(sib2 ? 57
+                                      : (retuned ? 64 : (pm13 ? 80 : 51)));
                     learned_set_coarse_num(6);
-                    learned_set_coarse_key(fpm2 ? 19 : (pm13 ? 13 : 0));
+                    learned_set_coarse_key((fpm2 || sib2) ? 19
+                                       : (pm13 ? 13 : 0));
                     learned_set_coarse_wq_sym(1, 160);
                     learned_set_coarse_num_sym(
-                        0, fpm2 ? 10 : (pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16)));
+                        0, (fpm2 || sib2) ? 10
+                           : (pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16)));
                     learned_set_coarse_num_sym(1, 1);
                     learned_set_coarse_num_sym(2, pm13 ? 2 : 3);
                     learned_set_pseudo_sym(1, 1.0f);
@@ -332,8 +343,10 @@ struct LearnedCodeGuard {
                         learned_set_ema_num_sym(0, 2);
                         learned_set_ema_num_sym(1, 2);
                     }
-                    if (retuned) learned_set_blend_sym(0, fpm2 ? 0.08f : 0.02f);
+                    if (retuned)
+                        learned_set_blend_sym(0, (fpm2 || sib2) ? 0.08f : 0.02f);
                     if (fpm2) learned_set_fine_pmag(2);
+                    if (sib2) learned_set_fine_pmag(12);
                     learned_set_coarse_gate(retuned ? 32 : 8);
                     if (rate_num == 6 || retuned) learned_set_mlp_set(1);
                     break;
