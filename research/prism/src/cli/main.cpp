@@ -4730,8 +4730,14 @@ int main(int argc, char* argv[]) {
                         const uint8_t kLearnedTrialCodes[] = {
                             LEARNED_CODE_R2_P160_C51_SYMPSEUDO_R3,
                             LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8,
-                            LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8,
-                            LEARNED_CODE_R2_P256_C51_SYMPSEUDO_R3_G8};
+                            LEARNED_CODE_R2_P192_C51_SYMPSEUDO_R3_G8_CS8};
+                        // (Code 244 was dropped from this list to fund
+                        // the code-250 trial below at unchanged encode
+                        // count: an audit of all 24 baseline production
+                        // streams shows final winners are only code 249
+                        // (22 images) and code 248 (kodim09/20), so the
+                        // 244 trial never produces the final stream;
+                        // the decoder still accepts code 244.)
                         for (uint8_t code : kLearnedTrialCodes) {
                             try {
                                 size_t net = 0;
@@ -4746,6 +4752,44 @@ int main(int argc, char* argv[]) {
                             } catch (...) {
                                 // Keep the best stream encoded so far.
                             }
+                        }
+                        // Coarsened fine-key trial (code 250) at the
+                        // winning (colour): code 250 is code 249 with
+                        // the fine EMA context coarsened (mode 63:
+                        // significance bits drop ppos and bucket nmag
+                        // to 4, refinement bits drop dg; the MLP prior
+                        // still sees the full features) retuned at sig
+                        // pseudo 512, ref pseudo 512, ref fine rate
+                        // 2/128, coarse wq 51 and sig blend 0.18.
+                        // Dropping ppos for significance bits alone won
+                        // -2379 B on sample-8 at code-249 settings
+                        // (sign bits unaffected: ownmag == ppos there;
+                        // refinement ppos kept initially, then dg
+                        // dropped for refinement and nmag bucketed for
+                        // significance stacked). Probed full-24 at the
+                        // production winning colours and predictor sets
+                        // (bench-subband; probe base reproduced every
+                        // production stream exactly): -6423 B against
+                        // the code-249 production stream, wins 24/24
+                        // (smallest kodim22 -57 B). Kept only if
+                        // smaller (never-expand); this trial replaces
+                        // the dropped code-244 trial at unchanged
+                        // encode count (see the trial-list note above).
+                        // The predictor set-1 trial below then follows
+                        // code 250 when it wins.
+                        try {
+                            size_t net = 0;
+                            auto wbytes = frame_wavelet_encode_residual(
+                                r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
+                                net, best_stream_ct, 0, 6,
+                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18);
+                            if (wbytes.size() < bytes.size()) {
+                                bytes = std::move(wbytes);
+                                best_stream_code =
+                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18;
+                            }
+                        } catch (...) {
+                            // Keep the best stream encoded so far.
                         }
                         // Fine sibling-magnitude split trial (code 249)
                         // at the winning (colour): code 249 is code 248

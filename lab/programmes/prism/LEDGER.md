@@ -351,3 +351,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (0a0d5dbee) and parent (baefc5ad4) from clean git archives in /tmp/opencode/critic249 and reproduced bench.json at --effort 3 on kodim01/02/06/09/20/24: head sizes 497854/443987/460495/435348/370240/493568 B match the harness values to the byte, parent-to-head deltas are -
 - Commit: 0a0d5dbee
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52870621913
+
+## e0031 · 2026-12-31 20:29 UTC · accepted
+
+**Coarsen fine key (sig drops ppos) as code 250**
+
+- Hypothesis: The fine EMA key dimensions (fc/dg/nmag/ownmag/ppos) were never re-swept since X3b; because the MLP prior already sees the full features, dropping or bucketing a dimension per symtype should sharpen fine calibration at zero transmitted cost, the mirror image of the pmag/sib splits (codes 248/249).
+- Change: New fine-key mode 63 (significance bits drop ppos and bucket nmag to 4, refinement bits drop dg, on the mode-12 pmag/sib splits) shipped as learned code 250 with sig pseudo 512, ref pseudo 512, ref fine rate 2/128, coarse wq 51, sig blend 0.18; the mux trials it at the winning colour in place of the dead code-244 trial. Probe modes 26-72 kept as bench-subband tooling.
+- Next: Trial code 250 at the legacy runner-up colour (the code-243 runner-up lesson, untested for 250), and per-symtype fc/ownmag coarsening for sign and refinement bits.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.12273 (best before: 3.12454)
+- Critic: Independently rebuilt HEAD (e2626dcd0) and parent (0e07d4b3c) from clean git archives in /tmp/opencode/critic250 and reproduced the claim at --effort 3 on kodim01/02/03/06/09/20/22/24: head sizes 497829/443964/395458/460039/435096/369709/483173/492959 B match bench.json (3.12273 vs accepted 3.12454)
+- Commit: e2626dcd0
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53019723768

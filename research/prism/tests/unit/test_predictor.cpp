@@ -288,7 +288,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P192_C80_SYMPSEUDO_R3_G8_PM13_CS3_CN2_MLP2,
                              LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM13_CS6_CN2_MLP2,
                              LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2,
-                             LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12};
+                             LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12,
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -383,6 +384,17 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     EXPECT_EQ(frame_wavelet_decode(sib2), r);
     EXPECT_EQ(frame_wavelet_decode(fpm2), r);
     EXPECT_EQ(frame_wavelet_decode(sib2), r);
+    EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
+    // Interleave: the coarsened fine-key stream (code 250, mode 63)
+    // must decode pixel-exact after other codes ran, and vice versa
+    // (the guard must restore the mode-63 fine key selection).
+    auto coarse63 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18);
+    EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
+    EXPECT_EQ(frame_wavelet_decode(coarse63), r);
+    EXPECT_EQ(frame_wavelet_decode(sib2), r);
+    EXPECT_EQ(frame_wavelet_decode(coarse63), r);
     EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
 }
 

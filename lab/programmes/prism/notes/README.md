@@ -874,6 +874,69 @@ The best summaries are `research-complete-negative-ledger.md` and
   path passes no luma magnitudes, so that needs new plumbing, not a
   probe flag).
 
+- 2026-12-31 (coarsened fine key: sig drops ppos, code 250): the fine
+  EMA key (fc, dg, nmag, ownmag, ppos buckets) was never re-swept since
+  X3b, and codes 248/249 only ever ADDED splits (pmag, sib_mag) on top of
+  it. Hypothesis: some fine-key dimensions now fragment the EMA more
+  than they inform, because the MLP prior already sees the full
+  features; coarsening one per symtype should sharpen the fine
+  calibration at zero transmitted cost. New probe-only fine_pmag modes
+  26-28 (mode 12 + pplag bit) and 30-72 (coarsenings on the mode-12
+  base, kept as tooling; mode 63 shipped). Baseline binary reproduced
+  the accepted 11057593 B exactly (audit: code 249 wins 22/24, code 248
+  wins kodim09/20, pred-set 1 on kodim01/05/06/07/13/20). Sample-8 at
+  code-249 settings (probe base reproduced every production stream
+  exactly): pplag stacks dead (modes 26-28: +51/+196/+368 B vs
+  production); global coarsenings mostly lost (drop fc +1826,
+  merge fc+dg +1421, ownmag-binary +399, nmag-4 +303, drop parent_sig
+  +510, fc/dg-3-bucket +1008, drop dg +191 vs production) except ppos:
+  drop ppos -2133 B, ppos-4-bucket -655 B. Per-symtype ppos drops
+  isolated the effect: sig-only -2253 B, sign-only byte-identical to
+  mode 12 (ownmag == ppos for sign bits, so the digit is redundant
+  there; dropping ownmag for sign is likewise identical), ref-only
+  +121 B vs mode 12. Binary/3-bucket ppos (modes 45-50: -777..-1782 B)
+  all sat behind the sig-only drop. Stacking on the sig drop: ref dg
+  drop (mode 61) -2455 B, sig nmag-to-4-buckets (mode 56) -2367 B,
+  both stacked = mode 63, -2567 B sample-8. Ruled out on the same
+  sample: sig fc drop (+1330 B as mode 55), sig level drop (-1444 B
+  total, behind mode 39), sig parent_sig drop, sig dg drop stacks,
+  ref ppos bucketing on top of 61, sign-type coarsenings (modes
+  69-71, all behind their bases). Single-step knob sweep at mode 63
+  (38 configs): best steps sig pseudo 512 (-2711 B), ref fine rate 2
+  (-2682 B), sig blend 0.12 (-2651 B), coarse wq 51 (-2647 B), ref
+  pseudo 512 (-2617 B); coarse keys 13/17/20/21, gate 8/64/0, coarse
+  sig rates 3/6/14, most fine-rate steps lost. Stacked point probed
+  full-24 at the winning colours/pred-sets: sig pseudo 512, ref pseudo
+  512, ref fine rate 2/128, coarse wq 51, sig blend 0.18 gives raw
+  -6423 B vs production, wins 24/24 (smallest kodim22 -57 B, largest
+  kodim24 -609 B; blend 0.20 -6427 B and 0.16 -6324 B full-24, a flat
+  plateau; pseudo 384 base -3443 B raw). Shipped as pseudo_idx 13 rate
+  digit 10 (code 250:
+  LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18;
+  guard installs mode 63, fine pool x4 same as 249, resets to 0 for
+  every other code, so pre-change streams decode unchanged). The mux
+  trials code 250 at best_stream_ct before the 249 trial, in place of
+  the code-244 trial (audit: 244 is final winner on 0/24 baseline
+  streams; decoder still accepts it), so encode count is unchanged and
+  every baseline stream can still be produced; the pred-set-1 trial
+  then follows code 250 when it wins. Full-24 production encodes with
+  the new binary matched the probe exactly on all 24 images:
+  11057593 to 11051170 B (-6423 B; code 250 wins 24/24), expected
+  harness metric 3.12273 (vs 3.12454; computed with the bench.py
+  formula from the parallel encodes, not a sequential bench.sh run).
+  All 24 new streams and all 24 pre-change streams decode pixel-exact
+  with the new binary (cmp vs sources), deterministic re-encode
+  (identical sha256 on kodim01), CRC rejects corruption. Sequential
+  kodim01 effort-3 encode 55.9 s vs 55.0 s baseline binary on this
+  runner (trial count unchanged; CI-class statement unchanged).
+  check.sh 272/272 (ResidualRoundtripLearnedCode extended to code 250
+  + mode-63 interleave checks) + fuzz 300 PASS. Left in this family:
+  a code-250 trial at the legacy runner-up colour (the code-243
+  runner-up lesson; untested for 250), per-symtype fc coarsening for
+  sign/refinement (sig fc drop was bad, mode 55), ownmag bucketing
+  per symtype (global binary was +399 B), and lc_mag as a fine feature
+  (still needs residual-path plumbing, not a probe flag).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -246,8 +247,27 @@ void learned_set_stretch_q8(int v);
 // 20 = pmag >= 4 plus sib_mag >= 3, 21 = pmag >= 4 plus sib_mag in three
 // buckets (0, 1-2, >= 3), 22 = pmag >= 3 plus sib_mag >= 2,
 // 24 = mode 12 with the sibling bit suppressed for sign bits,
-// 25 = mode 12 with the sibling bit only for significance bits. Any other
-// value falls back to off.
+// 25 = mode 12 with the sibling bit only for significance bits.
+// Probe modes added after code 249 (see the programme notes for the
+// sample-8 sweep that selected at most one of them for shipping):
+// 26/27/28 = mode 12 plus a parent-lag bit (pplag > 0 / >= 3 / >= 2, pool
+// x8); 30 = mode 12 with dg dropped from the fine key, 31 = fc dropped,
+// 32 = (fc, dg) merged into min(fc + dg, 4), 33 = ppos dropped,
+// 34 = ppos bucketed to 4 (<2, 2-3, 4-5, >=6), 35 = ownmag bucketed to a
+// binary bit (>= 4), 36 = nmag bucketed to 4 (same edges as 34),
+// 37 = parent_sig dropped, 38 = fc and dg each bucketed to 3 (0, 1, >=2);
+// modes 30-38 keep the mode-12 pmag/sib splits on top of the coarsened
+// base key. Follow-up ppos modes probed after 33/34 led the first sweep:
+// 39-44 = ppos dropped for one or two symtypes (sig / sign / ref /
+// sig+sign / sig+ref / sign+ref), 45-47 = ppos binary (>=2/3/4),
+// 48/49 = ppos in 3 buckets, 50 = ppos in 4 buckets with shifted edges,
+// 51 = drop ppos + drop dg, 52 = ppos 4 buckets + drop dg,
+// 53 = ownmag dropped for sign bits (ownmag == ppos there).
+// Mode 63 (sig: ppos dropped + nmag bucketed to 4; refinement: dg
+// dropped; sign unchanged; all on the mode-12 splits) is the production
+// form selected by learned code 250 (see wavelet_container.h); the
+// other 54-72 combos remain probe tooling.
+// Any other value falls back to off.
 int learned_fine_pmag();
 void learned_set_fine_pmag(int v);
 
@@ -370,6 +390,20 @@ struct LearnedModel {
             m == 14 || m == 20 || m == 22 || m == 24 || m == 25)
             return FINE_POOL * 4u;
         if (m == 21) return FINE_POOL * 6u;
+        if (m == 26 || m == 27 || m == 28) return FINE_POOL * 8u;
+        if (m == 30 || m == 31 || m == 32) return FINE_POOL * 4u / 5u;
+        if (m == 33 || m == 37) return FINE_POOL * 2u;
+        if (m == 34 || m == 36) return FINE_POOL * 2u;
+        if (m == 35) return FINE_POOL;
+        if (m == 38) return FINE_POOL * 4u * 9u / 25u;
+        if (m >= 39 && m <= 44) return FINE_POOL * 4u; // per-symtype ppos drop (sparse ids)
+        if (m == 45 || m == 46 || m == 47) return FINE_POOL; // ppos binary
+        if (m == 48 || m == 49) return FINE_POOL * 3u / 2u; // ppos 3 buckets
+        if (m == 50) return FINE_POOL * 2u; // ppos 4 buckets, shifted edges
+        if (m == 51) return FINE_POOL / 10u; // drop ppos + drop dg
+        if (m == 52) return FINE_POOL * 2u / 5u; // ppos 4 buckets + drop dg
+        if (m == 53) return FINE_POOL * 4u; // drop ownmag for sign bits (sparse ids)
+        if (m >= 54 && m <= 72) return FINE_POOL * 4u; // mode-39 combos (sparse ids)
         return FINE_POOL;
     }
 
@@ -382,6 +416,105 @@ struct LearnedModel {
     }
 
     static uint32_t fine_ctx(const LCFeat& f) {
+        // Probe modes 26-28 (mode 12 plus a parent-lag bit) and 30-38
+        // (mode 12 on a coarsened base key; see learned_fine_pmag above).
+        // Kept in a self-contained branch so every pre-existing mode keeps
+        // its exact historical id arithmetic below.
+        {
+            const int fm0 = learned_fine_pmag();
+            if ((fm0 >= 26 && fm0 <= 28) || (fm0 >= 30 && fm0 <= 72)) {
+                uint32_t fc_b = (uint32_t)(f.fc % FB_FC), r_fc = FB_FC;
+                uint32_t dg_b = (uint32_t)(f.dg % FB_DG), r_dg = FB_DG;
+                uint32_t nm_b = (uint32_t)(f.nmag % FB_NMAG), r_nm = FB_NMAG;
+                uint32_t own_b = (uint32_t)(f.ownmag % FB_OWN), r_own = FB_OWN;
+                uint32_t pp_b = (uint32_t)(f.ppos % FB_PPOS), r_pp = FB_PPOS;
+                uint32_t pa_b = (f.parent_sig ? 1u : 0u), r_pa = FB_PARENT;
+                uint32_t lv_b = (uint32_t)(f.level % FB_LEVEL);
+                const auto b4 = [](uint32_t v) {
+                    return v >= 6 ? 3u : (v >= 4 ? 2u : (v >= 2 ? 1u : 0u));
+                };
+                switch (fm0) {
+                    case 30: dg_b = 0; r_dg = 1; break; // drop dg
+                    case 31: fc_b = 0; r_fc = 1; break; // drop fc
+                    case 32: // merge (fc, dg) into min(fc + dg, 4)
+                        fc_b = (uint32_t)std::min((int)f.fc + (int)f.dg, 4);
+                        dg_b = 0; r_dg = 1; break;
+                    case 33: pp_b = 0; r_pp = 1; break; // drop ppos
+                    case 34: pp_b = b4(f.ppos); r_pp = 4; break;
+                    case 35: own_b = (f.ownmag >= 4 ? 1u : 0u); r_own = 2; break;
+                    case 36: nm_b = b4(f.nmag); r_nm = 4; break;
+                    case 37: pa_b = 0; r_pa = 1; break; // drop parent_sig
+                    case 38: // fc and dg each to 3 buckets (0, 1, >=2)
+                        fc_b = (uint32_t)std::min((int)f.fc, 2); r_fc = 3;
+                        dg_b = (uint32_t)std::min((int)f.dg, 2); r_dg = 3;
+                        break;
+                    // Per-symtype ppos drops (39-44): zero the digit for the
+                    // dropped symtypes but keep radix 8, so ids stay
+                    // injective across symtype slices (sparse pool).
+                    case 39: if (f.symtype == 0) pp_b = 0; break;
+                    case 40: if (f.symtype == 1) pp_b = 0; break;
+                    case 41: if (f.symtype == 2) pp_b = 0; break;
+                    case 42: if (f.symtype != 2) pp_b = 0; break;
+                    case 43: if (f.symtype != 1) pp_b = 0; break;
+                    case 44: if (f.symtype != 0) pp_b = 0; break;
+                    case 45: pp_b = (f.ppos >= 2 ? 1u : 0u); r_pp = 2; break;
+                    case 46: pp_b = (f.ppos >= 3 ? 1u : 0u); r_pp = 2; break;
+                    case 47: pp_b = (f.ppos >= 4 ? 1u : 0u); r_pp = 2; break;
+                    case 48: // 3 buckets <2, 2-4, >=5
+                        pp_b = (f.ppos >= 5 ? 2u : (f.ppos >= 2 ? 1u : 0u)); r_pp = 3; break;
+                    case 49: // 3 buckets <3, 3-5, >=6
+                        pp_b = (f.ppos >= 6 ? 2u : (f.ppos >= 3 ? 1u : 0u)); r_pp = 3; break;
+                    case 50: // 4 buckets <3, 3-4, 5-6, >=7
+                        pp_b = (f.ppos >= 7 ? 3u : (f.ppos >= 5 ? 2u :
+                                (f.ppos >= 3 ? 1u : 0u))); r_pp = 4; break;
+                    case 51: pp_b = 0; r_pp = 1; dg_b = 0; r_dg = 1; break;
+                    case 52: pp_b = b4(f.ppos); r_pp = 4; dg_b = 0; r_dg = 1; break;
+                    case 53: if (f.symtype == 1) own_b = 0; break; // ownmag == ppos for sign
+                    // Mode-39 combos (54-62): significance drops ppos, plus
+                    // one sparse extra coarsening (digit zeroed/bucketed,
+                    // radix kept, so ids stay injective).
+                    case 54: if (f.symtype == 0) { pp_b = 0; dg_b = 0; } break;
+                    case 55: if (f.symtype == 0) { pp_b = 0; fc_b = 0; } break;
+                    case 56: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } break;
+                    case 57: if (f.symtype == 0) { pp_b = 0; lv_b = 0; } break;
+                    case 58: if (f.symtype == 0) { pp_b = 0; pa_b = 0; } break;
+                    case 59: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) pp_b = b4(f.ppos); break;
+                    case 60: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) pp_b = (f.ppos >= 4 ? 1u : 0u); break;
+                    case 61: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) dg_b = 0; break;
+                    case 62: if (f.symtype == 0) { pp_b = 0; dg_b = 0; } else if (f.symtype == 2) pp_b = b4(f.ppos); break;
+                    // Stacked combos on the mode-61 point (63-72, sparse).
+                    case 63: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } else if (f.symtype == 2) dg_b = 0; break;
+                    case 64: if (f.symtype != 1) dg_b = 0; if (f.symtype == 0) pp_b = 0; break;
+                    case 65: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } else if (f.symtype == 2) pp_b = b4(f.ppos); break;
+                    case 66: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) { dg_b = 0; fc_b = 0; } break;
+                    case 67: if (f.symtype == 0) pp_b = 0; else dg_b = 0; break;
+                    case 68: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) { dg_b = 0; nm_b = b4(f.nmag); } break;
+                    case 69: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 1) dg_b = 0; break;
+                    case 70: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 1) fc_b = 0; break;
+                    case 71: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 1) nm_b = b4(f.nmag); break;
+                    case 72: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } else dg_b = 0; break;
+                    default: break; // 26-28: standard base key
+                }
+                uint32_t id0 = 0;
+                id0 = id0 * FB_SYMTYPE + (f.symtype % FB_SYMTYPE);
+                id0 = id0 * FB_ORIENT + (f.orient % FB_ORIENT);
+                id0 = id0 * r_pa + pa_b;
+                id0 = id0 * r_fc + fc_b;
+                id0 = id0 * r_dg + dg_b;
+                id0 = id0 * r_nm + nm_b;
+                id0 = id0 * r_own + own_b;
+                id0 = id0 * r_pp + pp_b;
+                id0 = id0 * FB_LEVEL + lv_b;
+                // Mode-12 splits: pmag >= 4, then sib_mag >= 2.
+                id0 = id0 * 2u + (f.pmag >= 4 ? 1u : 0u);
+                id0 = id0 * 2u + (f.sib_mag >= 2 ? 1u : 0u);
+                if (fm0 >= 26 && fm0 <= 28) {
+                    const uint32_t thr = (fm0 == 26) ? 1u : (fm0 == 27) ? 3u : 2u;
+                    id0 = id0 * 2u + (f.pplag >= thr ? 1u : 0u);
+                }
+                return id0 % fine_pool_size();
+            }
+        }
         uint32_t id = 0;
         id = id * FB_SYMTYPE + (f.symtype % FB_SYMTYPE);
         id = id * FB_ORIENT + (f.orient % FB_ORIENT);

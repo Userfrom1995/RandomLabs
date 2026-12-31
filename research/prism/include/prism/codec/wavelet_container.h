@@ -142,6 +142,23 @@ constexpr uint8_t LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_F
 // candidate also loses at predictor set 0, so the set-1 follow-on trial
 // there is unaffected).
 constexpr uint8_t LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12 = 249; // code 248 with fine sibling-magnitude split (sib_mag >= 2, mode 12) and coarse wq 57 (rate digit selects variant; fine rates pinned 2/2/3 in the guard)
+// Rate digit 10 (code 250) is code 249 with a coarsened fine EMA context
+// (learned_fine_pmag mode 63: significance bits drop ppos and bucket nmag
+// to 4, refinement bits drop dg; the MLP prior still sees the full
+// features) retuned around that key: significance pseudocount 512,
+// refinement pseudocount 512, refinement fine EMA rate 2/128 (all fine
+// rates 2/128), coarse weight 51/256 and significance blend 0.18.
+// ppos was the one fine-key dimension whose removal helped: dropping it
+// for significance bits alone won -2379 B on sample-8 at code-249
+// settings (sign bits are unaffected because ownmag == ppos there, and
+// dropping ppos for refinement is mildly harmful), and the nmag/dg
+// coarsenings stacked on top. Probed full-24 at the production winning
+// colours and predictor sets (bench-subband, probe base reproduced
+// every production stream exactly): raw -6423 B against the code-249
+// production stream, wins 24/24 (smallest kodim22 -57 B, largest
+// kodim24 -609 B). Plateau note: blend 0.20 measured -6427 B and blend
+// 0.16 -6324 B full-24, so 0.18 sits on a flat optimum.
+constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18 = 250; // code 249 with coarsened fine key (mode 63: sig drops ppos + nmag 4-bucket, ref drops dg), sig pseudo 512, ref pseudo 512, ref fine rate 2, coarse wq 51, sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
