@@ -785,6 +785,66 @@ while a relish is ripe (tenths display, as on
 desktop/terminal), and a stale wasm pair shows the old
 value-only badge until rebuilt.
 
+## Done (2026-12-31 session): mode clock rides the fright row in the compact terminal band
+
+Probe before (temporary terminal test, deleted after measuring;
+`top_bar` at the 62x35 minimum band width of 56 cells): a Time
+Attack run at elapsed 42.3 s showed `MODE TIME-ATTACK 42.3s / 120s`
+(29 cells) with no fright, but the row read `FRIGHT!` (7 cells)
+early in a turn and `FRIGHT ` plus the 30-segment bar (37 cells)
+in the flashing tail, with no clock anywhere in the band: the
+fright badge takes the MODE row for the whole turn (up to 6 s of
+the 120 s limit per sunseed at level 1), the tradeoff recorded in
+the 2026-12-26 entry. Sprint opens no fright window (duration 0),
+so Time Attack is the only engine producer; the side panel always
+showed CLOCK and fright together. Fix, terminal layer only (no
+engine or wasm change):
+
+- `crates/terminal/src/chrome.rs`: `top_bar` appends the shared
+  `mode_clock` elapsed/budget pair to the fright readout when the
+  joined form fits `max_width` (`FRIGHT! 42.3s / 120s` early,
+  20 cells; flashing bar plus pair 50 cells at 42.3 s elapsed and
+  51 at the worst realistic 119.9 s, both inside the 56-cell
+  minimum band). When only the fright form fits, the readout
+  shows alone exactly as before, mirroring the compact relish
+  fallback: the clock never costs the fright signal. Untimed
+  modes run no clock and their rows are unchanged.
+- Docs: `docs/terminal.md` (layout paragraph) and the extra-modes
+  row of `docs/feature-matrix.md`, HTML regenerated (15 docs, 2
+  written).
+
+Measured after: the new
+`mode_clock_rides_the_fright_row_in_the_compact_band` test pins
+the early and flashing forms with their 30 segments intact, the
+worst-elapsed flashing fit (51 cells), the reduced-flash flashing
+fallback at the minimum band (44 cells alone at 42.3 s, where the
+joined 57 cells would overflow), the exact fit at a short elapsed
+(9.9 s joins to exactly 56 cells), the pair carried at a 62-cell
+band, a forced-fright Sprint reading its par pair, a hostile NaN
+elapsed reading `0.0s / 300s` through the shared guard, and
+unchanged Classic/Frenzy fright rows. The committed
+`tester_fright_badge` suite still passes unchanged (its forced
+Sprint reduced-flash case lands in the fallback). Full check
+green (658 tests, verify 19/19, wasm byte-identical at 213,829
+bytes, sha256 8aeee184...1a5d).
+
+Ruled out by measurement: appending the clock to the DOTS row
+instead (the worst-tier counted relish badge already fills the
+56-cell minimum band exactly, per the 2026-12-29 entry, so the
+clock would trade against the relish signal there; row 3 is the
+displaced row); restoring the full `MODE TIME-ATTACK` text beside
+the badge (flashing readout 37 cells plus 25 for mode and pair is
+62 cells, overflowing the minimum band in the tail); an
+elapsed-only fallback for the reduced-flash flashing tail (fits
+at 51 cells, but every other clock surface speaks the
+elapsed/budget pair, and the tail is the final 1.5 s). Tradeoff
+accepted: the MODE word itself still leaves the compact band
+during a turn (static for the run, and clock presence signals the
+timed mode; the side panel shows both), and in the narrowest
+reduced-flash flashing tail the clock waits out that final 1.5 s
+at most elapsed values, carried at wider bands and at short
+elapsed values.
+
 ## Next steps
 
 1. The relish value still lives only in the full HUD below the

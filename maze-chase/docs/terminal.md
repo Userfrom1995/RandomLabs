@@ -206,7 +206,7 @@ scale is the floor) and keeps the plan that covers the most of the
 window, breaking ties by tile squareness, chrome, area, and width.
 Every scale gets the best chrome it can host: a right-hand side panel with score, best, lives, level, mode
 clock (elapsed tenths against the timed budget: the 300 s sprint par or the 120 s time-attack limit, and no clock in untimed modes), tune, tier, and controls when the board leaves room, a three-row
-HUD band above the board when only rows are tight (its MODE line carries the same elapsed/budget clock when no fright badge takes that row), or just the bottom
+HUD band above the board when only rows are tight (its MODE line carries the same elapsed/budget clock, and when a fright badge takes that row in a timed mode the clock rides the badge row appended after it, for example `FRIGHT! 42.3s / 120s`, whenever the band width allows; in the narrowest reduced-flash flashing tail the pair would overflow the band, so the badge shows alone there exactly as before), or just the bottom
 hint line in the tightest rooms. While a bonus relish is ripe, the
 side panel RELISH row and the compact band's `R+value` badge also
 show the seconds left before it fades in tenths (for example

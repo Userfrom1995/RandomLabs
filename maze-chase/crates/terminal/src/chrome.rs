@@ -112,6 +112,8 @@ fn dots_bar(game: &Game, width: usize) -> String {
 /// Compact top HUD bar (narrow windows): three lines, each clipped to
 /// `max_width` cells. Best moves to the pause hub so the compact rows can
 /// carry score, wicks, level, the dots bar, and the fright/relish badges.
+/// A timed clock displaced by the fright badge rides that badge row
+/// instead whenever the band width allows.
 pub fn top_bar(game: &Game, _best: u32, reduced_flash: bool, max_width: usize) -> [String; 3] {
     let state = match game.state {
         GameState::Play => "",
@@ -144,7 +146,30 @@ pub fn top_bar(game: &Game, _best: u32, reduced_flash: bool, max_width: usize) -
     } else {
         format!("MODE {mode} {clock}")
     };
-    let fright = fright_readout(game, reduced_flash);
+    let fright = fright_readout(game, reduced_flash).map(|readout| {
+        // The fright badge takes the MODE row for the whole turn, so a
+        // timed clock riding only that row would vanish exactly while
+        // the player is hunting wardens (Time Attack sunseeds burn up
+        // to 6 s of the 120 s limit). Append the same elapsed/budget
+        // pair to the fright readout when the band has room: early
+        // (`FRIGHT! 42.3s / 120s`, 20 cells) and flashing (bar plus
+        // pair, 51 cells at the worst elapsed) both fit the 56-cell
+        // minimum band. When only the fright form fits (the
+        // reduced-flash flashing banner is 44 cells, so the pair
+        // overflows the minimum band at most elapsed values), the
+        // readout shows alone exactly as before: the clock never
+        // costs the player the fright signal.
+        if clock.is_empty() {
+            readout
+        } else {
+            let joined = format!("{readout} {clock}");
+            if joined.chars().count() <= max_width {
+                joined
+            } else {
+                readout
+            }
+        }
+    });
     let lines = [
         format!(
             "SCORE {:06}  WICKS {}  LEVEL {:02}{}",
@@ -594,6 +619,101 @@ mod tests {
             assert!(
                 panel.iter().all(|l| l.chars().count() <= 26),
                 "sprint clock at {elapsed}s must fit SIDE_PANEL_COLS: {panel:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mode_clock_rides_the_fright_row_in_the_compact_band() {
+        use maze_chase_engine::modes::GameMode;
+
+        // Early fright: the badge alone is 7 cells, so the elapsed /
+        // budget pair appends whole at the 56-cell minimum band.
+        let mut attack = Game::with_mode(7, 1, GameMode::TimeAttack);
+        attack.mode_t = 42.3;
+        attack.wardens.start_fright(6.0);
+        let bar = top_bar(&attack, 0, false, 56);
+        assert_eq!(bar[2], "FRIGHT! 42.3s / 120s", "got {:?}", bar[2]);
+        assert!(
+            bar.iter().all(|l| l.chars().count() <= 56),
+            "compact top bar lines must fit a 56-column band: {bar:?}"
+        );
+
+        // Flashing tail: the 37-cell readout (label plus 30 segments)
+        // still carries the pair, worst realistic elapsed included.
+        attack.wardens.fright_t = 1.2;
+        let bar = top_bar(&attack, 0, false, 56);
+        assert!(
+            bar[2].starts_with("FRIGHT ") && bar[2].ends_with(" 42.3s / 120s"),
+            "flashing readout must carry the clock pair: {:?}",
+            bar[2]
+        );
+        assert_eq!(
+            bar[2].matches('█').count() + bar[2].matches('░').count(),
+            30,
+            "the meter keeps its 30 segments beside the clock: {:?}",
+            bar[2]
+        );
+        assert_eq!(bar[2].chars().count(), 50, "got {:?}", bar[2]);
+        attack.mode_t = 119.9;
+        let bar = top_bar(&attack, 0, false, 56);
+        assert!(
+            bar[2].ends_with(" 119.9s / 120s") && bar[2].chars().count() == 51,
+            "worst elapsed flashing form fits the minimum band: {:?}",
+            bar[2]
+        );
+
+        // Reduced-flash flashing banner is 44 cells: at most elapsed
+        // values the pair (57-58 cells) does not fit the minimum band,
+        // so the readout shows alone exactly as before. A short
+        // elapsed fits exactly (56 cells), and a wider band carries
+        // the pair at any elapsed.
+        attack.mode_t = 42.3;
+        let alone = fright_readout(&attack, true).expect("reduced banner");
+        let bar = top_bar(&attack, 0, true, 56);
+        assert_eq!(bar[2], alone, "fallback keeps the pre-existing readout");
+        attack.mode_t = 9.9;
+        let bar = top_bar(&attack, 0, true, 56);
+        assert!(
+            bar[2].ends_with(" 9.9s / 120s") && bar[2].chars().count() == 56,
+            "short elapsed fills the minimum band exactly: {:?}",
+            bar[2]
+        );
+        attack.mode_t = 42.3;
+        let bar = top_bar(&attack, 0, true, 62);
+        assert!(
+            bar[2].ends_with(" 42.3s / 120s"),
+            "a wider band carries the pair beside the banner: {:?}",
+            bar[2]
+        );
+
+        // Sprint opens no fright window in the engine; forced here in
+        // the same style as the rect-fit test, the generic timed path
+        // appends its par pair. A hostile elapsed reads as zero
+        // through the shared mode_clock guard.
+        let mut sprint = Game::with_mode(7, 1, GameMode::Sprint);
+        sprint.mode_t = 42.3;
+        sprint.wardens.start_fright(6.0);
+        let bar = top_bar(&sprint, 0, false, 56);
+        assert_eq!(bar[2], "FRIGHT! 42.3s / 300s", "got {:?}", bar[2]);
+        sprint.mode_t = f32::NAN;
+        let bar = top_bar(&sprint, 0, false, 56);
+        assert_eq!(bar[2], "FRIGHT! 0.0s / 300s", "got {:?}", bar[2]);
+
+        // Untimed modes run no clock, so their fright rows are
+        // unchanged by the append.
+        for mode in [GameMode::Classic, GameMode::FrightFrenzy] {
+            let mut game = Game::with_mode(7, 1, mode);
+            game.mode_t = 42.3;
+            game.wardens.start_fright(6.0);
+            let bar = top_bar(&game, 0, false, 56);
+            assert_eq!(bar[2], "FRIGHT!", "{mode:?} fright row: {:?}", bar[2]);
+            game.wardens.fright_t = 1.2;
+            let bar = top_bar(&game, 0, false, 56);
+            assert!(
+                !bar[2].contains("42.3s"),
+                "{mode:?} flashing row runs no clock: {:?}",
+                bar[2]
             );
         }
     }

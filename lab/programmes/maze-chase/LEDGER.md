@@ -165,3 +165,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: mc_relish_seconds_left is a small read of the live engine timer clamped to tuning::RELISH_EXPIRE_S (9.5s) with inactive/non-finite guarded to 0, matching the desktop and terminal helpers, and production JS contains no 9.5 constant (no matches in web/maze-chase.js) with a typeof fallback pl
 - Commit: 345fcd88c
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52733949071
+
+## e0016 · 2026-12-31 11:06 UTC · accepted
+
+**Show mode clock on compact terminal fright row**
+
+- Hypothesis: A Time Attack player in a narrow terminal loses the 120 s budget for the whole sunseed turn because the fright badge takes the MODE row in the three-row compact band; appending the elapsed/budget pair to that fright row when the band fits will keep the budget visible during the turn with no layout change.
+- Change: Terminal chrome only: top_bar appends the shared mode_clock pair to the fright readout when the joined form fits max_width, falling back to the fright readout alone when it does not. Added mode_clock_rides_the_fright_row_in_the_compact_band tests and updated docs/terminal.md and docs/feature-matrix.md (HTML regenerated, 15 docs, 2 written). No engine or wasm change.
+- Next: The relish value still lives only in the full browser HUD below the fold on short stacked phones; revisit only with a form that fits beside Score/Wicks/Level with margin or a zero-layout tier encoding.
+- Critic: Accepted: terminal-only change in chrome.rs top_bar appends the shared mode_clock elapsed/budget pair (tuning budgets 120s/300s, non-finite elapsed guarded to 0) to the fright readout only when the joined char count fits max_width, so the fright signal is never truncated or displaced and untimed mod
+- Commit: c58892af7
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52952234428
