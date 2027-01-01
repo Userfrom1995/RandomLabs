@@ -4791,91 +4791,80 @@ int main(int argc, char* argv[]) {
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
-                        // Fine sibling-magnitude split trial (code 249)
-                        // at the winning (colour): code 249 is code 248
-                        // with the fine EMA context additionally split on
-                        // a binary sibling-magnitude bit (sib_mag >= 2,
-                        // learned_fine_pmag mode 12, on top of the
-                        // pmag >= 4 bit) and the coarse weight lowered
-                        // from 64/256 to 57/256. sib_mag (the already-coded
-                        // sibling-orientation magnitude, HL<->LH) feeds
-                        // the MLP prior but was pooled over entirely by
-                        // the fine EMA. Coordinate sweeps on top of code
-                        // 248 (bench-subband at the production winning
-                        // colours and predictor sets; probe base
-                        // reproduced every production stream exactly):
-                        // the sibling split alone won 8/8 sample images,
-                        // sib_mag >= 3 / > 0 / 3-bucket, pplag splits and
-                        // per-symtype pmag thresholds lost, and the
-                        // coarse-weight-57 step stacked (full-24 raw
-                        // -3252 B, never-expand oracle -3419 B, 22/24 raw
-                        // wins). Trialling at best_stream_ct rather than
-                        // the legacy winner colour captures the images
-                        // where the runner-up code-243 trial above
-                        // produced the winning stream; kept only if
-                        // smaller (never-expand). The predictor set-1
-                        // trial below then follows code 249 when it wins,
-                        // exactly as for the other codes; on kodim20 (the
-                        // one set-1 image whose code-249 probe regresses,
-                        // +126 B) the candidate also loses at predictor
-                        // set 0, so the set-1 trial there still follows
-                        // code 248 unchanged. This trial replaces the
-                        // code-247 trial at unchanged encode count: an
-                        // audit of the 24 baseline production streams
-                        // shows code 248 is the final winner on all 24
-                        // (code 247 wins nowhere), and code 248 is
-                        // trialled at the same colour right below, so
-                        // dropping the 247 trial cannot change any
-                        // baseline stream (the decoder still accepts
-                        // code 247; its settings are documented in
-                        // wavelet_container.h).
+                        // Fine cross-plane magnitude split trial (code 251)
+                        // at the winning (colour): code 251 is code 250
+                        // with the fine EMA context additionally split,
+                        // for significance bits only, on the co-located
+                        // plane-0 residual magnitude in three buckets
+                        // (lc_mag 0-1 / 2-3 / >= 4; learned_fine_pmag
+                        // mode 83), with lc_mag/lc_sig zeroed inside the
+                        // MLP prior so only the fine calibration changes.
+                        // lc_mag was the last MLP feature the fine key
+                        // ignored entirely on the residual path (it was
+                        // passed as 0); the residual frame now passes
+                        // plane-0 residual magnitudes for chroma planes
+                        // (decode mirrors from the decoded plane-0
+                        // residuals). Feeding lc to the MLP instead
+                        // measured +3206..+5421 B worse on sample-8
+                        // (both baked MLP sets were trained with lc == 0
+                        // on this walk), and every split-only bucket
+                        // variant won 8/8; the shipped point is the
+                        // sig-only 3-bucket form. Probed full-24 at the
+                        // production winning colours and predictor sets
+                        // (bench-subband; probe base reproduced every
+                        // production stream exactly): raw -8910 B
+                        // against the code-250 production stream, wins
+                        // 24/24 (smallest kodim21 -36 B). Kept only if
+                        // smaller (never-expand); the predictor set-1
+                        // trial below then follows code 251 when it
+                        // wins. This trial replaces the code-249 trial
+                        // at unchanged encode count: an audit of the 24
+                        // baseline production streams shows code 250
+                        // is the final winner on all 24 (code 249 wins
+                        // nowhere), and code 251 is trialled at the
+                        // same colour right after code 250, so no
+                        // baseline stream can change (the decoder
+                        // still accepts code 249).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12);
+                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12;
+                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
-                        // Fine parent-magnitude split trial at the winning
-                        // (colour): code 248 is code 247 with the fine EMA
-                        // context split on a binary parent-magnitude bit
-                        // (pmag >= 4; the fine context historically ignores
-                        // pmag entirely, only the coarse EMA splits on it),
-                        // coarse key 19, significance blend 0.08 and coarse
-                        // significance rate 10/128. Coordinate sweeps on top
-                        // of code 247 (bench-subband at the production
-                        // winning colours and predictor sets; probe base
-                        // reproduced every production stream exactly): the
-                        // fine split alone won 8/8 sample images and the
-                        // stacked point wins 24/24 full-24, a never-expand
-                        // oracle of -9366 B against the code-247 production
-                        // stream. Kept only if smaller (never-expand); the
-                        // predictor set-1 trial below then follows code 248
-                        // when it wins. This trial replaces the code-246
-                        // trial at unchanged encode count: an audit of the
-                        // 24 baseline production streams shows code 246 is
-                        // the final winner on only kodim09/19 (by 10-13 B
-                        // over code 247 there), and the probed code-248
-                        // stream beats the production stream on both images
-                        // (-102/-246 B), so no baseline stream can change
-                        // (the decoder still accepts code 246).
+                        // Code 251 with significance blend 0.12 (code
+                        // 252): the blend0 single-step sweep on top of
+                        // code 251 (bench-subband at the production
+                        // winning colours and predictor sets) was flat
+                        // except blend 0.12, which won a further
+                        // -753 B as a never-expand oracle full-24
+                        // (raw -9108 B against the code-250 production
+                        // stream; the extra gain concentrates in
+                        // kodim20 at -627 B further, kodim06 -82 B).
+                        // Kept only if smaller (never-expand). This
+                        // trial replaces the code-248 trial at
+                        // unchanged encode count (same audit as code
+                        // 251 above: code 250 is the final winner on
+                        // all 24 baseline streams, so the code-248
+                        // trial never produces the final stream; the
+                        // decoder still accepts code 248).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2);
+                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P384_C64_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM2;
+                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
@@ -6414,6 +6403,7 @@ int main(int argc, char* argv[]) {
             int stretch_q8_override = -1; // --stretch-q8 <n>: global probability stretch around 0.5 (256 = neutral)
             int mlp_set_override = -1; // --mlp-set <0|1>: baked learned-context weight set
             int fine_pmag_override = -1; // --fine-pmag <mode>: fine-context parent-magnitude split (0 = off)
+            int lc_mlp_override = -1; // --lc-mlp <0|1>: whether lc_mag/lc_sig feed the MLP prior (default 1)
             bool direct = false; // --direct: coefficient path (frame_wavelet_encode)
             bool r9tree = false; // --r9-tree: coarse tree-quantized EMA
             int color_id = 1; // --color <ColorTransform id>: residual-frame colour (default YCoCgR)
@@ -6460,6 +6450,7 @@ int main(int argc, char* argv[]) {
                 else if (a == "--stretch-q8" && i + 1 < argc) stretch_q8_override = std::stoi(argv[++i]);
                 else if (a == "--mlp-set" && i + 1 < argc) mlp_set_override = std::stoi(argv[++i]);
                 else if (a == "--fine-pmag" && i + 1 < argc) fine_pmag_override = std::stoi(argv[++i]);
+                else if (a == "--lc-mlp" && i + 1 < argc) lc_mlp_override = std::stoi(argv[++i]);
                 else if (a == "--color" && i + 1 < argc) color_id = std::stoi(argv[++i]);
                 else if (a == "--pred-set" && i + 1 < argc) pred_set_override = std::stoi(argv[++i]);
                 else if (a == "--pred-scale-q8" && i + 1 < argc) pred_scale_q8_override = std::stoi(argv[++i]);
@@ -6502,6 +6493,7 @@ int main(int argc, char* argv[]) {
             if (stretch_q8_override >= 0) learned_set_stretch_q8(stretch_q8_override);
             if (mlp_set_override >= 0) learned_set_mlp_set(mlp_set_override);
             if (fine_pmag_override >= 0) learned_set_fine_pmag(fine_pmag_override);
+            if (lc_mlp_override >= 0) learned_set_lc_mlp(lc_mlp_override);
             if (r9tree) learned_set_r9_tree_ema(true);
             if (pred_scale_q8_override >= 0) wavelet_set_pred_scale_q8(pred_scale_q8_override);
             if (kodak.empty()) {

@@ -267,9 +267,31 @@ void learned_set_stretch_q8(int v);
 // dropped; sign unchanged; all on the mode-12 splits) is the production
 // form selected by learned code 250 (see wavelet_container.h); the
 // other 54-72 combos remain probe tooling.
+// Probe modes 73-86 (mode 63 plus a co-located plane-0 magnitude digit):
+// 73 = lc_mag >= 3, 74 = lc_sig, 75 = lc_mag >= 2, 76 = lc_mag >= 4,
+// 77 = lc_mag in three buckets (0-1, 2-3, >= 4), 78 = lc_mag >= 3 for
+// significance bits only, 79 = lc_mag >= 3 for sign/refinement bits
+// only, 80 = lc_mag >= 3 plus lc_sig, 81 = lc_mag in three buckets
+// (<3, 3-4, >= 5), 82 = lc_mag in four buckets (<2, 2-3, 4-5, >= 6),
+// 83 = the mode-77 buckets for significance bits only, 84 = lc_mag >= 5,
+// 85 = the mode-77 buckets for significance/refinement bits only,
+// 86 = lc_mag in four buckets (<3, 3-4, 5-6, >= 7). These modes need the residual
+// path to pass co-located plane-0 residual magnitudes (see
+// frame_wavelet_encode_residual / frame_wavelet_decode); with no
+// luma_mag the lc digit is 0 and the modes reduce to mode 63 with a
+// doubled pool stride.
 // Any other value falls back to off.
 int learned_fine_pmag();
 void learned_set_fine_pmag(int v);
+
+// Whether lc_mag/lc_sig feed the MLP prior (default 1 = historical:
+// the direct frame passes luma magnitudes and the MLP sees them).
+// 0 zeroes both fields inside the MLP forward only (the fine EMA
+// context still sees the true values), which isolates a pure
+// fine-context lc split from the out-of-distribution prior shift on
+// the residual path, where production training walks had lc == 0.
+int learned_lc_mlp();
+void learned_set_lc_mlp(int v);
 
 // Online model that blends the learned MLP prior with a per-context EMA over a
 // FINE, magnitude-aware context. The fine context keys on neighbour/own
@@ -404,6 +426,13 @@ struct LearnedModel {
         if (m == 52) return FINE_POOL * 2u / 5u; // ppos 4 buckets + drop dg
         if (m == 53) return FINE_POOL * 4u; // drop ownmag for sign bits (sparse ids)
         if (m >= 54 && m <= 72) return FINE_POOL * 4u; // mode-39 combos (sparse ids)
+        if (m == 73 || m == 74 || m == 75 || m == 76 || m == 78 || m == 79 ||
+            m == 84)
+            return FINE_POOL * 8u; // mode 63 plus one lc digit
+        if (m == 77 || m == 81 || m == 83 || m == 85)
+            return FINE_POOL * 12u; // mode 63 plus 3-bucket lc digit
+        if (m == 80) return FINE_POOL * 16u; // mode 63 plus lc_mag + lc_sig digits
+        if (m == 82 || m == 86) return FINE_POOL * 16u; // mode 63 plus 4-bucket lc digit
         return FINE_POOL;
     }
 
@@ -422,7 +451,7 @@ struct LearnedModel {
         // its exact historical id arithmetic below.
         {
             const int fm0 = learned_fine_pmag();
-            if ((fm0 >= 26 && fm0 <= 28) || (fm0 >= 30 && fm0 <= 72)) {
+            if ((fm0 >= 26 && fm0 <= 28) || (fm0 >= 30 && fm0 <= 86)) {
                 uint32_t fc_b = (uint32_t)(f.fc % FB_FC), r_fc = FB_FC;
                 uint32_t dg_b = (uint32_t)(f.dg % FB_DG), r_dg = FB_DG;
                 uint32_t nm_b = (uint32_t)(f.nmag % FB_NMAG), r_nm = FB_NMAG;
@@ -484,6 +513,14 @@ struct LearnedModel {
                     case 62: if (f.symtype == 0) { pp_b = 0; dg_b = 0; } else if (f.symtype == 2) pp_b = b4(f.ppos); break;
                     // Stacked combos on the mode-61 point (63-72, sparse).
                     case 63: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } else if (f.symtype == 2) dg_b = 0; break;
+                    // Modes 73-86: the mode-63 coarsening plus an lc digit
+                    // (applied after the mode-12 splits below).
+                    case 73: case 74: case 75: case 76: case 77:
+                    case 78: case 79: case 80: case 81: case 82:
+                    case 83: case 84: case 85: case 86:
+                        if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); }
+                        else if (f.symtype == 2) dg_b = 0;
+                        break;
                     case 64: if (f.symtype != 1) dg_b = 0; if (f.symtype == 0) pp_b = 0; break;
                     case 65: if (f.symtype == 0) { pp_b = 0; nm_b = b4(f.nmag); } else if (f.symtype == 2) pp_b = b4(f.ppos); break;
                     case 66: if (f.symtype == 0) pp_b = 0; else if (f.symtype == 2) { dg_b = 0; fc_b = 0; } break;
@@ -511,6 +548,37 @@ struct LearnedModel {
                 if (fm0 >= 26 && fm0 <= 28) {
                     const uint32_t thr = (fm0 == 26) ? 1u : (fm0 == 27) ? 3u : 2u;
                     id0 = id0 * 2u + (f.pplag >= thr ? 1u : 0u);
+                }
+                if (fm0 >= 73 && fm0 <= 86) {
+                    // Co-located plane-0 magnitude digit(s); 0 whenever the
+                    // caller passed no luma magnitudes (plane 0 itself).
+                    const uint32_t lc_thr = (fm0 == 75) ? 2u : (fm0 == 76) ? 4u
+                                          : (fm0 == 84) ? 5u : 3u;
+                    uint32_t lc_b = (f.lc_mag >= lc_thr ? 1u : 0u);
+                    uint32_t lc_radix = 2;
+                    if (fm0 == 74) lc_b = (f.lc_sig ? 1u : 0u);
+                    if (fm0 == 78 && f.symtype != 0) lc_b = 0;
+                    if (fm0 == 79 && f.symtype == 0) lc_b = 0;
+                    if (fm0 == 77 || fm0 == 81 || fm0 == 83 || fm0 == 85) {
+                        if (fm0 == 81)
+                            lc_b = (f.lc_mag >= 5 ? 2u : (f.lc_mag >= 3 ? 1u : 0u));
+                        else
+                            lc_b = (f.lc_mag >= 4 ? 2u : (f.lc_mag >= 2 ? 1u : 0u));
+                        if (fm0 == 83 && f.symtype != 0) lc_b = 0;
+                        if (fm0 == 85 && f.symtype == 1) lc_b = 0;
+                        lc_radix = 3;
+                    }
+                    if (fm0 == 82 || fm0 == 86) {
+                        if (fm0 == 82)
+                            lc_b = (f.lc_mag >= 6 ? 3u : (f.lc_mag >= 4 ? 2u :
+                                    (f.lc_mag >= 2 ? 1u : 0u)));
+                        else
+                            lc_b = (f.lc_mag >= 7 ? 3u : (f.lc_mag >= 5 ? 2u :
+                                    (f.lc_mag >= 3 ? 1u : 0u)));
+                        lc_radix = 4;
+                    }
+                    id0 = id0 * lc_radix + lc_b;
+                    if (fm0 == 80) id0 = id0 * 2u + (f.lc_sig ? 1u : 0u);
                 }
                 return id0 % fine_pool_size();
             }

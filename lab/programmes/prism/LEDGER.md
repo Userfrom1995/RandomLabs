@@ -363,3 +363,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (e2626dcd0) and parent (0e07d4b3c) from clean git archives in /tmp/opencode/critic250 and reproduced the claim at --effort 3 on kodim01/02/03/06/09/20/22/24: head sizes 497829/443964/395458/460039/435096/369709/483173/492959 B match bench.json (3.12273 vs accepted 3.12454)
 - Commit: e2626dcd0
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53019723768
+
+## e0032 · 2027-01-01 02:04 UTC · accepted
+
+**Split fine context on co-located plane-0 magnitude (codes 251/252)**
+
+- Hypothesis: The fine EMA context ignores lc_mag (co-located plane-0 residual magnitude), the last MLP feature it pools over on the residual path, the same structural gap the pmag (248) and sib_mag (249) splits exploited; splitting significance bits on a 3-bucket lc_mag digit should sharpen chroma fine calibration at zero transmitted cost.
+- Change: Residual frame now passes plane-0 residual magnitudes as the luma_mag reference for chroma planes (decode mirrors from decoded plane-0 residuals), gated on new fine_pmag modes 73-86. Shipped mode 83 (sig-only lc_mag 0-1/2-3/>=4 buckets) with lc zeroed inside the MLP prior only (new learned_lc_mlp gate, default on), as learned codes 251 (sig blend 0.18) and 252 (blend 0.12) - code-250 settings othe
+- Next: A code-251 trial at the legacy runner-up colour (kodim24's oracle colour is 70 B better than its production colour at code-250 settings), a coarse-context lc split, or an MLP retrain with lc populated on the residual walk now that the plumbing records real lc values.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.12 (best before: 3.12273)
+- Critic: Independently rebuilt HEAD (c84450fea) and parent (d7a94a4c3) from clean git archives in /tmp/opencode/critic251 and reproduced bench.json (3.12000) at effort 3 on kodim01/02/03/06/07/13/20/21/24 (pinned SHA-256 verified): head sizes 497486/443702/394945/459585/413021/566824/368322/470763/492097 B m
+- Commit: c84450fea
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53063507302

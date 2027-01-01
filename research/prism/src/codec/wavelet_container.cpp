@@ -169,6 +169,7 @@ struct LearnedCodeGuard {
     float prev_blend_sym_[3];
     int prev_mlp_set_;
     int prev_fine_pmag_;
+    int prev_lc_mlp_;
     bool active_;
     explicit LearnedCodeGuard(uint8_t code)
         : prev_shift_(learned_ema_shift()), prev_num_(learned_ema_num()),
@@ -189,6 +190,7 @@ struct LearnedCodeGuard {
                           learned_blend_sym(2)},
           prev_mlp_set_(learned_mlp_set()),
           prev_fine_pmag_(learned_fine_pmag()),
+          prev_lc_mlp_(learned_lc_mlp()),
           active_(code != 0) {
         if (!active_) return;
         // Coarse-mix defaults for every code (explicit reset so a trial
@@ -214,6 +216,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(2, -999.0f);
         learned_set_mlp_set(0);
         learned_set_fine_pmag(0);
+        learned_set_lc_mlp(1);
         if (code < 32) {
             int sh = (int)code;
             if (sh > 15) sh = 15;
@@ -324,41 +327,54 @@ struct LearnedCodeGuard {
                     const bool fpm2 = (rate_num == 8);
                     const bool sib2 = (rate_num == 9);
                     const bool fpm63 = (rate_num == 10);
+                    // Codes 251/252 (rate digits 11/12) are the code-250
+                    // settings with the mode-83 fine lc split (lc zeroed
+                    // in the MLP prior); 252 differs only in the
+                    // significance blend (0.12 vs 0.18). See the header.
+                    const bool lc83 = (rate_num == 11);
+                    const bool lc83b12 = (rate_num == 12);
+                    const bool fpm63like = fpm63 || lc83 || lc83b12;
                     const bool pm13 = (rate_num == 5 || rate_num == 6 ||
                                        rate_num == 7 || rate_num == 8 ||
-                                       rate_num == 9 || fpm63);
+                                       rate_num == 9 || fpm63like);
                     const bool retuned = (rate_num == 7 || rate_num == 8 ||
-                                          rate_num == 9 || fpm63);
-                    learned_set_pseudo(fpm63 ? 512.0f
+                                          rate_num == 9 || fpm63like);
+                    learned_set_pseudo(fpm63like ? 512.0f
                                        : (retuned ? 384.0f
                                        : (rate_num == 4 ? 256.0f : 192.0f)));
                     learned_set_blend(0.0f);
-                    learned_set_coarse_wq(fpm63 ? 51
+                    learned_set_coarse_wq(fpm63like ? 51
                                       : (sib2 ? 57
                                       : (retuned ? 64 : (pm13 ? 80 : 51))));
                     learned_set_coarse_num(6);
-                    learned_set_coarse_key((fpm2 || sib2 || fpm63) ? 19
+                    learned_set_coarse_key((fpm2 || sib2 || fpm63like) ? 19
                                        : (pm13 ? 13 : 0));
                     learned_set_coarse_wq_sym(1, 160);
                     learned_set_coarse_num_sym(
-                        0, (fpm2 || sib2 || fpm63) ? 10
+                        0, (fpm2 || sib2 || fpm63like) ? 10
                            : (pm13 ? (retuned ? 6 : 3) : (cs8 ? 8 : 16)));
                     learned_set_coarse_num_sym(1, 1);
                     learned_set_coarse_num_sym(2, pm13 ? 2 : 3);
                     learned_set_pseudo_sym(1, 1.0f);
-                    learned_set_pseudo_sym(2, fpm63 ? 512.0f : 384.0f);
-                    learned_set_ema_num_sym(2, fpm63 ? 2 : 3);
+                    learned_set_pseudo_sym(2, fpm63like ? 512.0f : 384.0f);
+                    learned_set_ema_num_sym(2, fpm63like ? 2 : 3);
                     if (rate_num != 2) { // pin fine rates 2/2/3 (see header)
                         learned_set_ema_num_sym(0, 2);
                         learned_set_ema_num_sym(1, 2);
                     }
-                    if (fpm63)
+                    if (lc83b12)
+                        learned_set_blend_sym(0, 0.12f);
+                    else if (fpm63like)
                         learned_set_blend_sym(0, 0.18f);
                     else if (retuned)
                         learned_set_blend_sym(0, (fpm2 || sib2) ? 0.08f : 0.02f);
                     if (fpm2) learned_set_fine_pmag(2);
                     if (sib2) learned_set_fine_pmag(12);
                     if (fpm63) learned_set_fine_pmag(63);
+                    if (lc83 || lc83b12) {
+                        learned_set_fine_pmag(83);
+                        learned_set_lc_mlp(0);
+                    }
                     learned_set_coarse_gate(retuned ? 32 : 8);
                     if (rate_num == 6 || retuned) learned_set_mlp_set(1);
                     break;
@@ -394,6 +410,7 @@ struct LearnedCodeGuard {
         learned_set_blend_sym(2, prev_blend_sym_[2]);
         learned_set_mlp_set(prev_mlp_set_);
         learned_set_fine_pmag(prev_fine_pmag_);
+        learned_set_lc_mlp(prev_lc_mlp_);
     }
     LearnedCodeGuard(const LearnedCodeGuard&) = delete;
     LearnedCodeGuard& operator=(const LearnedCodeGuard&) = delete;
@@ -991,6 +1008,14 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         std::vector<uint8_t> all_scale_code; // X6c hyperprior per-subband code
     uint8_t mix_lh5_mask = 0; // MIX_LH5_PROXY_FLAG accumulator (bit pi per plane)
     std::vector<uint8_t> mix_all_mask; // MIX_PROXY_ALL_FLAG bits (sized on plane 0)
+    // Cross-plane lc probe (fine_pmag modes 73-86): when active, chroma
+    // planes are coded with the co-located plane-0 residual magnitudes
+    // as the luma_mag reference (frame_wavelet_encode does the same for
+    // direct coefficients), so lc_mag/lc_sig are real features instead
+    // of 0. Inactive (every shipped code today) passes nullptr exactly
+    // as before, so all existing streams are byte-identical.
+    const bool use_lc = (learned_fine_pmag() >= 73 && learned_fine_pmag() <= 86);
+    std::vector<std::vector<int32_t>> lc_plane0; // |R| of plane 0, per subband
 
     for (size_t pi = 0; pi < t.planes.size(); ++pi) {
         std::vector<int32_t> plane(t.planes[pi].begin(), t.planes[pi].end());
@@ -1089,9 +1114,18 @@ std::vector<uint8_t> frame_wavelet_encode_residual(const Raster& raster, Wavelet
         // transmitted (invariant I29): only a scalar multiplier per subband.
         uint8_t best_code = 0;
         std::vector<float> best_scale(R.size(), kX6cScaleTab[best_code]);
+        if (use_lc && pi == 0) {
+            lc_plane0.resize(R.size());
+            for (size_t oi = 0; oi < R.size(); ++oi) {
+                lc_plane0[oi].resize(R[oi].coeffs.size());
+                for (size_t ci = 0; ci < R[oi].coeffs.size(); ++ci)
+                    lc_plane0[oi][ci] = std::abs(R[oi].coeffs[ci]);
+            }
+        }
         // Merged rANS (container v3): one stream per plane instead of one per
         // subband; identical per-symbol probabilities, saves 15 flushes/plane.
-        auto res = coder.encode(R, 0, nullptr, &best_scale, true);
+        auto res = coder.encode(R, 0, (use_lc && pi > 0) ? &lc_plane0 : nullptr,
+                                &best_scale, true);
         for (size_t oi = 0; oi < R.size(); ++oi) {
             global_maxbits = std::max(global_maxbits, res.sub_maxbits[oi]);
             all_sub_maxbits.push_back(res.sub_maxbits[oi]);
@@ -2160,7 +2194,14 @@ Raster frame_wavelet_decode(const std::vector<uint8_t>& bytes) {
         // (non-residual). The residual pre-pass (X6a) encodes each subband without a
         // luma reference, so to keep encode/decode context symmetry we disable it
         // here whenever the frame is a residual frame (otherwise roundtrip breaks).
-        if (!(hdr.residual_mode & 1u) && pi > 0 && !decoded_all.empty()) {
+        // Exception: the lc probe modes (learned_fine_pmag 73-86, installed
+        // by the LearnedCodeGuard above for the codes that select them)
+        // pass the decoded plane-0 RESIDUAL magnitudes, mirroring the
+        // encoder exactly (decoded_all[0] holds the pre-post-pass
+        // residual subbands). Every other code leaves this untouched.
+        const bool use_lc = (learned_fine_pmag() >= 73 && learned_fine_pmag() <= 86);
+        if (pi > 0 && !decoded_all.empty() &&
+            (!(hdr.residual_mode & 1u) || use_lc)) {
             const auto& lum_subs = decoded_all[0];
             lmag_buf.resize(plane_layout.size());
             for (size_t oi = 0; oi < plane_layout.size(); ++oi) {

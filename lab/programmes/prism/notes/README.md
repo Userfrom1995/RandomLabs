@@ -937,6 +937,68 @@ The best summaries are `research-complete-negative-ledger.md` and
   per symtype (global binary was +399 B), and lc_mag as a fine feature
   (still needs residual-path plumbing, not a probe flag).
 
+- 2027-01-01 (fine lc_mag split, codes 251/252): the fine EMA key
+  ignored lc_mag/lc_sig entirely on the residual path (the residual
+  frame passed no luma magnitudes, so both MLP features were 0
+  there) - the last MLP feature left unpooled, the same structural
+  gap codes 248 (pmag) and 249 (sib_mag) exploited. Hypothesis:
+  splitting the fine context on the co-located plane-0 residual
+  magnitude serves chroma calibration the same way. New probe
+  plumbing: the residual frame passes plane-0 |R| as the existing
+  luma_mag reference for planes > 0 (decode mirrors from the
+  decoded plane-0 residuals, which decoded_all already holds
+  pre-post-pass), gated on fine_pmag modes 73-86; a learned_lc_mlp
+  gate (default on = historical) zeroes lc inside the MLP forward
+  only, so split-only probes keep the exact code-250 prior.
+  Baseline binary reproduced the accepted 11051170 B exactly
+  (probe base at the winning colours/pred-sets matched production
+  -1 flag byte on all 24; pred-set 1 on kodim01/05/06/07/13/20).
+  Sample-8 at the winners: every split-only lc variant won
+  (m77 3-bucket -3544 B, m76 >=4 -2996, m78 sig-only>=3 -2660,
+  m73 >=3 -2429, m75 >=2 -2178, m80 +lc_sig -2366), while feeding
+  lc to the MLP lost everywhere (+3206..+5421 B; both baked sets
+  were trained with lc == 0 on this walk, so their lc weights are
+  out-of-distribution here). Edge sweep on m77: sig-only 3-bucket
+  (mode 83) a further -426 B (8/8), sig+ref 3-bucket (85) -202 B,
+  4-bucket (82) -171 B mixed, shifted edges (81/86) lost on
+  kodim20 (+505/+509 B). Single-step knob sweep at mode 83
+  (32 configs) was flat except blend0: 0.12 won -588 B sample-8
+  (kodim20 -627 of it). Full-24 probe at the winners: mode 83
+  raw -8910 B, wins 24/24 (smallest kodim21 -36 B, largest
+  kodim24 -862 B); blend0.12 variant raw -9108 B, combined
+  never-expand oracle -9663 B. Shipped as pseudo_idx 13 rate
+  digits 11/12 (codes 251/252: code-250 settings + mode 83 +
+  lc_mlp off, blend0 0.18 / 0.12; guard installs/restores mode
+  83 and the lc gate, resets both for every other code, so
+  pre-change streams decode unchanged). The mux trials 251 then
+  252 at best_stream_ct in place of the code-249 and code-248
+  trials at unchanged encode count (audit: code 250 is the final
+  winner on 24/24 baseline streams, so neither dropped trial
+  ever produced the final stream; decoder still accepts both);
+  the pred-set-1 trial then follows the winning code.
+  Full-24 production encodes with the new binary matched the
+  probe exactly on all 24 images: 11051170 to 11041507 B
+  (-9663 B), harness metric 3.12000 measured locally by
+  sequential bench.sh (vs 3.12273; per-image sizes identical to
+  the parallel encodes).
+  All 24 new streams decode pixel-exact (cmp vs sources), all
+  24 pre-change streams decode pixel-exact with the new binary,
+  deterministic re-encode (identical sha256 on kodim07), CRC
+  rejects corruption. Sequential kodim01 effort-3 encode 33.3 s
+  vs 33.1 s baseline binary back-to-back on this runner (trial
+  count unchanged; CI-class statement unchanged). check.sh
+  272/272 (ResidualRoundtripLearnedCode extended to codes
+  251/252 + lc-mlp leak/interleave checks) + fuzz 300 PASS.
+  Left in this family: a code-251 trial at the legacy runner-up
+  colour (kodim24's oracle colour c11 is 70 B better than its
+  production c9 at code-250 settings, untested at 251), a coarse
+  lc split (key-19 pmag buckets x lc bit fits the 576-entry
+  coarse pool), a blend0.08 third variant (sample-8 -803 B at
+  the m83 point, kodim20-driven, untested full-24), and an MLP
+  retrain with lc populated on the residual walk (would make
+  the full variant viable in principle; the dump tooling now
+  records real lc values under modes 73-86).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -1056,5 +1118,13 @@ pooled-colour predictor weights shipped as weight set 1 under
 container v5 with a never-expand winning-config trial (-644 B
 full-24, expected 3.13695; see the session entry above). Predictor
 capacity/features are now the ceiling in this family.
+
+Resolved 2027-01-01: the fine-context lc_mag split shipped as codes
+251/252 (mode 83, lc zeroed in the MLP prior; -9663 B full-24, see
+the session entry). The lc plumbing it needed (plane-0 residual
+magnitudes on the residual path) is now in place behind the
+learned_lc_mlp gate, so an MLP retrain with lc populated, or a
+coarse-context lc split, are probe-flag experiments now rather
+than plumbing projects.
 
 Update this list as sessions resolve ideas.

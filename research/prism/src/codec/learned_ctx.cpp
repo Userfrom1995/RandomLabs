@@ -128,6 +128,7 @@ float g_blend_sym[3] = {-999.0f, -999.0f, -999.0f}; // per-symtype blend overrid
 int g_mlp_set = 0; // 0 = historical baked weights; 1 = second baked set
 int g_stretch_q8 = 256; // global probability stretch around 0.5 (256 = neutral)
 int g_fine_pmag = 0; // fine-context parent-magnitude split mode (0 = off; see header)
+int g_lc_mlp = 1;    // 1 = lc_mag/lc_sig feed the MLP prior (historical); 0 = zeroed in the MLP forward only
 }
 
 float learned_blend() { return g_blend; }
@@ -206,6 +207,8 @@ int learned_stretch_q8() { return g_stretch_q8; }
 void learned_set_stretch_q8(int v) { g_stretch_q8 = v; }
 int learned_fine_pmag() { return g_fine_pmag; }
 void learned_set_fine_pmag(int v) { g_fine_pmag = v; }
+int learned_lc_mlp() { return g_lc_mlp; }
+void learned_set_lc_mlp(int v) { g_lc_mlp = (v == 0) ? 0 : 1; }
 
 // R9 predict overload. INTENTIONAL: returns a PURE EMA with no MLP prior (see
 // the documentation note on LearnedModel::predict(f, r) in learned_ctx.h). R9
@@ -269,7 +272,16 @@ namespace {
 // set with the wider [0.001, 0.999] clamp its fine-tuning was evaluated at.
 float learned_predict_p1_set(const LCFeat& f, int set) {
     float x[LF];
-    learned_norm(f, x);
+    if (g_lc_mlp == 0) {
+        // Zero the lc fields for the MLP forward only (the fine EMA
+        // context still keys on the true values); see learned_ctx.h.
+        LCFeat fz = f;
+        fz.lc_mag = 0;
+        fz.lc_sig = 0;
+        learned_norm(fz, x);
+    } else {
+        learned_norm(f, x);
+    }
     const float (*W1)[LF] = (set == 1) ? LW12 : LW1;
     const float* B1 = (set == 1) ? Lb1_2 : Lb1;
     const float (*W2)[LH1] = (set == 1) ? LW22 : LW2;
@@ -331,6 +343,7 @@ uint16_t learned_predict_p0(const LCFeat& f) {
         key = key * 8 + f.sib_mag;
         key = key * 8 + f.pplag;
         key = key * 2 + (uint64_t)(g_mlp_set == 1 ? 1 : 0);
+        key = key * 2 + (uint64_t)(g_lc_mlp == 0 ? 1 : 0);
         static thread_local std::unordered_map<uint64_t, uint16_t> cache;
         if (cache.empty()) cache.reserve(1u << 20);
         auto it = cache.find(key);

@@ -159,6 +159,29 @@ constexpr uint8_t LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_F
 // kodim24 -609 B). Plateau note: blend 0.20 measured -6427 B and blend
 // 0.16 -6324 B full-24, so 0.18 sits on a flat optimum.
 constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18 = 250; // code 249 with coarsened fine key (mode 63: sig drops ppos + nmag 4-bucket, ref drops dg), sig pseudo 512, ref pseudo 512, ref fine rate 2, coarse wq 51, sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
+// Rate digits 11/12 (codes 251/252) are code 250 with the fine EMA
+// context additionally split on the co-located plane-0 residual
+// magnitude (learned_fine_pmag mode 83: lc_mag in three buckets
+// 0-1/2-3/>=4, significance bits only), with lc_mag/lc_sig zeroed
+// inside the MLP forward (learned_lc_mlp off) so the prior is exactly
+// the code-250 prior and only the fine calibration changes. The
+// residual path passes plane-0 residual magnitudes as the luma_mag
+// reference for chroma planes (mirrored at decode from the decoded
+// plane-0 residuals); every other code passes nullptr as before.
+// lc_mag was the last MLP feature the fine key ignored (pmag/sib_mag
+// took codes 248/249); feeding it to the MLP instead measured
+// +3206..+5421 B on sample-8 (the baked sets were trained with
+// lc == 0 on the residual walk), while the split-only form won
+// 8/8 sample images in every bucket variant tried. Probed full-24
+// at the production winning colours and predictor sets
+// (bench-subband, probe base reproduced every production stream
+// exactly): code 251 raw -8910 B against the code-250 production
+// stream, wins 24/24 (smallest kodim21 -36 B, largest kodim24
+// -862 B); code 252 (significance blend 0.12 instead of 0.18)
+// raw -9108 B, combined never-expand oracle -9663 B (the extra
+// gain concentrates in kodim20, -627 B further).
+constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18 = 251; // code 250 with fine lc_mag 3-bucket split for significance bits (mode 83, lc zeroed in the MLP prior), sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
+constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12 = 252; // code 251 with significance blend 0.12 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).
