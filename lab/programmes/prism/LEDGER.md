@@ -375,3 +375,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Independently rebuilt HEAD (c84450fea) and parent (d7a94a4c3) from clean git archives in /tmp/opencode/critic251 and reproduced bench.json (3.12000) at effort 3 on kodim01/02/03/06/07/13/20/21/24 (pinned SHA-256 verified): head sizes 497486/443702/394945/459585/413021/566824/368322/470763/492097 B m
 - Commit: c84450fea
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53063507302
+
+## e0033 · 2027-01-01 20:48 UTC · rejected-critic
+
+**Split coarse context on lc_mag as codes 253/254**
+
+- Hypothesis: The coarse EMA (key 19 parent-magnitude buckets) pooled over the co-located plane-0 residual magnitude lc_mag entirely, while the fine key splits on lc_mag for significance bits since code 251; crossing the coarse key with an lc_mag 3-bucket digit should sharpen the sign/refinement coarse calibration at zero transmitted cost.
+- Change: Added probe coarse keys 22-29 (key 19 crossed with lc digits) and enlarged the coarse pool 576 to 864; shipped key 26 (key-19 buckets x lc_mag 0-1/2-3/>=4, all symtypes) as learned codes 253 (sig blend 0.18, coarse wq 51) and 254 (sig blend 0.08, coarse wq 57), trialled at the winning colour in place of the 251/252 trials at unchanged encode count. Decoder still accepts 251/252 and all pre-change 
+- Next: Probe a coarse sib_mag split at the code-253 point (key 19 x sib_mag>=2 fits the 576-entry pool, untested), and an MLP retrain with lc populated on the residual walk since both contexts now split on lc while the prior still zeroes it.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.11889 (best before: 3.12)
+- Attempt kept on branch `lab/attempts/prism/20270101-1852`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53183561346
