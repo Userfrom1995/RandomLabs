@@ -176,3 +176,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: terminal-only change in chrome.rs top_bar appends the shared mode_clock elapsed/budget pair (tuning budgets 120s/300s, non-finite elapsed guarded to 0) to the fright readout only when the joined char count fits max_width, so the fright signal is never truncated or displaced and untimed mod
 - Commit: c58892af7
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/52952234428
+
+## e0017 · 2027-01-01 11:15 UTC · accepted
+
+**Show fright countdown seconds in desktop HUD**
+
+- Hypothesis: A desktop player hunting wardens cannot see how much fright turn remains until the final 1.5 s flashing tail, because the early HUD badge is static text. Appending the seconds left in tenths to the existing FRIGHT!/THE TURN ENDS rows will make the deadline visible at every desktop size with no extra row and no stack-height change.
+- Change: Desktop layer only (crates/desktop/src/render.rs): new fright_seconds/fright_line helpers append clamped tenths (fright_t clamped to the fright_total window that started the turn, hostile values read 0) to the existing fright badge rows, early and flashing; segment bar unchanged. Two new render tests, docs/desktop.md and feature-matrix updated with HTML regenerated. No engine or wasm change.
+- Next: Add the same fright seconds-left to the terminal HUD (side panel and compact badge, measuring combined fit with the Time Attack clock pair on the compact fright row at the 56-cell minimum band) and then the browser HUD badge behind a new exported seconds-left like the relish one.
+- Critic: Accepted: desktop-only fright countdown appends clamped tenths (fright_t clamped to fright_total, correctly read from Wardens::start_fright which sets both fields together, with the 24s frenzy maximum pinned in modes.rs) to the existing FRIGHT!/THE TURN ENDS rows, so no new row, stack-height change,
+- Commit: 8832d918f
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53129823744

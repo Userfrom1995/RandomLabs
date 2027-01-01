@@ -121,9 +121,15 @@ bonus relish is ripe, its HUD row shows the value plus the seconds
 left before it fades in tenths (for example `RELISH +1000 9.5S`), on
 the same row at every window size: the expiry window comes from the
 engine tuning table, so the countdown needs no extra row and the
-tallest HUD stack clears the hint bar exactly as before. The
-terminal RELISH row and compact badge show the same value plus
-seconds pair in their own forms.
+tallest HUD stack clears the hint bar exactly as before. While a
+fright turn runs, its HUD row likewise shows the seconds left in
+tenths after the badge (for example `FRIGHT! 6.0S` on a fresh level-1
+turn; the alternating flashing-tail labels carry their seconds too,
+for example `THE TURN ENDS 1.5S`): the remaining time clamps to the
+fright window that started the turn in the engine, so the countdown
+needs no extra row either and the segment bar under the flashing
+label is unchanged. The terminal RELISH row and compact badge show
+the same value plus seconds pair in their own forms.
 
 Window sizing is in physical pixels, so a HiDPI display renders at its
 real density instead of at the logical size, and a display change

@@ -380,6 +380,38 @@ fn relish_line(game: &Game) -> Option<String> {
     Some(format!("RELISH +{} {left:.1}S", game.relish.value))
 }
 
+/// Seconds left in a running fright turn, in tenths: `fright_t` clamped
+/// to the window that started it (`fright_total`, set together with the
+/// timer by `start_fright`, so a classic turn reads at most its level
+/// duration and a frenzy turn at most four times that). A non-finite or
+/// negative remaining time, or a window length that is not a positive
+/// finite value, reads as 0, and an over-long timer reads as the full
+/// window, mirroring the relish countdown guard.
+fn fright_seconds(game: &Game) -> f32 {
+    let total = game.wardens.fright_total;
+    let cap = if total.is_finite() && total > 0.0 {
+        total
+    } else {
+        0.0
+    };
+    let left = game.wardens.fright_t;
+    if left.is_finite() && left > 0.0 {
+        left.min(cap)
+    } else {
+        0.0
+    }
+}
+
+/// Fright badge line: the label plus the seconds left in the turn in
+/// tenths, on the existing row (no extra row, so the stack height and
+/// the hint-bar clearances are unchanged). The `S` suffix matches the
+/// CLOCK and RELISH rows above it. Early in the turn the label alone
+/// was static until the flashing tail; the segment bar under the
+/// flashing label is unchanged.
+fn fright_line(game: &Game, label: &str) -> String {
+    format!("{label} {:.1}S", fright_seconds(game))
+}
+
 fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Layout) -> i32 {
     let s = HUD_SCALE;
     let mut y = lay.hy;
@@ -471,9 +503,16 @@ fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Lay
     if game.wardens.fright_flashing() {
         let lit = anim::fright_bar_segments(game.wardens.fright_t).min(30) as u32;
         if hud.flash && !hud.reduced_motion {
-            f.text("FRIGHT!", x, y, s, theme.fright, None);
+            f.text(&fright_line(game, "FRIGHT!"), x, y, s, theme.fright, None);
         } else {
-            f.text("THE TURN ENDS", x, y, s, theme.fright, None);
+            f.text(
+                &fright_line(game, "THE TURN ENDS"),
+                x,
+                y,
+                s,
+                theme.fright,
+                None,
+            );
         }
         step(&mut y);
         let seg_w = 5u32;
@@ -496,7 +535,7 @@ fn render_hud(f: &mut Frame, game: &Game, theme: &Theme, hud: Hud<'_>, lay: &Lay
         }
         y += 6 + 6;
     } else if game.wardens.fright_active() {
-        f.text("FRIGHT!", x, y, s, theme.fright, None);
+        f.text(&fright_line(game, "FRIGHT!"), x, y, s, theme.fright, None);
         step(&mut y);
     }
     if let Some(relish) = relish_line(game) {
@@ -885,6 +924,116 @@ mod tests {
                 none_fresh.px, none_dying.px,
                 "an inactive relish timer must not paint at {w}x{h}"
             );
+        }
+    }
+
+    #[test]
+    fn fright_countdown_is_guarded_clamped_to_the_window_and_fits_the_panel() {
+        let mut game = Game::new(7, 1);
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 0.0S",
+            "no window started: the countdown reads zero"
+        );
+        game.wardens.start_fright(6.0);
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 6.0S",
+            "a fresh level-1 turn reads its full window in tenths"
+        );
+        game.wardens.fright_t = 2.34;
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 2.3S",
+            "the countdown reads tenths as it drains"
+        );
+        game.wardens.fright_t = 0.0;
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 0.0S",
+            "an expired turn reads zero, never negative"
+        );
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0] {
+            game.wardens.fright_t = bad;
+            assert_eq!(
+                fright_line(&game, "FRIGHT!"),
+                "FRIGHT! 0.0S",
+                "hostile fright timer {bad} reads as zero"
+            );
+        }
+        game.wardens.fright_t = 99.0;
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 6.0S",
+            "an over-long timer clamps to the window that started it"
+        );
+        game.wardens.fright_total = f32::INFINITY;
+        game.wardens.fright_t = 3.0;
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 0.0S",
+            "a hostile window length reads as zero, never as the timer"
+        );
+
+        // The longest genuine window is the level-1 frenzy turn (6 s
+        // classic times the 4x frenzy multiplier), and the flashing
+        // banner is the widest label: every form fits the 232 px panel.
+        game.wardens.start_fright(24.0);
+        assert_eq!(
+            fright_line(&game, "FRIGHT!"),
+            "FRIGHT! 24.0S",
+            "a fresh frenzy turn reads its full window"
+        );
+        for (label, left) in [
+            ("FRIGHT!", 24.0),
+            ("FRIGHT!", 6.0),
+            ("FRIGHT!", 1.5),
+            ("THE TURN ENDS", 1.5),
+        ] {
+            game.wardens.start_fright(24.0);
+            game.wardens.fright_t = left;
+            let line = fright_line(&game, label);
+            assert!(
+                font::text_width(&line, HUD_SCALE) <= HUD_W,
+                "fright line {line:?} must fit the HUD panel"
+            );
+        }
+    }
+
+    #[test]
+    fn fright_countdown_paints_from_fright_t_in_the_hud_panel_only() {
+        // Render the HUD alone onto blank frames (the same isolation
+        // the hint-bar test uses) so board animation from the shared
+        // rasterizer cannot pollute the diff: only the fright row may
+        // change between the two remaining-time samples.
+        for (w, h) in [(1100, 760), (MIN_W, MIN_H)] {
+            let lay = layout(w, h);
+            let render = |left: f32| {
+                let mut game = Game::new(7, 1);
+                game.wardens.start_fright(6.0);
+                game.wardens.fright_t = left;
+                let mut f = Frame::blank(w, h, theme().bg).unwrap();
+                render_hud(&mut f, &game, theme(), hud(), &lay);
+                f
+            };
+            for (a, b, what) in [(6.0, 3.0, "early"), (1.2, 0.5, "flashing")] {
+                let fa = render(a);
+                let fb = render(b);
+                assert_ne!(fa.px, fb.px, "{what} fright seconds must paint at {w}x{h}");
+                let mut diffs = 0usize;
+                for y in 0..h as i32 {
+                    for x in 0..w as i32 {
+                        if fa.get(x, y) != fb.get(x, y) {
+                            diffs += 1;
+                            assert!(
+                                x >= lay.hx && x < lay.hx + HUD_W as i32,
+                                "{what} fright change painted outside the HUD panel at ({x},{y}) at {w}x{h}"
+                            );
+                        }
+                    }
+                }
+                assert!(diffs > 0, "{what} fright seconds paint no diff at {w}x{h}");
+            }
         }
     }
 

@@ -845,9 +845,75 @@ reduced-flash flashing tail the clock waits out that final 1.5 s
 at most elapsed values, carried at wider bands and at short
 elapsed values.
 
+## Done (2027-01-01 session): fright countdown seconds in desktop HUD
+
+Probe before (temporary desktop pixel probe in a scratch test,
+deleted after measuring; same `render_play` path as the render
+tests): early turn frames (fright_t 6.0 s vs 3.0 s, both before the
+flashing tail) differed by 0 HUD-panel pixels at 1100x760 and at the
+492x296 minimum (24 and 6 differing px overall, board animation
+only), so the desktop HUD showed a static `FRIGHT!` badge for the
+whole early turn and the remaining time became visible only in the
+final 1.5 s tail (segment bar diff 420 panel px between 1.2 s and
+0.5 s). Candidate lines measure 142 px for `FRIGHT! 6.0S`, 154 px
+for the longest genuine window `FRIGHT! 24.0S` (level-1 frenzy:
+6.0 s classic times the 4x multiplier, pinned in `modes.rs`), and
+214 px for the widest label `THE TURN ENDS 1.5S`, all inside the
+232 px panel. The engine sets `fright_t` and `fright_total` together
+in `start_fright`, so the started window is the clamp. Fix, desktop
+layer only (no engine or wasm change):
+
+- `crates/desktop/src/render.rs`: a `fright_seconds` helper reads
+  `fright_t` clamped to `fright_total` (non-finite or negative
+  remaining time, or a window length that is not positive and
+  finite, reads as 0), and `fright_line` appends the seconds in
+  tenths to the existing fright rows: `FRIGHT! 6.0S` early and in
+  the flashing flash-on phase, `THE TURN ENDS 1.5S` in the other
+  flashing phases. The segment bar under the flashing label is
+  unchanged, so the stack height and hint-bar clearances are
+  unchanged.
+- Docs: `docs/desktop.md` (Launch paragraph) and the extra-modes
+  row of `docs/feature-matrix.md`, HTML regenerated (15 docs,
+  2 written, 425 internal links verified).
+
+Measured after (same pixel probe): early 6.0 s vs 3.0 s frames now
+differ by 44 HUD-panel px at both sizes (board diffs unchanged at
+24/6 px outside the panel), and flashing 1.2 s vs 0.5 s by 560 panel
+px (was 420: segments plus digits). Two new render tests pin the
+helper (fresh/draining/zero tenths, hostile NaN/infinite/negative
+timers reading 0, over-long timers clamping to the started window,
+hostile window lengths reading 0, longest genuine lines fitting
+the panel) and the pixels (blank-HUD diffs only, inside the panel,
+early and flashing at full and minimum sizes). The committed
+`tester_hud_floor` suite and the tallest-stack clearance tests
+pass unchanged (same rows, same stack height). Full check green
+(660 tests, verify 19/19, wasm byte-identical at 213,829 bytes,
+sha256 8aeee184...1a5d).
+
+Ruled out: extending the segment bar over the whole turn (it would
+need a second row in the early turn, and the tallest stack has
+about 1 px of slack at the 365 px switch per the clock session;
+the bar also encodes only the 1.5 s tail by design); clamping to a
+new tuning-table maximum constant (the genuine window varies by
+level and mode from 0 to 24 s, and `fright_total` is the
+engine-owned length of the window actually running, so no new
+constant and no engine change is needed). Tradeoff accepted: the
+fright row now changes every 0.1 s while a turn runs (the flashing
+tail already repaints its segments), and hostile hand-set state
+with no valid started window reads `0.0S` on the badge row (the
+badge itself still shows, since activation checks `fright_t`);
+production always sets both fields together in `start_fright`.
+
 ## Next steps
 
-1. The relish value still lives only in the full HUD below the
+1. The same fright countdown seconds in the terminal HUD (side
+   panel badge and compact top bar) and the browser HUD badge.
+   Measure first: the compact terminal fright row already carries
+   the Time Attack clock pair since 2026-12-31, so the combined
+   fit at the 56-cell minimum band decides the form there; the
+   browser badge needs an exported seconds-left like the relish
+   one and a width check at the narrowest landscape HUD.
+2. The relish value still lives only in the full HUD below the
    fold on short stacked phones (the countdown now drains in the
    strip). Measured text forms still do not fit 320 px at
    worst-case digits with margin (about 29 px of slack against
@@ -855,7 +921,7 @@ elapsed values.
    with a form that fits beside Score/Wicks/Level with margin, a
    zero-layout encoding of the tier, or a strip spacing/label
    redesign that frees over 22 px without shrinking text.
-2. Best, Mode and Tune also remain full-HUD only on short stacked
+3. Best, Mode and Tune also remain full-HUD only on short stacked
    phones, but they are static during a run, so they rank below
    the timed signals above.
-3. Add levels with distinct layouts once the core loop feels right.
+4. Add levels with distinct layouts once the core loop feels right.
