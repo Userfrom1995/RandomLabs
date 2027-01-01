@@ -182,6 +182,28 @@ constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM6
 // gain concentrates in kodim20, -627 B further).
 constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18 = 251; // code 250 with fine lc_mag 3-bucket split for significance bits (mode 83, lc zeroed in the MLP prior), sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12 = 252; // code 251 with significance blend 0.12 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
+// Rate digits 13/14 (codes 253/254) are codes 251/252-family settings
+// (mode 83 fine lc split, lc zeroed in the MLP prior) with the COARSE EMA
+// context additionally split on the co-located plane-0 magnitude:
+// coarse key 26 crosses the key-19 parent-magnitude buckets with lc_mag
+// in three buckets (0-1, 2-3, >=4) for every symtype, replacing the
+// key-19-only coarse pool (288 entries) with an 864-entry pool. The
+// coarse context was the last context still pooling over lc_mag: the
+// fine key splits on it for significance bits only (mode 83), so the
+// sign/refinement coarse calibration (sign coarse weight 160/256) was
+// averaged over lc values the fine context separates. Probed full-24 at
+// the production winning colours and predictor sets (bench-subband,
+// probe base reproduced every production stream exactly): code 253
+// (sig blend 0.18, coarse wq 51) raw -2656 B against the code-251/252
+// production stream (23/24 wins, kodim20 +153 B); code 254 (sig blend
+// 0.08, coarse wq 57) raw -2049 B (18/24 wins, but kodim20 -960 B);
+// the pair as a never-expand oracle is -3924 B and improves every
+// image. Sample-8 variants that lost full-24: blend 0.08 at coarse key
+// 19 (oracle only -426 B; the sample-8 signal was kodim20-driven) and
+// a third blend-0.12/wq57 variant (pair oracle with 253/254 would add
+// only a few hundred bytes; recorded in the programme notes).
+constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18_CK26 = 253; // code 251 with coarse key 26 (key-19 pmag buckets x lc_mag 3 buckets), sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
+constexpr uint8_t LEARNED_CODE_R2_P512_C57_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL08_CK26 = 254; // code 253 with sig blend 0.08 and coarse wq 57 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

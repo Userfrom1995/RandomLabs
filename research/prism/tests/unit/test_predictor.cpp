@@ -292,7 +292,9 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18,
-                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12};
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12,
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18_CK26,
+                             LEARNED_CODE_R2_P512_C57_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL08_CK26};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -418,6 +420,24 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     EXPECT_EQ(frame_wavelet_decode(coarse63), r);
     EXPECT_EQ(frame_wavelet_decode(lc83b12), r);
     EXPECT_EQ(frame_wavelet_decode(lc83), r);
+    EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    // Interleave: the coarse-lc streams (codes 253/254, coarse key 26
+    // across the mode-83 fine split) must decode pixel-exact after
+    // other codes ran, and vice versa (the guard must restore the
+    // coarse key selection on every path).
+    auto ck26 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18_CK26);
+    auto ck26b08 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C57_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL08_CK26);
+    EXPECT_EQ(learned_coarse_key(), legacy_coarse_key);
+    EXPECT_EQ(frame_wavelet_decode(ck26), r);
+    EXPECT_EQ(frame_wavelet_decode(lc83), r);
+    EXPECT_EQ(frame_wavelet_decode(ck26b08), r);
+    EXPECT_EQ(frame_wavelet_decode(ck26), r);
+    EXPECT_EQ(learned_coarse_key(), legacy_coarse_key);
     EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
     EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
 }

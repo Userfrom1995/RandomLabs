@@ -999,6 +999,69 @@ The best summaries are `research-complete-negative-ledger.md` and
   the full variant viable in principle; the dump tooling now
   records real lc values under modes 73-86).
 
+- 2027-01-01 (coarse lc_mag split, codes 253/254): the coarse EMA
+  context (key 19: parent-magnitude buckets) pooled over lc_mag
+  entirely, while the fine key has split on it for significance bits
+  since code 251 (mode 83). Hypothesis: crossing the coarse key with
+  an lc_mag digit sharpens the sign/refinement coarse calibration
+  (sign coarse weight 160/256) at zero transmitted cost, the same
+  structural gap codes 248/249/251 exploited in the fine key. New
+  probe-only coarse keys 22-29 (key 19 crossed with lc binary/threshold/
+  lc_sig/3-bucket digits, all-symtype and per-symtype forms; the
+  3-bucket keys need an 864-entry coarse pool, up from 576, with every
+  pre-existing key still indexing only the low 576 entries; keys
+  22-25/27-29 kept as tooling, key 26 shipped). Baseline binary
+  reproduced the accepted 11041507 B exactly (audit: code 251 wins
+  17/24, code 252 wins kodim06/11/15/19/20/21/22, pred-set 1 on
+  kodim01/05/06/07/13/20). Sample-8 at code-251 settings (probe base
+  reproduced every production stream exactly): every lc coarse variant
+  except lc_sig and the sign/ref-only form won against the 251 point
+  (key 26 3-bucket -1050 B raw, key 23 binary >=4 -800 B, key 24
+  >=3 -735 B, key 27 sig-only 3-bucket -801 B, key 28 lc_sig +290 B,
+  key 29 sign/ref-only +514 B). Two coordinate rounds on sample-8
+  (38 configs: coarse wq 44/57/64, gate 8/64, coarse sig rates 6/14/16,
+  sign wq 128/192, coarse sign/ref rates, blends 0.04-0.18) were a flat
+  plateau; the sample-8 leaders (blend 0.08 at key 26, wq 57 step)
+  did not survive full-24. Full-24 probe at the winning colours and
+  predictor sets: key 26/blend 0.18/wq 51 raw -2656 B (23/24 wins,
+  kodim20 +153 B), key 26/blend 0.12/wq 57 oracle -2811 B (raw -2714,
+  22/24), key 23/blend 0.08 oracle -2676 B, key 26/blend 0.08/wq 57
+  raw -2049 B (18/24 wins but kodim20 -960 B); the shipped pair
+  (blend 0.18/wq 51 + blend 0.08/wq 57 at key 26) is a never-expand
+  oracle of -3924 B and improves all 24 images (smallest kodim21
+  -30 B). Ruled out full-24: blend 0.08 at the old key 19 (oracle
+  only -426 B, raw +956 B: the e0032 sample-8 third-variant signal
+  was kodim20-driven, closed), key 26/blend 0.08 plain (oracle
+  -2183 B), and a third code (best triple oracle -4036 B, only
+  +112 B over the pair, not worth an encode slot). Shipped as
+  pseudo_idx 13 rate digits 13/14 (codes 253/254; the guard installs
+  coarse key 26 and resets it to 0 for every other code, so
+  pre-change streams decode unchanged). The mux trials 253 then 254
+  at best_stream_ct in place of the code-251 and code-252 trials at
+  unchanged encode count (the probed pair improves every baseline
+  stream, so no baseline stream can regress on Kodak-24; decoder
+  still accepts 251/252); the pred-set-1 trial then follows the
+  winning code. Full-24 production encodes with the new binary
+  matched the probe exactly on all 24 images: 11041507 to
+  11037583 B (-3924 B; code 253 wins 21/24, code 254 wins
+  kodim06/20/21; largest kodim20 -960 B, smallest kodim21 -30 B),
+  harness metric 3.11889 measured locally by sequential bench.sh
+  (vs 3.12000; per-image sizes identical to the parallel encodes). All 24 new streams and all 24
+  pre-change streams decode pixel-exact with the new binary (cmp vs
+  sources), deterministic re-encode (identical sha256 on kodim01),
+  CRC rejects corruption. Sequential kodim01 effort-3 encode 41.6 s
+  vs 41.7 s baseline binary on this runner (trial count unchanged;
+  CI-class statement unchanged). check.sh 272/272
+  (ResidualRoundtripLearnedCode extended to codes 253/254 + coarse
+  key-26 interleave checks) + fuzz 300 PASS. Left in this family:
+  a coarse sib_mag split at the 253 point (key 19 x sib_mag >= 2 fits
+  the 576-entry pool; untested), an MLP retrain with lc populated on
+  the residual walk (both contexts now split on lc while the prior
+  still zeroes it), and a code-253 trial at the legacy runner-up
+  colour (kodim24's c11 oracle at code-250 settings was 70 B;
+  untested at 253, where kodim24 already gains -388 B at its
+  production colour).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -1126,5 +1189,13 @@ magnitudes on the residual path) is now in place behind the
 learned_lc_mlp gate, so an MLP retrain with lc populated, or a
 coarse-context lc split, are probe-flag experiments now rather
 than plumbing projects.
+
+Resolved 2027-01-01 (later): the coarse-context lc_mag split shipped
+as codes 253/254 (coarse key 26, 864-entry pool; pair oracle
+-3924 B full-24, expected 3.11889; see the session entry). The
+blend-0.08-at-key-19 third variant from the e0032 leftovers is
+closed (full-24 oracle only -426 B). Both contexts now split on
+lc_mag while the MLP prior still zeroes it, so an lc-populated MLP
+retrain is the remaining lc-family experiment.
 
 Update this list as sessions resolve ideas.

@@ -322,7 +322,12 @@ struct LearnedCodeGuard {
                          // 512, ref fine rate 2, coarse wq 51, sig blend
                          // 0.18); probed full-24 at the winning colours,
                          // -6423 B against the code-249 production
-                         // stream, wins 24/24. See wavelet_container.h.
+                         // stream, wins 24/24. 251/252 add the mode-83
+                         // fine lc split; 253/254 additionally split the
+                         // coarse context on lc_mag (key 26), probed
+                         // full-24 pair oracle -3924 B against the
+                         // code-251/252 production stream. See
+                         // wavelet_container.h.
                     const bool cs8 = (rate_num == 3);
                     const bool fpm2 = (rate_num == 8);
                     const bool sib2 = (rate_num == 9);
@@ -330,10 +335,18 @@ struct LearnedCodeGuard {
                     // Codes 251/252 (rate digits 11/12) are the code-250
                     // settings with the mode-83 fine lc split (lc zeroed
                     // in the MLP prior); 252 differs only in the
-                    // significance blend (0.12 vs 0.18). See the header.
+                    // significance blend (0.12 vs 0.18). Codes 253/254
+                    // (rate digits 13/14) additionally split the coarse
+                    // context on lc_mag (key 26: key-19 pmag buckets x
+                    // lc_mag 3 buckets); 253 is the 251 point (blend
+                    // 0.18, coarse wq 51) at key 26, 254 is blend 0.08
+                    // with coarse wq 57 at key 26. See the header.
                     const bool lc83 = (rate_num == 11);
                     const bool lc83b12 = (rate_num == 12);
-                    const bool fpm63like = fpm63 || lc83 || lc83b12;
+                    const bool ck26 = (rate_num == 13);
+                    const bool ck26b08 = (rate_num == 14);
+                    const bool lc83like = lc83 || lc83b12 || ck26 || ck26b08;
+                    const bool fpm63like = fpm63 || lc83like;
                     const bool pm13 = (rate_num == 5 || rate_num == 6 ||
                                        rate_num == 7 || rate_num == 8 ||
                                        rate_num == 9 || fpm63like);
@@ -343,12 +356,14 @@ struct LearnedCodeGuard {
                                        : (retuned ? 384.0f
                                        : (rate_num == 4 ? 256.0f : 192.0f)));
                     learned_set_blend(0.0f);
-                    learned_set_coarse_wq(fpm63like ? 51
+                    learned_set_coarse_wq(ck26b08 ? 57
+                                      : (fpm63like ? 51
                                       : (sib2 ? 57
-                                      : (retuned ? 64 : (pm13 ? 80 : 51))));
+                                      : (retuned ? 64 : (pm13 ? 80 : 51)))));
                     learned_set_coarse_num(6);
-                    learned_set_coarse_key((fpm2 || sib2 || fpm63like) ? 19
-                                       : (pm13 ? 13 : 0));
+                    learned_set_coarse_key((ck26 || ck26b08) ? 26
+                                       : ((fpm2 || sib2 || fpm63like) ? 19
+                                       : (pm13 ? 13 : 0)));
                     learned_set_coarse_wq_sym(1, 160);
                     learned_set_coarse_num_sym(
                         0, (fpm2 || sib2 || fpm63like) ? 10
@@ -362,7 +377,9 @@ struct LearnedCodeGuard {
                         learned_set_ema_num_sym(0, 2);
                         learned_set_ema_num_sym(1, 2);
                     }
-                    if (lc83b12)
+                    if (ck26b08)
+                        learned_set_blend_sym(0, 0.08f);
+                    else if (lc83b12)
                         learned_set_blend_sym(0, 0.12f);
                     else if (fpm63like)
                         learned_set_blend_sym(0, 0.18f);
@@ -371,7 +388,7 @@ struct LearnedCodeGuard {
                     if (fpm2) learned_set_fine_pmag(2);
                     if (sib2) learned_set_fine_pmag(12);
                     if (fpm63) learned_set_fine_pmag(63);
-                    if (lc83 || lc83b12) {
+                    if (lc83like) {
                         learned_set_fine_pmag(83);
                         learned_set_lc_mlp(0);
                     }

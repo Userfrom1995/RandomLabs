@@ -4791,80 +4791,73 @@ int main(int argc, char* argv[]) {
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
-                        // Fine cross-plane magnitude split trial (code 251)
-                        // at the winning (colour): code 251 is code 250
-                        // with the fine EMA context additionally split,
-                        // for significance bits only, on the co-located
-                        // plane-0 residual magnitude in three buckets
-                        // (lc_mag 0-1 / 2-3 / >= 4; learned_fine_pmag
-                        // mode 83), with lc_mag/lc_sig zeroed inside the
-                        // MLP prior so only the fine calibration changes.
-                        // lc_mag was the last MLP feature the fine key
-                        // ignored entirely on the residual path (it was
-                        // passed as 0); the residual frame now passes
-                        // plane-0 residual magnitudes for chroma planes
-                        // (decode mirrors from the decoded plane-0
-                        // residuals). Feeding lc to the MLP instead
-                        // measured +3206..+5421 B worse on sample-8
-                        // (both baked MLP sets were trained with lc == 0
-                        // on this walk), and every split-only bucket
-                        // variant won 8/8; the shipped point is the
-                        // sig-only 3-bucket form. Probed full-24 at the
+                        // Coarse cross-plane magnitude split trial (code
+                        // 253) at the winning (colour): code 253 is the
+                        // code-251 point (mode-83 fine lc split, sig
+                        // blend 0.18, coarse wq 51) with the COARSE EMA
+                        // context additionally split on the co-located
+                        // plane-0 residual magnitude (coarse key 26:
+                        // the key-19 parent-magnitude buckets crossed
+                        // with lc_mag in three buckets 0-1/2-3/>=4, for
+                        // every symtype; 864-entry coarse pool). The
+                        // coarse context was the last context pooling
+                        // over lc_mag: the fine key splits on it for
+                        // significance bits only, so the sign/refinement
+                        // coarse calibration averaged over lc values the
+                        // fine context separates. Probed full-24 at the
                         // production winning colours and predictor sets
                         // (bench-subband; probe base reproduced every
-                        // production stream exactly): raw -8910 B
-                        // against the code-250 production stream, wins
-                        // 24/24 (smallest kodim21 -36 B). Kept only if
-                        // smaller (never-expand); the predictor set-1
-                        // trial below then follows code 251 when it
-                        // wins. This trial replaces the code-249 trial
-                        // at unchanged encode count: an audit of the 24
-                        // baseline production streams shows code 250
-                        // is the final winner on all 24 (code 249 wins
-                        // nowhere), and code 251 is trialled at the
-                        // same colour right after code 250, so no
-                        // baseline stream can change (the decoder
-                        // still accepts code 249).
+                        // production stream exactly): raw -2656 B against
+                        // the code-251/252 production stream, wins 23/24
+                        // (kodim20 +153 B). Kept only if smaller
+                        // (never-expand); the predictor set-1 trial below
+                        // then follows code 253 when it wins. This trial
+                        // replaces the code-251 trial at unchanged encode
+                        // count, and code 254 below replaces the code-252
+                        // trial: the probed pair improves every baseline
+                        // image (see the code-254 note), so no baseline
+                        // stream can regress on Kodak-24 (the decoder
+                        // still accepts codes 251/252).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18);
+                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18_CK26);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18;
+                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18_CK26;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
                         }
-                        // Code 251 with significance blend 0.12 (code
-                        // 252): the blend0 single-step sweep on top of
-                        // code 251 (bench-subband at the production
-                        // winning colours and predictor sets) was flat
-                        // except blend 0.12, which won a further
-                        // -753 B as a never-expand oracle full-24
-                        // (raw -9108 B against the code-250 production
-                        // stream; the extra gain concentrates in
-                        // kodim20 at -627 B further, kodim06 -82 B).
-                        // Kept only if smaller (never-expand). This
-                        // trial replaces the code-248 trial at
-                        // unchanged encode count (same audit as code
-                        // 251 above: code 250 is the final winner on
-                        // all 24 baseline streams, so the code-248
-                        // trial never produces the final stream; the
-                        // decoder still accepts code 248).
+                        // Code 253 with significance blend 0.08 and
+                        // coarse weight 57 (code 254): coordinate sweeps
+                        // on top of code 253 (bench-subband at the
+                        // production winning colours and predictor sets)
+                        // favoured blend 0.08 on sample-8, but full-24
+                        // the blend-0.08-at-key-19 variant was only a
+                        // -426 B oracle (kodim20-driven sample signal);
+                        // at coarse key 26 the blend-0.08/wq57 point
+                        // (raw -2049 B, 18/24 wins) complements code 253
+                        // (kodim20 -960 B there, kodim06 -259 B): the
+                        // pair is a never-expand oracle of -3924 B
+                        // against the code-251/252 production stream and
+                        // improves all 24 images. Kept only if smaller
+                        // (never-expand); replaces the code-252 trial at
+                        // unchanged encode count (see the code-253 note
+                        // above; the decoder still accepts code 252).
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12);
+                                LEARNED_CODE_R2_P512_C57_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL08_CK26);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12;
+                                    LEARNED_CODE_R2_P512_C57_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL08_CK26;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.

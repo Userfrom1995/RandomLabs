@@ -162,9 +162,10 @@ int learned_coarse_num();
 void learned_set_coarse_num(int v);
 // Coarse context variant: 0 = (symtype, orient, level), 1 = + parent_sig,
 // 2 = + parent_sig + (fc+dg > 0), 13 = + parent-magnitude bucket
-// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant). Values 3-12 and
-// 14-16 are probe variants measured against the code-243 base (see the
-// programme notes); other values fall back to 0.
+// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant), 19 = pmag
+// buckets (<3, 3-4, 5-6, >=7; the shipped code-248+ variant). Values 3-12,
+// 14-18, 20-21 and 22-29 are probe variants measured against code-243 /
+// code-251 bases (see the programme notes); other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
 // Optional per-symtype coarse EMA rates (num over 128). Stored value -1
@@ -340,7 +341,9 @@ struct LearnedModel {
     // 576 entries also admit the probe variants splitting on up to 8
     // parent-magnitude/neighbour buckets per base context (72*8); every
     // pre-existing variant indexes only the low 288 entries, unchanged.
-    static constexpr uint32_t COARSE_POOL = 576u;
+    // 864 entries admit the key-19 x 3-bucket lc_mag probe variants
+    // (72*4*3); pre-existing variants index only the low 576 entries.
+    static constexpr uint32_t COARSE_POOL = 864u;
     static uint32_t coarse_ctx(const LCFeat& f) {
         uint32_t base = ((f.symtype % 3u) * 4u + (f.orient % 4u)) * 6u +
                         (f.level % 6u);
@@ -397,6 +400,46 @@ struct LearnedModel {
                 return base * 8u + ((f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
                        (f.pmag >= 2 ? 1u : 0u))) * 2u +
                        (f.nmag >= 4 ? 1u : 0u));
+            // Probe keys 22-29: key-19 pmag buckets (<3, 3-4, 5-6, >=7)
+            // crossed with a co-located plane-0 magnitude digit (lc_mag).
+            // These mirror the fine-context lc split (fine_pmag modes
+            // 73-86): on the residual path lc_mag is the co-located
+            // plane-0 residual magnitude for chroma planes and 0 for
+            // plane 0 itself, computed identically at encode and decode.
+            case 22: // probe: key19 x lc_mag >= 2 (all symtypes)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       (f.lc_mag >= 2 ? 1u : 0u));
+            case 23: // probe: key19 x lc_mag >= 4 (all symtypes)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       (f.lc_mag >= 4 ? 1u : 0u));
+            case 24: // probe: key19 x lc_mag >= 3 (all symtypes)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       (f.lc_mag >= 3 ? 1u : 0u));
+            case 25: // probe: key19 x (lc_mag >= 2 for significance bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       ((f.symtype == 0 && f.lc_mag >= 2) ? 1u : 0u));
+            case 26: // probe: key19 x lc_mag 3 buckets (0-1, 2-3, >=4), all symtypes
+                return base * 12u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 3u +
+                        (f.lc_mag >= 4 ? 2u : (f.lc_mag >= 2 ? 1u : 0u)));
+            case 27: // probe: key19 x lc 3 buckets for significance bits only
+                return base * 12u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 3u +
+                        ((f.symtype == 0)
+                             ? (f.lc_mag >= 4 ? 2u : (f.lc_mag >= 2 ? 1u : 0u))
+                             : 0u));
+            case 28: // probe: key19 x lc_sig (all symtypes)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       (f.lc_sig ? 1u : 0u));
+            case 29: // probe: key19 x (lc_mag >= 2 for sign/ref bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                       (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                       ((f.symtype != 0 && f.lc_mag >= 2) ? 1u : 0u));
             default:
                 return base;
         }
