@@ -187,3 +187,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Critic: Accepted: desktop-only fright countdown appends clamped tenths (fright_t clamped to fright_total, correctly read from Wardens::start_fright which sets both fields together, with the 24s frenzy maximum pinned in modes.rs) to the existing FRIGHT!/THE TURN ENDS rows, so no new row, stack-height change,
 - Commit: 8832d918f
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53129823744
+
+## e0018 · 2027-01-02 10:33 UTC · accepted
+
+**Show fright countdown seconds in terminal HUD**
+
+- Hypothesis: A terminal player hunting wardens cannot see how much fright turn remains until the final 1.5 s flashing tail, because the early HUD badge is static text in both the side panel and the compact band; appending the seconds left in tenths to the existing fright labels will make the deadline visible at every terminal size with no extra row and no layout change, mirroring the desktop countdown landed o
+- Change: Terminal layer only (crates/terminal/src/chrome.rs): a fright_seconds helper clamps fright_t to the started window fright_total with hostile values reading 0, and fright_readout now renders FRIGHT! 6.0s early, FRIGHT 1.2s plus the 30-segment meter in the tail, and THE TURN ENDS 1.2s for reduced flash, with seconds between label and meter so the side panel wrap keeps them on the label line; docs up
+- Next: Add the same fright countdown seconds to the browser HUD badge, with an exported seconds-left like mc_relish_seconds_left clamped to the started window in Rust, a width check at the narrowest landscape HUD, and a decision on whether the phone strip groove should drain over the whole turn instead of only the tail.
+- Critic: Accepted: terminal-only fright countdown in chrome.rs mirrors the desktop fright_seconds helper exactly (fright_t clamped to fright_total, which start_fright sets together with the timer; non-finite or non-positive hostile values read as 0), puts the tenths between label and meter so the side-panel 
+- Commit: b88eb7a3a
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53284446890

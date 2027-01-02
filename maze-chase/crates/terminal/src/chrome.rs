@@ -42,26 +42,57 @@ pub fn too_small_card(cols: u16, rows: u16, min_cols: u16, min_rows: u16) -> Vec
     )
 }
 
+/// Seconds left in a running fright turn, in tenths: `fright_t`
+/// clamped to the window that started it (`fright_total`, set together
+/// with the timer by `start_fright`, so production always sets both
+/// together). A non-finite or negative remaining time, or a window
+/// length that is not positive and finite, reads as 0, and an
+/// over-long timer reads as the full window, mirroring the desktop
+/// helper.
+fn fright_seconds(game: &Game) -> f32 {
+    let total = game.wardens.fright_total;
+    let cap = if total.is_finite() && total > 0.0 {
+        total
+    } else {
+        0.0
+    };
+    let left = game.wardens.fright_t;
+    if left.is_finite() && left > 0.0 {
+        left.min(cap)
+    } else {
+        0.0
+    }
+}
+
 /// Fright badge for the whole active window plus the final-tail meter.
 ///
-/// The badge names the fright for as long as the window is active. The
-/// 30-segment countdown joins only in the final 1.5 s, and the banner
-/// replaces the flashing instruction for reduced-flash players
-/// (information, not decoration). Segments differ by glyph as well as
-/// brightness so the drain reads in grayscale.
+/// The badge names the fright for as long as the window is active and
+/// carries the seconds left in tenths after its label, so the early
+/// turn shows its deadline instead of a static badge. The lowercase
+/// `s` matches this panel's CLOCK and RELISH rows. The 30-segment
+/// countdown joins only in the final 1.5 s, after the label and its
+/// seconds, so the side panel wraps the meter beneath the labelled
+/// line exactly as before, and the banner replaces the flashing
+/// instruction for reduced-flash players (information, not
+/// decoration). Segments differ by glyph as well as brightness so the
+/// drain reads in grayscale.
 pub fn fright_readout(game: &Game, reduced_flash: bool) -> Option<String> {
     if !game.wardens.fright_active() {
         return None;
     }
     if !game.wardens.fright_flashing() {
-        return Some("FRIGHT!".to_string());
+        return Some(format!("FRIGHT! {:.1}s", fright_seconds(game)));
     }
     let label = if reduced_flash {
-        "THE TURN ENDS "
+        "THE TURN ENDS"
     } else {
-        "FRIGHT "
+        "FRIGHT"
     };
-    Some(format!("{label}{}", fright_bar(game)))
+    Some(format!(
+        "{label} {:.1}s {}",
+        fright_seconds(game),
+        fright_bar(game)
+    ))
 }
 
 /// The 30-segment fright bar, filled from the left.
@@ -152,13 +183,15 @@ pub fn top_bar(game: &Game, _best: u32, reduced_flash: bool, max_width: usize) -
         // the player is hunting wardens (Time Attack sunseeds burn up
         // to 6 s of the 120 s limit). Append the same elapsed/budget
         // pair to the fright readout when the band has room: early
-        // (`FRIGHT! 42.3s / 120s`, 20 cells) and flashing (bar plus
-        // pair, 51 cells at the worst elapsed) both fit the 56-cell
-        // minimum band. When only the fright form fits (the
-        // reduced-flash flashing banner is 44 cells, so the pair
-        // overflows the minimum band at most elapsed values), the
-        // readout shows alone exactly as before: the clock never
-        // costs the player the fright signal.
+        // (`FRIGHT! 6.0s 42.3s / 120s`, 25 cells) and flashing
+        // (label, seconds left, and bar plus pair: exactly 56 cells
+        // at the worst realistic tail second and elapsed) both fit
+        // the 56-cell minimum band. When only the fright form fits
+        // (the reduced-flash flashing banner with its seconds is 49
+        // cells, so the pair overflows the minimum band at every
+        // elapsed), the readout shows alone exactly as before: the
+        // clock never costs the player the fright signal or its
+        // countdown.
         if clock.is_empty() {
             readout
         } else {
@@ -627,25 +660,27 @@ mod tests {
     fn mode_clock_rides_the_fright_row_in_the_compact_band() {
         use maze_chase_engine::modes::GameMode;
 
-        // Early fright: the badge alone is 7 cells, so the elapsed /
-        // budget pair appends whole at the 56-cell minimum band.
+        // Early fright: the counted badge alone is 12 cells, so the
+        // elapsed / budget pair appends whole at the 56-cell minimum
+        // band, after the turn's own seconds left.
         let mut attack = Game::with_mode(7, 1, GameMode::TimeAttack);
         attack.mode_t = 42.3;
         attack.wardens.start_fright(6.0);
         let bar = top_bar(&attack, 0, false, 56);
-        assert_eq!(bar[2], "FRIGHT! 42.3s / 120s", "got {:?}", bar[2]);
+        assert_eq!(bar[2], "FRIGHT! 6.0s 42.3s / 120s", "got {:?}", bar[2]);
         assert!(
             bar.iter().all(|l| l.chars().count() <= 56),
             "compact top bar lines must fit a 56-column band: {bar:?}"
         );
 
-        // Flashing tail: the 37-cell readout (label plus 30 segments)
-        // still carries the pair, worst realistic elapsed included.
+        // Flashing tail: the 42-cell readout (label, seconds left, and
+        // 30 segments) still carries the pair, worst realistic elapsed
+        // and tail second included, exactly filling the minimum band.
         attack.wardens.fright_t = 1.2;
         let bar = top_bar(&attack, 0, false, 56);
         assert!(
-            bar[2].starts_with("FRIGHT ") && bar[2].ends_with(" 42.3s / 120s"),
-            "flashing readout must carry the clock pair: {:?}",
+            bar[2].starts_with("FRIGHT 1.2s ") && bar[2].ends_with(" 42.3s / 120s"),
+            "flashing readout must carry seconds left and the clock pair: {:?}",
             bar[2]
         );
         assert_eq!(
@@ -654,36 +689,55 @@ mod tests {
             "the meter keeps its 30 segments beside the clock: {:?}",
             bar[2]
         );
-        assert_eq!(bar[2].chars().count(), 50, "got {:?}", bar[2]);
+        assert_eq!(bar[2].chars().count(), 55, "got {:?}", bar[2]);
         attack.mode_t = 119.9;
+        attack.wardens.fright_t = 1.5;
         let bar = top_bar(&attack, 0, false, 56);
         assert!(
-            bar[2].ends_with(" 119.9s / 120s") && bar[2].chars().count() == 51,
-            "worst elapsed flashing form fits the minimum band: {:?}",
+            bar[2].starts_with("FRIGHT 1.5s ")
+                && bar[2].ends_with(" 119.9s / 120s")
+                && bar[2].chars().count() == 56,
+            "worst elapsed flashing form exactly fits the minimum band: {:?}",
             bar[2]
         );
 
-        // Reduced-flash flashing banner is 44 cells: at most elapsed
-        // values the pair (57-58 cells) does not fit the minimum band,
-        // so the readout shows alone exactly as before. A short
-        // elapsed fits exactly (56 cells), and a wider band carries
-        // the pair at any elapsed.
+        // Reduced-flash flashing banner with its seconds is 49 cells:
+        // the pair overflows the minimum band at every elapsed (61
+        // cells even at a short one), so the counted readout shows
+        // alone there. A wider band carries the pair at short and
+        // mid elapsed (61 and exactly 62 cells), and the fallback
+        // returns at the worst elapsed.
         attack.mode_t = 42.3;
+        attack.wardens.fright_t = 1.2;
         let alone = fright_readout(&attack, true).expect("reduced banner");
+        assert_eq!(alone.chars().count(), 49, "got {alone:?}");
         let bar = top_bar(&attack, 0, true, 56);
-        assert_eq!(bar[2], alone, "fallback keeps the pre-existing readout");
+        assert_eq!(bar[2], alone, "fallback keeps the counted readout");
         attack.mode_t = 9.9;
         let bar = top_bar(&attack, 0, true, 56);
+        assert_eq!(
+            bar[2], alone,
+            "short elapsed still falls back at 56: {:?}",
+            bar[2]
+        );
+        let bar = top_bar(&attack, 0, true, 62);
         assert!(
-            bar[2].ends_with(" 9.9s / 120s") && bar[2].chars().count() == 56,
-            "short elapsed fills the minimum band exactly: {:?}",
+            bar[2].ends_with(" 9.9s / 120s") && bar[2].chars().count() == 61,
+            "a wider band carries the pair beside the banner: {:?}",
             bar[2]
         );
         attack.mode_t = 42.3;
         let bar = top_bar(&attack, 0, true, 62);
         assert!(
-            bar[2].ends_with(" 42.3s / 120s"),
-            "a wider band carries the pair beside the banner: {:?}",
+            bar[2].ends_with(" 42.3s / 120s") && bar[2].chars().count() == 62,
+            "mid elapsed exactly fills a 62-cell wider band: {:?}",
+            bar[2]
+        );
+        attack.mode_t = 119.9;
+        let bar = top_bar(&attack, 0, true, 62);
+        assert_eq!(
+            bar[2], alone,
+            "worst elapsed falls back at 62: {:?}",
             bar[2]
         );
 
@@ -695,19 +749,20 @@ mod tests {
         sprint.mode_t = 42.3;
         sprint.wardens.start_fright(6.0);
         let bar = top_bar(&sprint, 0, false, 56);
-        assert_eq!(bar[2], "FRIGHT! 42.3s / 300s", "got {:?}", bar[2]);
+        assert_eq!(bar[2], "FRIGHT! 6.0s 42.3s / 300s", "got {:?}", bar[2]);
         sprint.mode_t = f32::NAN;
         let bar = top_bar(&sprint, 0, false, 56);
-        assert_eq!(bar[2], "FRIGHT! 0.0s / 300s", "got {:?}", bar[2]);
+        assert_eq!(bar[2], "FRIGHT! 6.0s 0.0s / 300s", "got {:?}", bar[2]);
 
         // Untimed modes run no clock, so their fright rows are
-        // unchanged by the append.
+        // unchanged by the append apart from the seconds left they
+        // now carry themselves.
         for mode in [GameMode::Classic, GameMode::FrightFrenzy] {
             let mut game = Game::with_mode(7, 1, mode);
             game.mode_t = 42.3;
             game.wardens.start_fright(6.0);
             let bar = top_bar(&game, 0, false, 56);
-            assert_eq!(bar[2], "FRIGHT!", "{mode:?} fright row: {:?}", bar[2]);
+            assert_eq!(bar[2], "FRIGHT! 6.0s", "{mode:?} fright row: {:?}", bar[2]);
             game.wardens.fright_t = 1.2;
             let bar = top_bar(&game, 0, false, 56);
             assert!(
@@ -839,20 +894,186 @@ mod tests {
         g.wardens.start_fright(6.0);
         g.wardens.fright_t = 1.2;
         let readout = fright_readout(&g, false).expect("meter in the final window");
-        assert!(readout.starts_with("FRIGHT "));
-        assert_eq!(readout.chars().count(), 7 + 30);
+        assert!(readout.starts_with("FRIGHT 1.2s "));
+        assert_eq!(readout.chars().count(), 12 + 30);
         assert_eq!(readout.matches('█').count(), 24);
         assert_eq!(readout.matches('░').count(), 6);
         let reduced = fright_readout(&g, true).expect("reduced banner");
-        assert!(reduced.starts_with("THE TURN ENDS "));
+        assert!(reduced.starts_with("THE TURN ENDS 1.2s "));
+        assert_eq!(reduced.chars().count(), 19 + 30);
         assert_eq!(reduced.matches('█').count(), 24);
         assert_eq!(reduced.matches('░').count(), 6);
         g.wardens.fright_t = 2.0;
         let early = fright_readout(&g, false).expect("badge before the warning tail");
-        assert_eq!(early, "FRIGHT!");
+        assert_eq!(early, "FRIGHT! 2.0s");
         assert!(!early.contains('█') && !early.contains('░'));
         g.wardens.fright_t = 0.0;
         assert!(fright_readout(&g, false).is_none());
+    }
+
+    #[test]
+    fn fright_countdown_shows_in_panel_and_top_bar() {
+        use maze_chase_engine::modes::GameMode;
+
+        // No turn, no countdown anywhere.
+        let mut game = Game::new(1, 1);
+        assert_eq!(fright_readout(&game, false), None);
+        let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
+        assert!(
+            !panel.iter().any(|l| l.contains("FRIGHT")),
+            "an inactive turn paints no badge: {panel:?}"
+        );
+
+        // Early turn: the badge carries the seconds left in tenths,
+        // fresh and draining, in both surfaces.
+        game.wardens.start_fright(6.0);
+        assert_eq!(
+            fright_readout(&game, false).as_deref(),
+            Some("FRIGHT! 6.0s"),
+            "a fresh turn reads its full window in tenths"
+        );
+        let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
+        assert!(
+            panel.iter().any(|l| l == "FRIGHT! 6.0s"),
+            "side panel must show the seconds left: {panel:?}"
+        );
+        assert!(
+            panel.iter().all(|l| l.chars().count() <= 26),
+            "side panel lines must fit SIDE_PANEL_COLS: {panel:?}"
+        );
+        let bar = top_bar(&game, 0, false, 56);
+        assert_eq!(bar[2], "FRIGHT! 6.0s", "compact badge: {:?}", bar[2]);
+
+        game.wardens.fright_t = 2.34;
+        assert_eq!(
+            fright_readout(&game, false).as_deref(),
+            Some("FRIGHT! 2.3s"),
+            "the countdown reads tenths as it drains"
+        );
+        game.wardens.fright_t = 3.0;
+        let bar = top_bar(&game, 0, false, 56);
+        assert_eq!(bar[2], "FRIGHT! 3.0s", "drained badge: {:?}", bar[2]);
+
+        // The longest genuine window (level-1 frenzy, 24 s) fits both
+        // surfaces: 13 cells in the 26-column panel and the 56-cell
+        // compact band.
+        let mut frenzy = Game::with_mode(7, 1, GameMode::FrightFrenzy);
+        frenzy.wardens.start_fright(24.0);
+        assert_eq!(
+            fright_readout(&frenzy, false).as_deref(),
+            Some("FRIGHT! 24.0s")
+        );
+        let panel = side_panel(&frenzy, 0, "off", "truecolor-cells", false);
+        assert!(
+            panel.iter().any(|l| l == "FRIGHT! 24.0s"),
+            "frenzy side panel must show the seconds left: {panel:?}"
+        );
+        assert!(
+            panel.iter().all(|l| l.chars().count() <= 26),
+            "frenzy panel lines must fit SIDE_PANEL_COLS: {panel:?}"
+        );
+        let bar = top_bar(&frenzy, 0, false, 56);
+        assert_eq!(
+            bar[2], "FRIGHT! 24.0s",
+            "frenzy compact badge: {:?}",
+            bar[2]
+        );
+
+        // Flashing tail: the seconds ride the label before the meter,
+        // so the panel wrap keeps them on the label line (18 cells
+        // for the reduced banner) and the meter still wraps to two
+        // 15-segment lines: three panel lines, exactly as before.
+        game.wardens.fright_t = 1.2;
+        let lines = fright_lines(&game, false, 26);
+        assert_eq!(lines.len(), 3, "flashing panel lines: {lines:?}");
+        assert_eq!(lines[0], "FRIGHT 1.2s", "label line: {lines:?}");
+        assert_eq!(
+            lines[1].matches('█').count() + lines[1].matches('░').count(),
+            15,
+            "first meter line keeps 15 segments: {lines:?}"
+        );
+        assert_eq!(
+            lines[2].matches('█').count() + lines[2].matches('░').count(),
+            15,
+            "second meter line keeps 15 segments: {lines:?}"
+        );
+        let reduced = fright_lines(&game, true, 26);
+        assert_eq!(
+            reduced.len(),
+            3,
+            "reduced flashing panel lines: {reduced:?}"
+        );
+        assert_eq!(reduced[0], "THE TURN ENDS 1.2s", "banner line: {reduced:?}");
+        let panel = side_panel(&game, 0, "off", "truecolor-cells", true);
+        assert!(
+            panel.iter().any(|l| l == "THE TURN ENDS 1.2s"),
+            "reduced side panel must show the seconds left: {panel:?}"
+        );
+        assert!(
+            panel.iter().all(|l| l.chars().count() <= 26),
+            "reduced panel lines must fit SIDE_PANEL_COLS: {panel:?}"
+        );
+        let bar = top_bar(&game, 0, false, 56);
+        assert!(
+            bar[2].starts_with("FRIGHT 1.2s ") && bar[2].chars().count() == 42,
+            "flashing compact readout: {:?}",
+            bar[2]
+        );
+        let bar = top_bar(&game, 0, true, 56);
+        assert!(
+            bar[2].starts_with("THE TURN ENDS 1.2s ") && bar[2].chars().count() == 49,
+            "reduced flashing compact readout: {:?}",
+            bar[2]
+        );
+        assert!(
+            bar.iter().all(|l| l.chars().count() <= 56),
+            "compact top bar lines must fit a 56-column band: {bar:?}"
+        );
+
+        // Hostile window lengths read as zero while the (valid) timer
+        // still shows the badge, and an over-long timer clamps to the
+        // window that started the turn, mirroring the desktop helper.
+        for bad_total in [0.0, -5.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            game.wardens.fright_t = 3.0;
+            game.wardens.fright_total = bad_total;
+            assert_eq!(
+                fright_readout(&game, false).as_deref(),
+                Some("FRIGHT! 0.0s"),
+                "hostile fright_total {bad_total} reads as zero"
+            );
+        }
+        game.wardens.fright_total = 6.0;
+        game.wardens.fright_t = 99.0;
+        assert_eq!(
+            fright_readout(&game, false).as_deref(),
+            Some("FRIGHT! 6.0s"),
+            "an over-long timer clamps to the started window"
+        );
+        game.wardens.fright_t = 1.2;
+        game.wardens.fright_total = 1.0;
+        assert!(
+            fright_readout(&game, false)
+                .expect("clamped tail readout")
+                .starts_with("FRIGHT 1.0s "),
+            "an over-long tail timer clamps to the started window too"
+        );
+        for bad in [f32::NAN, f32::NEG_INFINITY, -5.0, 0.0] {
+            game.wardens.fright_t = bad;
+            game.wardens.fright_total = 6.0;
+            assert_eq!(
+                fright_readout(&game, false),
+                None,
+                "hostile fright_t {bad} is not active and paints no badge"
+            );
+        }
+        // An infinite timer counts as active (`> 0`) but the seconds
+        // guard reads it as zero, exactly like the desktop helper.
+        game.wardens.fright_t = f32::INFINITY;
+        assert_eq!(
+            fright_readout(&game, false).as_deref(),
+            Some("FRIGHT! 0.0s"),
+            "an infinite timer reads as zero seconds"
+        );
     }
 
     #[test]

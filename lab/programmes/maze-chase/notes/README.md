@@ -904,15 +904,90 @@ with no valid started window reads `0.0S` on the badge row (the
 badge itself still shows, since activation checks `fright_t`);
 production always sets both fields together in `start_fright`.
 
+## Done (2027-01-02 session): fright countdown seconds in terminal HUD
+
+Probe before (temporary terminal test, deleted after measuring;
+`fright_readout`/`top_bar`/`side_panel` at the 26-column panel and
+56-cell compact band): early readouts at 6.0 s, 3.0 s, and the
+level-1 frenzy 24.0 s were all identical `FRIGHT!` (7 cells) in both
+surfaces, so the remaining turn was invisible until the final 1.5 s
+segment meter joined. Candidate counted forms measure 13 cells for
+the longest genuine early line (`FRIGHT! 24.0s`, inside the panel),
+42 for the flashing readout with seconds between label and meter
+(`FRIGHT 1.2s ` plus 30 segments), and 49 for the reduced-flash
+banner (`THE TURN ENDS 1.2s ` plus 30), all inside the 56-cell band;
+the flashing normal readout plus the worst realistic Time Attack
+pair (` 119.9s / 120s` at a 1.5 s tail second) measures exactly 56.
+The engine sets `fright_t` and `fright_total` together in
+`start_fright`, so the started window is the clamp, exactly as the
+desktop helper landed yesterday. Fix, terminal layer only (no
+engine or wasm change):
+
+- `crates/terminal/src/chrome.rs`: a `fright_seconds` helper reads
+  `fright_t` clamped to `fright_total` (non-finite or negative
+  remaining time, or a window length that is not positive and
+  finite, reads as 0), mirroring the desktop helper, and
+  `fright_readout` appends the seconds in tenths after the label
+  with the panel's lowercase `s`: `FRIGHT! 6.0s` early,
+  `FRIGHT 1.2s` plus the meter in the tail, and
+  `THE TURN ENDS 1.2s` for reduced flash. Putting the seconds
+  between label and meter keeps them on the label line when
+  `fright_lines` wraps the panel meter beneath it (11 and 18 cells,
+  meter still two 15-segment lines, so flashing stays three panel
+  lines and early stays one). The compact clock ride-along keeps its
+  fit-or-fallback rule on the joined counted readout.
+- Docs: `docs/terminal.md` (layout paragraph), the extra-modes row
+  of `docs/feature-matrix.md`, HTML regenerated (15 docs, 2 written).
+
+Measured after: the new
+`fright_countdown_shows_in_panel_and_top_bar` test pins fresh and
+draining tenths in both surfaces, the frenzy 24.0 s line fitting
+panel and band, the flashing panel wrap (label line carries the
+seconds, 15+15 segments, line counts unchanged), hostile window
+lengths reading 0.0s, over-long timers clamping to the started
+window, a hostile timer painting no badge (an infinite timer is
+active but reads 0.0s through the guard), and every line fitting
+26/56. The updated `mode_clock_rides_the_fright_row` test pins the
+early attack form `FRIGHT! 6.0s 42.3s / 120s` (25 cells), the worst
+flashing form exactly filling the minimum band (56), the reduced
+fallback at 56 at every elapsed (61 cells even at 9.9 s), and a
+62-cell band carrying the pair at 9.9 s (61) and 42.3 s (exactly
+62) with the fallback back at 119.9 s. The committed
+`tester_fright_badge` suite is strengthened to the counted forms
+for the early badge, both flashing labels, and the panel wrap. Full
+check green (661 tests, verify 19/19, wasm byte-identical at 213,829
+bytes, sha256 8aeee184243f5fc43d84e99c0d063e812bea0de20affc5e597dd103f53a11a5d).
+
+Ruled out by measurement: seconds after the meter (the panel wrap
+splits at the first segment glyph, so trailing seconds would be
+chunked as meter characters on the last bar line instead of riding
+the label); keeping the old short-elapsed reduced-tail fit by
+dropping the tail seconds there (the tail second is always a
+4-character form and the normal flashing worst case still fits
+exactly, so only the reduced banner plus clock pair overflows);
+an elapsed-only clock fallback in the reduced tail (every other
+clock surface speaks the pair, and the counted readout alone now
+carries the more urgent deadline there). Tradeoff accepted: the
+fright row changes every 0.1 s while a turn runs (the tail already
+repaints its segments), and in the narrowest reduced-flash tail the
+clock pair no longer fits at any elapsed (before this session it
+fit at short elapsed), so the countdown takes precedence over the
+ride-along clock there while wider bands still carry both.
+
+Also probed this session (no change made): the browser HUD badge
+is still static (`FRIGHT!` / `THE TURN ENDS` text in
+`web/maze-chase.js`) and the shipped wasm exports no fright
+seconds-left, so the browser remains the last static-badge surface.
+
 ## Next steps
 
-1. The same fright countdown seconds in the terminal HUD (side
-   panel badge and compact top bar) and the browser HUD badge.
-   Measure first: the compact terminal fright row already carries
-   the Time Attack clock pair since 2026-12-31, so the combined
-   fit at the 56-cell minimum band decides the form there; the
-   browser badge needs an exported seconds-left like the relish
-   one and a width check at the narrowest landscape HUD.
+1. The same fright countdown seconds in the browser HUD badge.
+   Measure first: it needs an exported seconds-left like the relish
+   one (`mc_relish_seconds_left` precedent, clamped to the started
+   window in Rust) and a width check at the narrowest landscape HUD
+   (the 480x320 aside measured in the relish-badge session), plus a
+   decision on whether the phone strip groove should drain over
+   the whole turn instead of only the tail.
 2. The relish value still lives only in the full HUD below the
    fold on short stacked phones (the countdown now drains in the
    strip). Measured text forms still do not fit 320 px at

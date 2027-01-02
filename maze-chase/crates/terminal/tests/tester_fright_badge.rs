@@ -26,9 +26,9 @@ fn fright_badge_covers_the_whole_active_window() {
 
     let readout = fright_readout(&game, false)
         .expect("active fright must show a HUD badge before the final 1.5 s");
-    assert!(
-        readout.contains("FRIGHT"),
-        "early fright badge must name the fright, got {readout:?}"
+    assert_eq!(
+        readout, "FRIGHT! 3.0s",
+        "early fright badge must name the fright and its seconds left"
     );
 
     let panel = side_panel(&game, 0, "off", "truecolor-cells", false);
@@ -60,7 +60,10 @@ fn fright_meter_is_thirty_shape_distinct_segments() {
     assert_eq!(readout.matches('█').count(), 24);
 
     let reduced = fright_readout(&late, true).expect("reduced-flash tail banner");
-    assert!(reduced.starts_with("THE TURN ENDS "), "got {reduced:?}");
+    assert!(
+        reduced.starts_with("THE TURN ENDS 1.2s "),
+        "got {reduced:?}"
+    );
     assert_eq!(reduced.matches('█').count(), 24);
     assert_eq!(reduced.matches('░').count(), 6);
 
@@ -88,18 +91,25 @@ fn fright_meter_is_thirty_shape_distinct_segments() {
 #[test]
 fn fright_lines_wrap_the_fixed_meter_inside_a_narrow_panel() {
     let late = active_fright(1.2);
-    for reduced in [false, true] {
+    for (reduced, label) in [(false, "FRIGHT 1.2s"), (true, "THE TURN ENDS 1.2s")] {
         let lines = fright_lines(&late, reduced, 26);
         assert!(
             lines.iter().all(|line| line.chars().count() <= 26),
             "{lines:?}"
+        );
+        assert_eq!(
+            lines[0], label,
+            "the seconds left ride the label line the meter wraps under: {lines:?}"
         );
         let bar: String = lines.iter().skip(1).cloned().collect();
         assert_eq!(bar.matches('█').count(), 24, "{lines:?}");
         assert_eq!(bar.matches('░').count(), 6, "{lines:?}");
     }
     let early = active_fright(3.0);
-    assert_eq!(fright_lines(&early, false, 26), vec!["FRIGHT!".to_string()]);
+    assert_eq!(
+        fright_lines(&early, false, 26),
+        vec!["FRIGHT! 3.0s".to_string()]
+    );
 }
 
 fn app_dir(name: &str) -> PathBuf {
@@ -148,7 +158,7 @@ fn fright_readout_fits_the_rendered_side_panel_and_top_bar() {
         "every top-bar line must fit {} cells: {lines:?}",
         bar.w
     );
-    assert!(lines[2].contains("TURN ENDS"), "got {:?}", lines[2]);
+    assert!(lines[2].contains("TURN ENDS 1.2s"), "got {:?}", lines[2]);
     assert!(lines[1].contains("DOTS"), "got {:?}", lines[1]);
     assert_eq!(
         lines[1].matches('█').count() + lines[1].matches('░').count(),

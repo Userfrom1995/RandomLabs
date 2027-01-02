@@ -206,13 +206,20 @@ scale is the floor) and keeps the plan that covers the most of the
 window, breaking ties by tile squareness, chrome, area, and width.
 Every scale gets the best chrome it can host: a right-hand side panel with score, best, lives, level, mode
 clock (elapsed tenths against the timed budget: the 300 s sprint par or the 120 s time-attack limit, and no clock in untimed modes), tune, tier, and controls when the board leaves room, a three-row
-HUD band above the board when only rows are tight (its MODE line carries the same elapsed/budget clock, and when a fright badge takes that row in a timed mode the clock rides the badge row appended after it, for example `FRIGHT! 42.3s / 120s`, whenever the band width allows; in the narrowest reduced-flash flashing tail the pair would overflow the band, so the badge shows alone there exactly as before), or just the bottom
+HUD band above the board when only rows are tight (its MODE line carries the same elapsed/budget clock, and when a fright badge takes that row in a timed mode the clock rides the badge row appended after it, after the turn's own seconds left, for example `FRIGHT! 6.0s 42.3s / 120s`, whenever the band width allows; in the narrowest reduced-flash flashing tail the pair would overflow the band, so the counted badge shows alone there), or just the bottom
 hint line in the tightest rooms. While a bonus relish is ripe, the
 side panel RELISH row and the compact band's `R+value` badge also
 show the seconds left before it fades in tenths (for example
 `RELISH +1000 9.5s`), clamped to the 9.5 s tuning window, on the
 same rows at every window size. In the compact band the countdown
-is dropped, never the value, when both do not fit. Wide-short rooms
+is dropped, never the value, when both do not fit. While a fright
+turn runs, the side-panel fright badge and the compact band's fright
+row likewise show the seconds left in tenths after the label (for
+example `FRIGHT! 6.0s` early, `FRIGHT 1.2s` before the 30-segment
+meter in the final 1.5 s, and the reduced-flash banner
+`THE TURN ENDS 1.2s`), clamped to the window that started the turn,
+on the same rows at every width; the panel wraps the meter under the
+labelled line exactly as before. Wide-short rooms
 reach wide-short scales (7x1, 8x1) and tall rooms reach tall ones (2x2 through 4 rows)
 instead of collapsing to a single derived diagonal: the fitted plan
 uses the best scale the grid can place, and the measured sweep floor is
