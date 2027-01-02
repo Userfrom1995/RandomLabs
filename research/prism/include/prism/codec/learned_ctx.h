@@ -162,9 +162,10 @@ int learned_coarse_num();
 void learned_set_coarse_num(int v);
 // Coarse context variant: 0 = (symtype, orient, level), 1 = + parent_sig,
 // 2 = + parent_sig + (fc+dg > 0), 13 = + parent-magnitude bucket
-// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant). Values 3-12 and
-// 14-16 are probe variants measured against the code-243 base (see the
-// programme notes); other values fall back to 0.
+// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant), 19 = pmag
+// buckets (<3, 3-4, 5-6, >=7; the shipped code-248+ variant). Values 3-12,
+// 14-18, 20-21 and 30-43 are probe variants measured against code-243 /
+// code-251 bases (see the programme notes); other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
 // Optional per-symtype coarse EMA rates (num over 128). Stored value -1
@@ -214,8 +215,12 @@ float learned_blend_for_sym(int sym);
 // MLP weight-set selection: 0 = the historical baked weights
 // (learned_ctx_data.inc, output clamped to [0.02, 0.98]); 1 = the second
 // baked set (learned_ctx_data2.inc, fine-tuned on production-walk samples,
-// output clamped to [0.001, 0.999]). Default 0 so every existing stream
-// decodes unchanged; production selects set 1 only via learned code 246.
+// output clamped to [0.001, 0.999]); 2 = the third baked set
+// (learned_ctx_data3.inc, fine-tuned from set 1 on lc-populated
+// production-walk samples, wide clamp as set 1; it expects lc_mag/lc_sig
+// fed to the prior, unlike set 1 on the residual path). Default 0 so every
+// existing stream decodes unchanged; production selects set 1 only via
+// learned code 246+ and set 2 only via learned codes 253/254.
 int learned_mlp_set();
 void learned_set_mlp_set(int v);
 
@@ -397,6 +402,69 @@ struct LearnedModel {
                 return base * 8u + ((f.pmag >= 6 ? 3u : (f.pmag >= 4 ? 2u :
                        (f.pmag >= 2 ? 1u : 0u))) * 2u +
                        (f.nmag >= 4 ? 1u : 0u));
+            // Probe keys 30-43: key-19 pmag buckets (<3, 3-4, 5-6, >=7)
+            // crossed with one binary digit (pool 72*4*2 = 576, unchanged).
+            // 30-37 split on sib_mag (the already-coded sibling-orientation
+            // magnitude the coarse key pools over while the fine key has
+            // split on sib_mag >= 2 since code 249); 38-40 on pplag;
+            // 41-43 are control digits (neighbour-present, parent_sig,
+            // strong neighbour) crossed with the same pmag buckets.
+            case 30: // probe: key19 x sib_mag >= 2 (all symtypes)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.sib_mag >= 2 ? 1u : 0u));
+            case 31: // probe: key19 x sib_mag > 0
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.sib_mag > 0 ? 1u : 0u));
+            case 32: // probe: key19 x sib_mag >= 3
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.sib_mag >= 3 ? 1u : 0u));
+            case 33: // probe: key19 x sib_mag >= 4
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.sib_mag >= 4 ? 1u : 0u));
+            case 34: // probe: key19 x (sib_mag >= 2 for significance bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        ((f.symtype == 0 && f.sib_mag >= 2) ? 1u : 0u));
+            case 35: // probe: key19 x (sib_mag >= 2 for sign/ref bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        ((f.symtype != 0 && f.sib_mag >= 2) ? 1u : 0u));
+            case 36: // probe: key19 x (sib_mag >= 2 for sign bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        ((f.symtype == 1 && f.sib_mag >= 2) ? 1u : 0u));
+            case 37: // probe: key19 x (sib_mag >= 2 for refinement bits only)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        ((f.symtype == 2 && f.sib_mag >= 2) ? 1u : 0u));
+            case 38: // probe: key19 x pplag > 0
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.pplag > 0 ? 1u : 0u));
+            case 39: // probe: key19 x pplag >= 2
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.pplag >= 2 ? 1u : 0u));
+            case 40: // probe: key19 x pplag >= 3
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.pplag >= 3 ? 1u : 0u));
+            case 41: // probe: key19 x neighbour-present (fc + dg > 0)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        ((f.fc + f.dg) > 0 ? 1u : 0u));
+            case 42: // probe: key19 x parent_sig
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.parent_sig ? 1u : 0u));
+            case 43: // probe: key19 x strong-neighbour bit (nmag >= 4)
+                return base * 8u + ((f.pmag >= 7 ? 3u : (f.pmag >= 5 ? 2u :
+                        (f.pmag >= 3 ? 1u : 0u))) * 2u +
+                        (f.nmag >= 4 ? 1u : 0u));
             default:
                 return base;
         }

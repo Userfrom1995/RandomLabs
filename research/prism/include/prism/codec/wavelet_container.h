@@ -182,6 +182,22 @@ constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM6
 // gain concentrates in kodim20, -627 B further).
 constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18 = 251; // code 250 with fine lc_mag 3-bucket split for significance bits (mode 83, lc zeroed in the MLP prior), sig blend 0.18 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12 = 252; // code 251 with significance blend 0.12 (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
+// Rate digit 13 (code 253) is code 251 with the third baked MLP weight set
+// (learned_ctx_data3.inc, fine-tuned from set 1 on lc-populated
+// production-walk samples) fed the real lc_mag/lc_sig features
+// (learned_lc_mlp stays on, unlike codes 251/252 which zero them).
+// Both contexts already split on lc_mag (fine mode 83 since code 251;
+// the coarse lc split of the rejected e0033 attempt is not included),
+// while the prior still saw lc == 0 on the residual walk: set 1 fed lc
+// measures worse held-out (0.31884 vs 0.31592 nats, dump-mlp-samples
+// stride 64, train on 18 images / held out kodim01/05/06/13/20/24), but
+// the lc-fed fine-tune measures 0.31433 held-out. Probed full-24 at the
+// production winning colours and predictor sets (bench-subband with
+// --mlp-set 2 --lc-mlp 1, probe base reproduced every production stream
+// exactly): raw -19876 B against the code-251/252 production stream,
+// wins 24/24 (smallest kodim23 -551 B, largest kodim20 at the blend-0.18
+// point); blend 0.12 measured -18230 B, so only the 0.18 form ships.
+constexpr uint8_t LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1 = 253; // code 251 with third MLP set fed lc features (rate digit selects variant; fine rates pinned 2/2/2 in the guard)
 
 struct WaveletHeader {
     // Colour transform applied before the wavelet lift (ColorTransform id).

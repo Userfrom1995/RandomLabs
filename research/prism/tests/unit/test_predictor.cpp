@@ -292,7 +292,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18,
-                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12};
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12,
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -419,6 +420,20 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     EXPECT_EQ(frame_wavelet_decode(lc83b12), r);
     EXPECT_EQ(frame_wavelet_decode(lc83), r);
     EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    // Interleave: the lc-fed third-MLP-set stream (code 253, set 2 with
+    // lc features fed to the prior) must decode pixel-exact after the
+    // lc-zeroed set-1 streams ran, and vice versa (the guard must
+    // restore both the MLP set selection and the lc-mlp gate).
+    auto lcset2 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1);
+    EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    EXPECT_EQ(frame_wavelet_decode(lcset2), r);
+    EXPECT_EQ(frame_wavelet_decode(lc83), r);
+    EXPECT_EQ(frame_wavelet_decode(lcset2), r);
+    EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
     EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
 }
 

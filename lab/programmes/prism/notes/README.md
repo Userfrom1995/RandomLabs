@@ -999,6 +999,62 @@ The best summaries are `research-complete-negative-ledger.md` and
   the full variant viable in principle; the dump tooling now
   records real lc values under modes 73-86).
 
+- 2027-01-02 (lc-fed third MLP set, code 253): first probed the
+  coarse-sib split left open by e0033 (new probe-only coarse keys
+  30-43: key-19 pmag buckets crossed with sib_mag bits at thresholds
+  >0/>=2/>=3/>=4, all-symtype and per-symtype forms, plus pplag,
+  neighbour-present, parent_sig and nmag controls; all fit the
+  existing 576-entry coarse pool). Sample-8 at code-251/252 settings
+  (probe base reproduced every production stream exactly): every
+  variant was noise (key 30 sib>=2 +174 B, key 33 sib>=4 -107 B
+  winning 6/8, key 32 -92 B, pplag keys -10..+48 B, controls +503 to
+  +1978 B), so a coarse second split on top of key 19 is dead at the
+  251 point and those keys stay as probe tooling only. Shipped
+  instead the other lc-family leftover: an MLP prior trained with lc
+  populated. `dump-mlp-samples` now sets fine mode 83 so the dump
+  records real lc values (stride 64, 19,388,456 samples, 24 images x
+  6 colours at predictor set 0; lc_mag > 0 on 40.3% of records).
+  Held-out protocol (train on 18 images, held out kodim01/05/06/13/
+  20/24; aggregated packed-feature counts, 492856 train / 327370
+  held keys; wide clamp): set 1 lc-zeroed (production) 0.31592 nats
+  (matches e0028), set 1 lc-fed 0.31884, fine-tune of set 1 with lc
+  fed (Adam lr 0.003, 60 epochs, weighted BCE) 0.31433 held-out
+  (sig 0.22131 -> 0.21967, sign 0.68454 -> 0.68208, ref 0.64198 ->
+  0.64145). Shipped: the same fine-tune on all 24 images as baked
+  set index 2 (learned_ctx_data3.inc, wide clamp; setter accepts
+  0..2 and the memoisation cache key widens to set*4 bits, so set-0
+  and set-1 streams are byte-identical: probe base re-verified
+  exact after wiring). Code 253 (pseudo_idx 13 rate digit 13) is
+  code 251 with set 2 and lc fed to the prior (learned_lc_mlp stays
+  on; 251/252 zero it). Full-24 probe at the production winning
+  colours/pred-sets (bench-subband --mlp-set 2 --lc-mlp 1): raw
+  -19876 B, wins 24/24 (smallest kodim23 -551 B); blend 0.12 form
+  -18230 B and winner-blend pair point -19853 B, so only the
+  blend-0.18 single code ships. The mux trials 253 at
+  best_stream_ct in place of the code-250 trial at unchanged encode
+  count (audit this session: production beats a code-250 candidate
+  on all 24, +9663 B total, so the retained 251/252 trials cover
+  it; decoder still accepts 250); the pred-set-1 trial then follows
+  code 253 when it wins. Full-24 production encodes with the new
+  binary matched the probe total exactly: 11041507 to 11021631 B
+  (-19876 B; all 24 streams code 253), harness metric 3.11438
+  computed with the bench.py formula from the parallel encodes
+  (vs 3.12000). All 24 new streams decode pixel-exact (cmp of
+  decoded pixels vs sources), all 24 pre-change streams decode
+  pixel-exact with the new binary, deterministic re-encode
+  (identical sha256 on kodim01/07), CRC rejects corruption.
+  Sequential kodim01 effort-3 encode 57.7 s on this slow session
+  runner (trial count unchanged; CI-class statement unchanged).
+  check.sh 272/272 (ResidualRoundtripLearnedCode extended to code
+  253 + set-2/lc interleave checks) + fuzz 300 PASS. Left in this
+  family: a blend-0.12 set-2 second code (full-24 pair oracle over
+  the single 253 was not measured beyond the winner-blend point
+  -19853 B, so at most tens of bytes), retraining the set-2 prior
+  on predictor-set-1 residuals as well (dump pooled set-0 residuals
+  only; six production streams code set-1 residuals), and a
+  from-scratch lc-fed MLP (fine-tuning matched scratch on the
+  lc-zeroed walk in e0028, untested with lc populated).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -1126,5 +1182,14 @@ magnitudes on the residual path) is now in place behind the
 learned_lc_mlp gate, so an MLP retrain with lc populated, or a
 coarse-context lc split, are probe-flag experiments now rather
 than plumbing projects.
+
+Resolved 2027-01-02: the coarse-context lc split was critic-rejected
+(e0033, codes 253/254 on the attempt branch; not on main), and a
+coarse sib_mag second split probed this session (keys 30-43) is
+dead at the code-251 point (sample-8 within noise). The lc-fed MLP
+retrain shipped instead as code 253 (third baked set, lc fed to the
+prior; held-out 0.31433 vs 0.31592 nats; -19876 B full-24, expected
+3.11438; see the session entry). Both contexts split on lc while
+the production prior now also sees it on code-253 streams.
 
 Update this list as sessions resolve ideas.
