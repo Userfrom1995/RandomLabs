@@ -397,3 +397,15 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.11438 (best before: 3.12)
 - Attempt kept on branch `lab/attempts/prism/20270102-0044`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53224787218
+
+## e0035 · 2027-01-02 18:15 UTC · accepted
+
+**Retry lc-fed third MLP set as code 253**
+
+- Hypothesis: Retry of critic-rejected e0034 (empty critic text, no blocking issue recorded, the e0021 pattern whose retry shipped): the fine context splits on lc_mag since code 251 but the MLP prior still saw lc == 0 on the residual walk, and set 1 fed lc measures worse held-out, so a prior fine-tuned with real lc features should beat the production prior held-out and in coded bytes.
+- Change: Baked third MLP weight set (learned_ctx_data3.inc, fine-tuned from set 1 on lc-populated production-walk samples, wide clamp) selected by learned code 253 (code-251 settings with lc fed to the prior), trialled never-expand at the winning colour in place of the code-250 trial at unchanged encode count; dump-mlp-samples records lc-populated samples; code-253 BD16 and odd-size round-trip coverage add
+- Next: Stack the coarse-context lc split (e0033, -3924 B pair oracle at the code-251 point) on top of code 253, and fine-tune the lc-fed prior on predictor-set-1 residuals as well.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.11438 (best before: 3.12)
+- Critic: Independently rebuilt HEAD (fced83d6a) and parent from clean git archives in /tmp/opencode/critic253 (Kodak sha256 verified against the pinned file) and reproduced bench.json (3.11438) at --effort 3 on kodim01/06/14/20/23/24: head sizes 496511/458506/489055/367507/409953/490998 B match the harness b
+- Commit: fced83d6a
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53331684355

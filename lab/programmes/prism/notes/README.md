@@ -999,6 +999,62 @@ The best summaries are `research-complete-negative-ledger.md` and
   the full variant viable in principle; the dump tooling now
   records real lc values under modes 73-86).
 
+- 2027-01-02 (lc-fed third MLP set retry, code 253): re-shipped the
+  lc-fed MLP prior from the critic-rejected e0034 attempt (branch
+  lab/attempts/prism/20270102-0044). Concrete reason to retry: the
+  ledger records an empty critic text and no blocking issue for
+  e0034, the same pattern as e0021, whose retry shipped in e0026
+  with added coverage; this retry adds the coverage the attempt
+  lacked (code-253 round-trips at BD16 and on an odd-size 37x29
+  raster in ResidualRoundtripBd16, on top of the attempt's
+  interleave checks) and drops the dead coarse probe keys 30-43 the
+  attempt had left in learned_ctx.h (measured dead at the code-251
+  point in that session, no code selects them). Hypothesis: the
+  fine context splits on lc_mag since code 251 but the MLP prior
+  still saw lc == 0 on the residual walk, and set 1 fed lc measures
+  worse held-out, so a prior fine-tuned with real lc features
+  should beat the production prior held-out and in coded bytes.
+  Baseline binary reproduced the accepted 11041507 B exactly
+  (audit from e0032 stands: code 251 wins 17/24, code 252 wins
+  kodim06/11/15/19/20/21/22, pred-set 1 on kodim01/05/06/07/13/20).
+  Dump tooling now records lc-populated samples (fine mode 83;
+  stride 64 re-dump this session on the held-out six images:
+  4997476 samples, 327370 distinct keys, lc_mag > 0 on 43.5%).
+  Independently re-measured held-out BCE on that dump (numpy
+  float32 forward, wide clamp, aggregated counts): production set 1
+  lc-zeroed 0.31592 nats (matches e0028), set 1 lc-fed 0.31884,
+  shipped set 2 lc-fed 0.31313 (the shipped weights were fine-tuned
+  on all 24 images, so those six are in-sample for the shipped
+  file; the e0034 train-on-18 recipe measured 0.31433 held-out),
+  set 2 lc-zeroed 0.31701. Shipped form unchanged from the attempt:
+  baked set index 2 (learned_ctx_data3.inc, fine-tuned from set 1,
+  Adam lr 0.003, 60 epochs, weighted BCE), selected by learned
+  code 253 (code-251 settings with lc fed to the prior; the guard
+  installs/restores the set selection and memoisation cache key,
+  so set-0/set-1 streams decode unchanged). The mux trials 253 at
+  best_stream_ct in place of the code-250 trial at unchanged
+  encode count (production beats a code-250 candidate on all 24,
+  +9663 B total); the pred-set-1 trial then follows 253 when it
+  wins. Full-24 production encodes with the new binary matched
+  the attempt exactly: 11041507 to 11021631 B (-19876 B; wins
+  24/24, smallest kodim23 -551 B, largest kodim14 -1103 B),
+  harness metric 3.11438 measured locally by sequential bench.sh
+  (687.7 s; per-image sizes identical to the parallel encodes and
+  to the attempt's report). All 24 new streams decode pixel-exact
+  (cmp of decoded pixels vs sources), pre-change streams decode
+  pixel-exact with the new binary (spot-checked on six images,
+  full coverage via the unit tests), deterministic re-encode
+  (identical sha256 on kodim01), CRC rejects corruption.
+  Sequential kodim01 effort-3 encode 27.2 s new vs 26.8 s baseline
+  binary back-to-back on this runner (trial count unchanged; 30 s
+  limit). check.sh 272/272 + fuzz 300 PASS. Left in this family:
+  stacking the coarse-context lc split (e0033, -3924 B pair oracle
+  at the code-251 point) on top of code 253 is untested; fine-tuning
+  the lc-fed prior also on predictor-set-1 residuals (the dump
+  pooled set-0 residuals only, while six production streams code
+  set-1 residuals); a from-scratch lc-fed MLP; and a blend-0.12
+  second set-2 code (at most tens of bytes by the e0034 pair point).
+
 ## Open ideas worth a session
 
 1. JPEG XL style self-correcting weighted predictor (four sub-predictors,
@@ -1126,5 +1182,12 @@ magnitudes on the residual path) is now in place behind the
 learned_lc_mlp gate, so an MLP retrain with lc populated, or a
 coarse-context lc split, are probe-flag experiments now rather
 than plumbing projects.
+
+Resolved 2027-01-02 (later): the lc-fed MLP retrain shipped as code
+253 on a retry of the critic-rejected e0034 attempt (third baked
+set, lc fed to the prior; -19876 B full-24, expected 3.11438; see
+the session entry at the end of the Sessions list). The separate
+coarse-context lc split (e0033, -3924 B at the code-251 point) is
+still untested on top of code 253.
 
 Update this list as sessions resolve ideas.

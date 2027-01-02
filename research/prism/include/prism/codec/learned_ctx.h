@@ -162,9 +162,10 @@ int learned_coarse_num();
 void learned_set_coarse_num(int v);
 // Coarse context variant: 0 = (symtype, orient, level), 1 = + parent_sig,
 // 2 = + parent_sig + (fc+dg > 0), 13 = + parent-magnitude bucket
-// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant). Values 3-12 and
-// 14-16 are probe variants measured against the code-243 base (see the
-// programme notes); other values fall back to 0.
+// (pmag < 2, 2-3, 4-5, >= 6; the shipped code-245 variant), 19 = pmag
+// buckets (<3, 3-4, 5-6, >=7; the shipped code-248+ variant). Values 3-12
+// and 14-18, 20-21 are probe variants measured against the code-243 base
+// (see the programme notes); other values fall back to 0.
 int learned_coarse_key();
 void learned_set_coarse_key(int v);
 // Optional per-symtype coarse EMA rates (num over 128). Stored value -1
@@ -214,8 +215,12 @@ float learned_blend_for_sym(int sym);
 // MLP weight-set selection: 0 = the historical baked weights
 // (learned_ctx_data.inc, output clamped to [0.02, 0.98]); 1 = the second
 // baked set (learned_ctx_data2.inc, fine-tuned on production-walk samples,
-// output clamped to [0.001, 0.999]). Default 0 so every existing stream
-// decodes unchanged; production selects set 1 only via learned code 246.
+// output clamped to [0.001, 0.999]); 2 = the third baked set
+// (learned_ctx_data3.inc, fine-tuned from set 1 on lc-populated
+// production-walk samples, wide clamp as set 1; it expects lc_mag/lc_sig
+// fed to the prior, unlike set 1 on the residual path). Default 0 so every
+// existing stream decodes unchanged; production selects set 1 only via
+// learned code 246+ and set 2 only via learned code 253.
 int learned_mlp_set();
 void learned_set_mlp_set(int v);
 

@@ -101,6 +101,10 @@ constexpr int LH2 = 32; // R6-A: wider second hidden layer
 // Second baked weight set (fine-tuned on production-walk samples, see
 // learned_ctx_data2.inc header); selected by learned_set_mlp_set(1).
 #include "learned_ctx_data2.inc"
+// Third baked weight set (fine-tuned from set 1 on lc-populated
+// production-walk samples, see learned_ctx_data3.inc header); selected by
+// learned_set_mlp_set(2).
+#include "learned_ctx_data3.inc"
 
 inline float sigmoidf(float x) { return 1.0f / (1.0f + std::exp(-x)); }
 } // namespace
@@ -202,7 +206,7 @@ float learned_blend_for_sym(int sym) {
     return s > -100.0f ? s : learned_blend();
 }
 int learned_mlp_set() { return g_mlp_set; }
-void learned_set_mlp_set(int v) { g_mlp_set = (v == 1) ? 1 : 0; }
+void learned_set_mlp_set(int v) { g_mlp_set = (v >= 0 && v <= 2) ? v : 0; }
 int learned_stretch_q8() { return g_stretch_q8; }
 void learned_set_stretch_q8(int v) { g_stretch_q8 = v; }
 int learned_fine_pmag() { return g_fine_pmag; }
@@ -282,12 +286,12 @@ float learned_predict_p1_set(const LCFeat& f, int set) {
     } else {
         learned_norm(f, x);
     }
-    const float (*W1)[LF] = (set == 1) ? LW12 : LW1;
-    const float* B1 = (set == 1) ? Lb1_2 : Lb1;
-    const float (*W2)[LH1] = (set == 1) ? LW22 : LW2;
-    const float* B2 = (set == 1) ? Lb2_2 : Lb2;
-    const float* W3 = (set == 1) ? LW3_2 : LW3;
-    const float B3 = (set == 1) ? Lb3_2 : Lb3;
+    const float (*W1)[LF] = (set == 2) ? LW1_3 : ((set == 1) ? LW12 : LW1);
+    const float* B1 = (set == 2) ? Lb1_3 : ((set == 1) ? Lb1_2 : Lb1);
+    const float (*W2)[LH1] = (set == 2) ? LW2_3 : ((set == 1) ? LW22 : LW2);
+    const float* B2 = (set == 2) ? Lb2_3 : ((set == 1) ? Lb2_2 : Lb2);
+    const float* W3 = (set == 2) ? LW3_3 : ((set == 1) ? LW3_2 : LW3);
+    const float B3 = (set == 2) ? Lb3_3 : ((set == 1) ? Lb3_2 : Lb3);
     float h1[LH1];
     for (int j = 0; j < LH1; ++j) {
         float acc = B1[j];
@@ -303,7 +307,7 @@ float learned_predict_p1_set(const LCFeat& f, int set) {
     float acc = B3;
     for (int j = 0; j < LH2; ++j) acc += W3[j] * h2[j];
     float p = sigmoidf(acc);
-    const float lo = (set == 1) ? 0.001f : 0.02f;
+    const float lo = (set == 0) ? 0.02f : 0.001f;
     if (p < lo) p = lo;
     if (p > 1.0f - lo) p = 1.0f - lo;
     return p;
@@ -342,7 +346,7 @@ uint16_t learned_predict_p0(const LCFeat& f) {
         key = key * 6 + f.level;
         key = key * 8 + f.sib_mag;
         key = key * 8 + f.pplag;
-        key = key * 2 + (uint64_t)(g_mlp_set == 1 ? 1 : 0);
+        key = key * 4 + (uint64_t)g_mlp_set;
         key = key * 2 + (uint64_t)(g_lc_mlp == 0 ? 1 : 0);
         static thread_local std::unordered_map<uint64_t, uint16_t> cache;
         if (cache.empty()) cache.reserve(1u << 20);

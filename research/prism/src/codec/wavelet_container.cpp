@@ -333,7 +333,11 @@ struct LearnedCodeGuard {
                     // significance blend (0.12 vs 0.18). See the header.
                     const bool lc83 = (rate_num == 11);
                     const bool lc83b12 = (rate_num == 12);
-                    const bool fpm63like = fpm63 || lc83 || lc83b12;
+                    // Code 253 (rate digit 13) is the code-251 point with
+                    // the third MLP set (learned_ctx_data3.inc) fed the
+                    // real lc features instead of zeroed ones.
+                    const bool lcset2 = (rate_num == 13);
+                    const bool fpm63like = fpm63 || lc83 || lc83b12 || lcset2;
                     const bool pm13 = (rate_num == 5 || rate_num == 6 ||
                                        rate_num == 7 || rate_num == 8 ||
                                        rate_num == 9 || fpm63like);
@@ -371,12 +375,11 @@ struct LearnedCodeGuard {
                     if (fpm2) learned_set_fine_pmag(2);
                     if (sib2) learned_set_fine_pmag(12);
                     if (fpm63) learned_set_fine_pmag(63);
-                    if (lc83 || lc83b12) {
-                        learned_set_fine_pmag(83);
-                        learned_set_lc_mlp(0);
-                    }
+                    if (lc83 || lc83b12 || lcset2) learned_set_fine_pmag(83);
+                    if (lc83 || lc83b12) learned_set_lc_mlp(0);
                     learned_set_coarse_gate(retuned ? 32 : 8);
                     if (rate_num == 6 || retuned) learned_set_mlp_set(1);
+                    if (lcset2) learned_set_mlp_set(2);
                     break;
                 }
                 default: learned_set_pseudo(LearnedModel::K_PSEUDO); learned_set_blend(0.0f); break;

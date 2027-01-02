@@ -292,7 +292,8 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
                              LEARNED_CODE_R2_P384_C57_SYMPSEUDO_R3_G32_PM19_CS10_CN2_MLP2_FPM12,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18,
                              LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL18,
-                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12};
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM83_BL12,
+                             LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1};
     for (uint8_t code : codes) {
         auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 3, net,
                                                    ColorTransform::YCoCgR, 0, 6, code);
@@ -420,6 +421,20 @@ TEST(X6Predictor, ResidualRoundtripLearnedCode) {
     EXPECT_EQ(frame_wavelet_decode(lc83), r);
     EXPECT_EQ(learned_fine_pmag(), legacy_fine_pmag);
     EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    // Interleave: the lc-fed third-MLP-set stream (code 253, set 2 with
+    // lc features fed to the prior) must decode pixel-exact after the
+    // lc-zeroed set-1 streams ran, and vice versa (the guard must
+    // restore both the MLP set selection and the lc-mlp gate).
+    auto lcset2 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1);
+    EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    EXPECT_EQ(frame_wavelet_decode(lcset2), r);
+    EXPECT_EQ(frame_wavelet_decode(lc83), r);
+    EXPECT_EQ(frame_wavelet_decode(lcset2), r);
+    EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
 }
 
 TEST(X6Predictor, ResidualRoundtripBd16) {
@@ -429,6 +444,24 @@ TEST(X6Predictor, ResidualRoundtripBd16) {
     auto bytes = frame_wavelet_encode_residual(r, WaveletFilter::LeGall53, 4, net);
     Raster dec = frame_wavelet_decode(bytes);
     EXPECT_EQ(dec, r);
+    // The lc-fed third-MLP-set code (253) must also round-trip at BD16
+    // and on an odd-size BD8 raster (37x29), interleaved with a
+    // lc-zeroed set-1 stream in the same process.
+    const int legacy_mlp_set = learned_mlp_set();
+    const int legacy_lc_mlp = learned_lc_mlp();
+    auto bytes16 = frame_wavelet_encode_residual(
+        r, WaveletFilter::LeGall53, 4, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1);
+    EXPECT_EQ(learned_mlp_set(), legacy_mlp_set);
+    EXPECT_EQ(learned_lc_mlp(), legacy_lc_mlp);
+    EXPECT_EQ(frame_wavelet_decode(bytes16), r);
+    Raster odd = make_raster(37, 29, 3, 8, rng);
+    auto odd_bytes = frame_wavelet_encode_residual(
+        odd, WaveletFilter::LeGall53, 3, net, ColorTransform::YCoCgR, 0, 6,
+        LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1);
+    EXPECT_EQ(frame_wavelet_decode(odd_bytes), odd);
+    EXPECT_EQ(frame_wavelet_decode(bytes), r);
+    EXPECT_EQ(frame_wavelet_decode(bytes16), r);
 }
 
 // VB-X-PREDICTOR-DETERMINISM: the encode pre-pass and decode post-pass agree on

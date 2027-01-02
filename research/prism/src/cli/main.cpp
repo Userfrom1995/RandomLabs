@@ -4753,40 +4753,43 @@ int main(int argc, char* argv[]) {
                                 // Keep the best stream encoded so far.
                             }
                         }
-                        // Coarsened fine-key trial (code 250) at the
-                        // winning (colour): code 250 is code 249 with
-                        // the fine EMA context coarsened (mode 63:
-                        // significance bits drop ppos and bucket nmag
-                        // to 4, refinement bits drop dg; the MLP prior
-                        // still sees the full features) retuned at sig
-                        // pseudo 512, ref pseudo 512, ref fine rate
-                        // 2/128, coarse wq 51 and sig blend 0.18.
-                        // Dropping ppos for significance bits alone won
-                        // -2379 B on sample-8 at code-249 settings
-                        // (sign bits unaffected: ownmag == ppos there;
-                        // refinement ppos kept initially, then dg
-                        // dropped for refinement and nmag bucketed for
-                        // significance stacked). Probed full-24 at the
-                        // production winning colours and predictor sets
-                        // (bench-subband; probe base reproduced every
-                        // production stream exactly): -6423 B against
-                        // the code-249 production stream, wins 24/24
-                        // (smallest kodim22 -57 B). Kept only if
-                        // smaller (never-expand); this trial replaces
-                        // the dropped code-244 trial at unchanged
-                        // encode count (see the trial-list note above).
-                        // The predictor set-1 trial below then follows
-                        // code 250 when it wins.
+                        // Lc-fed third-MLP-set trial (code 253) at the
+                        // winning (colour): code 253 is code 251 with
+                        // the third baked MLP set (learned_ctx_data3.inc,
+                        // fine-tuned from set 1 on lc-populated
+                        // production-walk samples) fed the real
+                        // lc_mag/lc_sig features (learned_lc_mlp stays
+                        // on; codes 251/252 zero them for set 1). Held
+                        // out (train 18 images, held kodim01/05/06/13/
+                        // 20/24) the lc-fed fine-tune measures 0.31433
+                        // nats vs 0.31592 for the production prior.
+                        // Probed full-24 at the production winning
+                        // colours and predictor sets (bench-subband
+                        // --mlp-set 2 --lc-mlp 1; probe base reproduced
+                        // every production stream exactly): -19876 B
+                        // against the code-251/252 production stream,
+                        // wins 24/24 (smallest kodim23 -551 B). Kept
+                        // only if smaller (never-expand), and the
+                        // code-251/252 trials below are retained, so
+                        // this trial is a pure addition funded by
+                        // dropping the code-250 trial at unchanged
+                        // encode count (audit this session: the
+                        // production stream beats a code-250 candidate
+                        // on all 24 images, +9663 B total, so the
+                        // retained 251/252 candidates cover it; the
+                        // decoder still accepts code 250). The
+                        // predictor set-1 trial below then follows
+                        // code 253 when it wins.
                         try {
                             size_t net = 0;
                             auto wbytes = frame_wavelet_encode_residual(
                                 r, WaveletFilter::LeGall53, X_DEFAULT_LEVELS,
                                 net, best_stream_ct, 0, 6,
-                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18);
+                                LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1);
                             if (wbytes.size() < bytes.size()) {
                                 bytes = std::move(wbytes);
                                 best_stream_code =
-                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP2_FPM63_BL18;
+                                    LEARNED_CODE_R2_P512_C51_SYMPSEUDO_G32_PM19_CS10_CN2_MLP3_FPM83_BL18_LC1;
                             }
                         } catch (...) {
                             // Keep the best stream encoded so far.
@@ -6338,6 +6341,10 @@ int main(int argc, char* argv[]) {
             learned_set_coarse_num_sym(2, 2);
             learned_set_coarse_key(13);
             learned_set_coarse_gate(8);
+            // Populate lc_mag/lc_sig with the co-located plane-0 residual
+            // magnitudes (fine modes 73-86 gate the residual-path plumbing)
+            // so the dump records real lc features for an lc-aware retrain.
+            learned_set_fine_pmag(83);
             namespace fs = std::filesystem;
             std::vector<fs::path> imgs;
             for (auto& e : fs::directory_iterator(kodak)) {
