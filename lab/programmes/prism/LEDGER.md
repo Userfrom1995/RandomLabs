@@ -386,3 +386,14 @@ One entry per experiment, newest last. Written by the lab harness; do not edit b
 - Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.11889 (best before: 3.12)
 - Attempt kept on branch `lab/attempts/prism/20270101-1852`
 - Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53183561346
+
+## e0034 · 2027-01-02 02:49 UTC · rejected-critic
+
+**Feed lc features to a retrained MLP prior as code 253**
+
+- Hypothesis: Both the fine context (since code 251) and the coarse context pool over or split on lc_mag while the MLP prior still zeroes it on the residual walk, so an MLP set fine-tuned with real lc features should beat the production prior held-out and in coded bytes; a coarse sib_mag second split (the e0033 leftover) was expected to help the same way and was probed first.
+- Change: dump-mlp-samples records lc-populated samples (fine mode 83); fine-tuned set 1 on that walk (Adam lr 0.003, 60 epochs, weighted BCE on aggregated counts, all 24 images shipped recipe) as baked MLP set index 2 (learned_ctx_data3.inc, wide clamp, cache key widened for the set index); shipped as learned code 253 (code-251 settings with set 2 and lc fed to the prior), trialled never-expand at the winn
+- Next: Fine-tune the lc-fed prior also on predictor-set-1 residuals (the dump pooled set-0 residuals only, while six production streams code set-1 residuals), and probe a from-scratch lc-fed MLP; a blend-0.12 second set-2 code is worth at most tens of bytes by the winner-blend pair point measured here.
+- Measured mean per-sample bpp on Kodak-24 at --effort 3: 3.11438 (best before: 3.12)
+- Attempt kept on branch `lab/attempts/prism/20270102-0044`
+- Run: https://github.com/Userfrom1995/RandomLabs/actions/runs/53224787218
